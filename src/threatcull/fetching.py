@@ -227,17 +227,17 @@ def fetch_all(
     return [fetch_source(conn, source, fetcher, now=now) for source in sources]
 
 
-def starts_with_markup(result: FetchResult) -> bool:
-    """True if the download opens with ``<``: an HTML page in any format (no list starts so)."""
-    return _HTML_START.match(_head(result)) is not None
-
-
 def looks_like_html(fmt: SourceFormat, result: FetchResult) -> bool:
-    """True if a line-format download is an HTML page (an error or login page), not a list."""
-    if fmt not in _LINE_FORMATS:
-        return False
+    """True if the download is an HTML page (an error or login page), not a list.
+
+    Any format: the body opens with markup, which no list does. Line formats
+    also: an HTML content type. A CSV or JSON list served as text/html still
+    parses, because its body shows what it is.
+    """
+    if _HTML_START.match(_head(result)) is not None:
+        return True
     media_type = (result.content_type or "").split(";", 1)[0].strip().lower()
-    return media_type == "text/html" or _HTML_START.match(_head(result)) is not None
+    return fmt in _LINE_FORMATS and media_type == "text/html"
 
 
 def _count_rejection(

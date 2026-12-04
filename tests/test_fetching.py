@@ -536,3 +536,33 @@ def test_a_fetch_records_how_long_each_stage_took(conn: sqlite3.Connection, now:
     assert all(seconds >= 0 for seconds in run.timings.values())
     _fetch_body(conn, "1.2.3.4\n5.6.7.8\n", now)  # unchanged: only the download
     assert list(recent_runs(conn)[0].timings) == ["download"]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "download", "status"),
+    [
+        ("csv", FetchResult("ok", "<!DOCTYPE html><html><body>Login</body></html>\n"), "failed"),
+        (
+            "json",
+            FetchResult(
+                "ok", "\n <html><body>Busy</body></html>\n", content_type="application/json"
+            ),
+            "failed",
+        ),
+        # A mislabelled CSV or JSON list still parses: only markup makes it HTML.
+        ("csv", FetchResult("ok", "ip,note\n45.9.20.1,scanner\n", content_type="text/html"), "ok"),
+        ("json", FetchResult("ok", '{"ip": ["45.9.20.1"]}', content_type="text/html"), "ok"),
+    ],
+)
+def test_csv_and_json_sources_reject_an_html_page_like_the_health_check(
+    conn: sqlite3.Connection, now: datetime, fmt: str, download: FetchResult, status: str
+) -> None:
+    keys = ["ip"] if fmt == "json" else []
+    entry = make_entry(id="structured", url=URL, format=fmt, json_keys=keys, default_enabled=True)
+    sync_catalog(conn, [entry])
+    outcome = fetch_source(
+        conn, get_source(conn, "structured"), FakeFetcher({URL: download}), now=now
+    )
+    assert outcome.status == status
+    if status == "failed":
+        assert outcome.error == "looks like an HTML page, not a list"

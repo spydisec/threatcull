@@ -13,7 +13,7 @@ from typing import Literal
 
 from threatcull.catalog import CatalogEntry
 from threatcull.fetcher import Fetcher, FetchError
-from threatcull.fetching import looks_like_html, starts_with_markup, text_of
+from threatcull.fetching import looks_like_html, text_of
 from threatcull.indicators import SourceKind, normalize
 from threatcull.parsers import ParseError, SourceFormat, parse
 
@@ -67,9 +67,7 @@ def probe_feed(entry: Feed | CatalogEntry, fetch: Fetcher) -> FeedProbe:
     except FetchError as exc:
         return FeedProbe(0, 0, str(exc))
     try:
-        # Line formats: an HTML content type or markup. JSON and CSV: markup only (a
-        # JSON or CSV list never starts with "<"), so a mislabelled list still parses.
-        if looks_like_html(entry.format, result) or starts_with_markup(result):
+        if looks_like_html(entry.format, result):
             return FeedProbe(0, 0, None, html=True)
         kept: set[str] = set()
         valid = rejected = 0
