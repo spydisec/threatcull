@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
 from tests.test_compiling import _setup
@@ -19,7 +20,8 @@ from threatcull.store.config import dump_config
 from threatcull.store.db import connect, open_database
 from threatcull.store.outputs import rotate_token, verify_token
 from threatcull.store.users import create_user
-from threatcull.web.routes import pages
+from threatcull.web.routes import settings as settings_routes
+from threatcull.web.routes._pages_common import read_upload
 
 
 def test_export_needs_a_login(client: TestClient) -> None:
@@ -82,8 +84,14 @@ def test_import_refuses_a_bad_file_with_a_400(client: TestClient, logged_in: str
 def test_import_reads_the_file_up_to_the_configuration_limit(
     client: TestClient, logged_in: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A list upload limit smaller than the file must not cut the configuration short.
-    monkeypatch.setattr(pages, "MAX_BYTES", 16)
+    # The import reads its upload with the configuration limit, not the list-file limit.
+    limits: list[int] = []
+
+    def spy(file: UploadFile | None, limit: int) -> bytes:
+        limits.append(limit)
+        return read_upload(file, limit)
+
+    monkeypatch.setattr(settings_routes, "read_upload", spy)
     response = client.post(
         "/settings/import",
         data={"csrf": logged_in},
@@ -91,12 +99,13 @@ def test_import_reads_the_file_up_to_the_configuration_limit(
     )
     assert response.status_code == 200
     assert "created Output partner-ips" in response.text
+    assert limits == [config.MAX_CONFIG_BYTES]
 
 
 def test_import_refuses_a_file_over_the_configuration_limit(
     client: TestClient, logged_in: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pages, "MAX_CONFIG_BYTES", 64)
+    monkeypatch.setattr(settings_routes, "MAX_CONFIG_BYTES", 64)
     monkeypatch.setattr(config, "MAX_CONFIG_BYTES", 64)
     response = client.post(
         "/settings/import",
