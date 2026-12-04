@@ -54,6 +54,14 @@ def test_sources_dropped_from_catalog_are_disabled_with_reason(conn: sqlite3.Con
     assert (source.enabled, source.disabled_reason) == (False, REMOVED_FROM_CATALOG_REASON)
 
 
+def test_a_source_back_in_the_catalog_loses_the_removed_reason(conn: sqlite3.Connection) -> None:
+    sync_catalog(conn, [ALLOWED])
+    sync_catalog(conn, [])
+    sync_catalog(conn, [ALLOWED])
+    source = get_source(conn, "allowed-list")
+    assert (source.enabled, source.disabled_reason) == (False, None)  # the operator re-enables it
+
+
 @pytest.mark.parametrize("name", ["Evil\n# injected", "Tab\tname", "CR\rname", "Nul\x00", "\x1f"])
 def test_custom_source_names_reject_control_characters(conn: sqlite3.Connection, name: str) -> None:
     with pytest.raises(ValueError, match="control characters"):

@@ -86,6 +86,7 @@ def sync_catalog(
             params = entry.model_dump(mode="json", exclude={"default_enabled", "notes"})
             params["json_keys"] = json.dumps(list(entry.json_keys))
             params["enabled"] = int(enabled)
+            params["removed_reason"] = REMOVED_FROM_CATALOG_REASON
             conn.execute(
                 """
                 INSERT INTO sources (id, name, family, url, format, kind, role, category,
@@ -96,7 +97,8 @@ def sync_catalog(
                     name = excluded.name, family = excluded.family, url = excluded.url,
                     format = excluded.format, kind = excluded.kind, role = excluded.role,
                     category = excluded.category, refresh_minutes = excluded.refresh_minutes,
-                    csv_column = excluded.csv_column, json_keys = excluded.json_keys
+                    csv_column = excluded.csv_column, json_keys = excluded.json_keys,
+                    disabled_reason = NULLIF(disabled_reason, :removed_reason)
                 """,
                 params,
             )
