@@ -7,7 +7,7 @@
 <section class="card">
   <form class="form-row" method="get" action="/lookup">
     <label for="lookup-q">IP, CIDR or domain
-      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="512" required autofocus>
+      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="{{ lookup_max_length }}" required autofocus>
     </label>
     <button type="submit">Look up</button>
   </form>
@@ -21,21 +21,17 @@
 <section class="card">
   <div class="card-head">
     <h2><span class="mono">{{ result.value }}</span> <span class="badge">{{ result.kind }}</span></h2>
-    {% if result.allowlisted_by %}<span class="pill pill-ok">Allowlisted</span>
-    {% elif labels %}<span class="pill pill-bad">Published in {{ labels | length }} Output{{ "s" if labels | length != 1 }}</span>
-    {% elif result.kind == "cidr" and result.score %}<span class="pill pill-warn">Range, left out of Outputs</span>
-    {% elif result.score %}<span class="pill pill-warn">Listed, in no Output</span>
+    {% if result.verdict == "allowlisted" %}<span class="pill pill-ok">Allowlisted</span>
+    {% elif result.verdict == "published" %}<span class="pill pill-bad">Published in {{ labels | length }} Output{{ "s" if labels | length != 1 }}</span>
+    {% elif result.verdict == "range" %}<span class="pill pill-warn">Range, left out of Outputs</span>
+    {% elif result.verdict == "listed" %}<span class="pill pill-warn">Listed, in no Output</span>
     {% else %}<span class="pill pill-off">Not listed</span>{% endif %}
   </div>
   <dl class="stats">
     <dt>Score</dt>
-    <dd>score {{ result.score }} ({{ result.tier or "not listed" }})</dd>
+    <dd>{{ result.score_text }}</dd>
     <dt>Allowlist</dt>
-    <dd>
-      {% if result.allowlisted_by %}
-      allowlisted by {{ result.allowlisted_by.value }}: {{ result.allowlisted_by.note }}
-      {% else %}not allowlisted{% endif %}
-    </dd>
+    <dd>{{ result.allowlist_text }}</dd>
     <dt>Outputs</dt>
     <dd>{{ labels|join(", ") if labels else "none" }}</dd>
   </dl>

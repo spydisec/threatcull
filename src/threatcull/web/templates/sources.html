@@ -53,19 +53,21 @@
     </label>
     <label>Use as
       <select name="role">
-        <option value="blocklist">Blocklist</option>
-        <option value="allowlist">Allowlist</option>
+        {%- for value, label in source_role_options %}
+        <option value="{{ value }}">{{ label }}</option>
+        {%- endfor %}
       </select>
     </label>
     <label>Contains
       <select name="kind">
-        <option value="ip">IPs and CIDRs</option>
-        <option value="domain">Domains</option>
+        {%- for value, label in source_kind_options %}
+        <option value="{{ value }}">{{ label }}</option>
+        {%- endfor %}
       </select>
     </label>
     <label>Category (blocklists only)
       <select name="category">
-        {% for value, label in category_labels.items() %}
+        {% for value, label in category_options %}
         <option value="{{ value }}">{{ label }}</option>
         {% endfor %}
       </select>
@@ -75,11 +77,9 @@
       <div class="advanced-fields">
       <label>Format
         <select name="format">
-          <option value="plain">plain (one value per line)</option>
-          <option value="hosts">hosts</option>
-          <option value="adblock">adblock</option>
-          <option value="csv">csv</option>
-          <option value="json">json</option>
+          {%- for value, label in source_format_options %}
+          <option value="{{ value }}">{{ label }}</option>
+          {%- endfor %}
         </select>
       </label>
       <label>CSV column (csv format)

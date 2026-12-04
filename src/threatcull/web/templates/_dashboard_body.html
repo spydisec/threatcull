@@ -98,7 +98,7 @@
     <h2 class="caps">Confidence Tiers</h2>
     <div class="chart chart-bar"><canvas data-chart="tiers" aria-label="Kept {{ chart_data.tiers.kind }} per Confidence Tier" role="img"></canvas></div>
     <div class="tier-legend">
-      {% for t in ["high", "medium", "low"] %}
+      {% for t in tiers %}
       <span>{{ t | capitalize }} ({{ chart_data.tiers.kind }}): {{ "{:,}".format(chart_data.tiers["values"][loop.index0]) }} ({{ "{:.1%}".format(chart_data.tiers["values"][loop.index0] / chart_data.tiers.total) if chart_data.tiers.total else "0%" }})</span>
       {% endfor %}
       <span>High: {{ tier_high }} or more independent Sources list it · Medium: {{ tier_medium }} or more · Low: fewer.</span>
@@ -243,7 +243,7 @@
       <tr><th>Name</th><th>Min Tier</th><th class="num">Entries</th><th>Last updated</th><th class="col-action"></th></tr>
     </thead>
     <tbody>
-      {% for kind, label in [("ip", "IP blocklists"), ("domain", "Domain blocklists")] %}
+      {% for kind, label in output_group_options %}
       {% set group = outputs | selectattr("kind", "equalto", kind) | list %}
       {% if group %}
       <tr class="dl-group"><td colspan="5">{{ label }}</td></tr>

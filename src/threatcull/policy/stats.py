@@ -12,16 +12,17 @@ import sqlite3
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, get_args
 
+from threatcull.indicators import SourceKind
 from threatcull.outputs.stream import HOME_NETWORK
-from threatcull.policy.scoring import tier_for
+from threatcull.policy.scoring import Tier, tier_for
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
 
-TIERS = ("high", "medium", "low")
-KINDS = ("ip", "domain")
+TIERS: tuple[str, ...] = get_args(Tier)  # high first
+KINDS: tuple[str, ...] = get_args(SourceKind)
 
 
 @dataclass(frozen=True, slots=True)

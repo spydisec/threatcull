@@ -19,7 +19,7 @@ from threatcull.clock import utcnow
 from threatcull.compiling import frozen_source_ids, is_frozen
 from threatcull.datadir import storage_bytes
 from threatcull.home_detect import Candidate, public_ip_candidate
-from threatcull.lookup import LookupResult, lookup
+from threatcull.lookup import LOOKUP_MAX_LENGTH, LookupResult, lookup
 from threatcull.store.allowlist import AllowlistEntry, add_entry, builtin_entries, operator_entries
 from threatcull.store.allowlist import remove_entry as store_remove_entry
 from threatcull.store.errors import NotFoundError
@@ -304,7 +304,7 @@ def api_settings(
 def api_lookup(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_api_user)],
-    q: Annotated[str, Query(max_length=512)],
+    q: Annotated[str, Query(max_length=LOOKUP_MAX_LENGTH)],
 ) -> dict[str, Any]:
     result = lookup(conn, q, now=utcnow())
     if result is None:

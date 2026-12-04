@@ -69,6 +69,7 @@ from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     add_custom_source,
+    custom_category,
     list_sources,
     new_custom_id,
     set_enabled,
@@ -478,7 +479,7 @@ def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> i
         url=args.url,
         fmt=args.fmt,
         kind=args.kind,
-        category=args.category if role == "blocklist" else "infrastructure",
+        category=custom_category(role, args.category),
         csv_column=args.csv_column,
         json_keys=tuple(args.json_keys),
         role=role,
@@ -590,7 +591,7 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     if result is None:
         print(f"error: {args.value.strip()!r} is not a public IP, CIDR or domain", file=sys.stderr)
         return EXIT_ERROR
-    print(f"{result.value} ({result.kind}): score {result.score} ({result.tier or 'not listed'})")
+    print(f"{result.value} ({result.kind}): {result.score_text}")
     for s in result.sightings:
         state = "current" if s.current else "no longer listed"
         print(
@@ -598,7 +599,7 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             f"{'' if s.enabled else ' [Source disabled]'}"
         )
     if result.allowlisted_by:
-        print(f"  allowlisted by {result.allowlisted_by.value}: {result.allowlisted_by.note}")
+        print(f"  {result.allowlist_text}")
     labels = output_labels(conn, result.eligible_outputs)
     print(f"  Outputs: {', '.join(labels) or 'none'}")
     return EXIT_OK
