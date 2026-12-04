@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from threatcull.clock import ts
-from threatcull.indicators import Indicator, IndicatorKind, normalize
+from threatcull.indicators import Indicator, IndicatorKind, normalize, not_an_indicator
 from threatcull.listfile import ImportReport, ListLine, apply_lines
 from threatcull.store import sightings
 from threatcull.store.db import transaction
@@ -40,7 +40,7 @@ def normalize_allow_value(raw: str) -> Indicator:
     if indicator is None:
         if _is_private(raw.strip()):
             raise ValueError(f"{raw.strip()!r}: {PRIVATE_MESSAGE}")
-        raise ValueError(f"{raw.strip()!r} is not a public IP, CIDR or domain")
+        raise ValueError(not_an_indicator(raw))
     return indicator
 
 

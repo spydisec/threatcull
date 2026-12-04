@@ -50,7 +50,7 @@ from threatcull.fetcher import FetchError, HttpFetcher
 from threatcull.fetching import fetch_all
 from threatcull.health import fetch_state, is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
-from threatcull.indicators import SourceKind
+from threatcull.indicators import SourceKind, not_an_indicator
 from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
@@ -599,7 +599,7 @@ def _run(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     result = lookup(conn, args.value, now=utcnow())
     if result is None:
-        print(f"error: {args.value.strip()!r} is not a public IP, CIDR or domain", file=sys.stderr)
+        print(f"error: {not_an_indicator(args.value)}", file=sys.stderr)
         return EXIT_ERROR
     print(f"{result.value} ({result.kind}): {result.score_text}")
     for s in result.sightings:

@@ -21,6 +21,7 @@ from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
 from threatcull.health import frozen_source_ids, source_state, stale_source_ids
 from threatcull.home_detect import public_ip_candidate
+from threatcull.indicators import not_an_indicator
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
 from threatcull.lookup import LOOKUP_MAX_LENGTH, lookup, output_labels
 from threatcull.policy.stats import CompileStats
@@ -403,7 +404,7 @@ def lookup_page(
     elif q:
         result = lookup(conn, q, now=utcnow())
         if result is None:
-            context["invalid"] = f"{q.strip()!r} is not a public IP, CIDR or domain."
+            context["invalid"] = f"{not_an_indicator(q)}."
         else:
             context["result"] = result
             context["labels"] = output_labels(conn, result.eligible_outputs)
