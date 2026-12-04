@@ -27,10 +27,12 @@ from threatcull.outputs.render import (
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import (
     ALLOWLISTED,
+    HAS_ANY_CATEGORY,
     HOME_NETWORK,
     INDICATOR_COLUMNS,
     NOT_EXCLUDED,
     ScoredIndicator,
+    decode_source_ids,
     min_score,
     to_scored,
 )
@@ -40,17 +42,14 @@ from threatcull.store.sources import Source
 
 # Same order as ``select()``: strongest first, then most recently seen, then by value.
 # ``:not_excluded`` binds NOT_EXCLUDED, so the Allowlist and own-network rows drop out.
-_SELECT = """
-    SELECT {columns} FROM scored
+_SELECT = f"""
+    SELECT {{columns}} FROM scored
     WHERE allowlisted = :not_excluded AND score >= :min_score
         AND kind IN (SELECT value FROM json_each(:kinds))
-        AND EXISTS (
-            SELECT 1 FROM json_each(:categories) AS wanted
-            WHERE instr(',' || scored.categories || ',', ',' || wanted.value || ',') > 0
-        )
+        AND {HAS_ANY_CATEGORY}
     ORDER BY score DESC, last_seen DESC, value ASC
     LIMIT :limit
-"""
+"""  # noqa: S608 (only module constants are interpolated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,9 +103,7 @@ def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[tuple[st
         "SELECT value, source_ids FROM scored WHERE allowlisted = ? ORDER BY value LIMIT ?",
         (HOME_NETWORK, limit),
     )
-    hits = tuple(
-        (row["value"], ",".join(sorted(set(row["source_ids"].split(","))))) for row in rows
-    )
+    hits = tuple((row["value"], ",".join(decode_source_ids(row["source_ids"]))) for row in rows)
     return count, hits
 
 
@@ -192,7 +189,7 @@ def _write_lines(
         out.write("".join([line(spec.format, value) for value, _ in rows]))
         combos.update([source_ids for _, source_ids in rows])
         count += len(rows)
-    contributing.update(source_id for combo in combos for source_id in combo.split(","))
+    contributing.update(source_id for combo in combos for source_id in decode_source_ids(combo))
     return count
 
 

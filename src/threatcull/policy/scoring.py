@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -29,7 +30,9 @@ TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 #   kind         TEXT  its IndicatorKind
 #   score        INT   Confidence Score: distinct Source Families listing it
 #   source_ids   TEXT  comma-joined ids of the Sources listing it, in no order
-#   categories   TEXT  comma-joined distinct categories of those Sources
+#                      (read it with ``decode_source_ids``)
+#   categories   TEXT  comma-joined distinct categories of those Sources (``HAS_ANY_CATEGORY``
+#                      tests it in SQL, ``encode_categories`` writes it)
 #   first_seen   TEXT  earliest Sighting, as ISO 8601 text
 #   last_seen    TEXT  latest successful Fetch among those Sources, as ISO 8601 text
 #   allowlisted  INT   NOT_EXCLUDED, ALLOWLISTED or HOME_NETWORK
@@ -80,6 +83,13 @@ _SCORED_ONE = f"""
 # The ``scored`` columns ``to_scored`` reads.
 INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
 
+# SQL condition on a ``scored`` row: its ``categories`` hold at least one name from the JSON
+# array bound to ``:categories``. Commas wrap both sides, so "c2" never matches "c2x".
+HAS_ANY_CATEGORY = """EXISTS (
+    SELECT 1 FROM json_each(:categories) AS wanted
+    WHERE instr(',' || scored.categories || ',', ',' || wanted.value || ',') > 0
+)"""
+
 
 @dataclass(frozen=True, slots=True)
 class ScoredIndicator:
@@ -128,6 +138,21 @@ def drop_scored_table(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS temp.scored")
 
 
+def decode_source_ids(text: str) -> tuple[str, ...]:
+    """The Source ids in a ``scored.source_ids`` value, sorted and without repeats."""
+    return tuple(sorted(set(text.split(","))))
+
+
+def encode_categories(categories: Iterable[str]) -> str:
+    """``categories`` in the ``scored.categories`` encoding, sorted."""
+    return ",".join(sorted(categories))
+
+
+def decode_categories(text: str) -> frozenset[str]:
+    """The categories in a ``scored.categories`` value."""
+    return frozenset(text.split(","))
+
+
 def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
     """Build a ScoredIndicator from a row with ``INDICATOR_COLUMNS``, or None if it has no Tier."""
     tier = tier_for(row["score"], settings)
@@ -138,8 +163,8 @@ def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
         kind=row["kind"],
         score=row["score"],
         tier=tier,
-        source_ids=tuple(sorted(row["source_ids"].split(","))),
-        categories=frozenset(row["categories"].split(",")),
+        source_ids=decode_source_ids(row["source_ids"]),
+        categories=decode_categories(row["categories"]),
         first_seen=row["first_seen"],
         last_seen=row["last_seen"],
     )
