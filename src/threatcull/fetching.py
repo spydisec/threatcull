@@ -20,7 +20,14 @@ from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, normalize
 from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import FetchCounts, RecordedRun, recorded_run
+from threatcull.store.runs import (
+    FetchCounts,
+    RecordedRun,
+    fail_unfinished_runs,
+    finish_run,
+    recorded_run,
+    start_run,
+)
 from threatcull.store.sightings import (
     apply_fetched,
     current_count,
@@ -224,6 +231,35 @@ def _fetch(
     )
     run.finish("ok", counts=counts)
     return outcome
+
+
+def record_crashed_fetch(
+    conn: sqlite3.Connection,
+    source_id: str,
+    error: str,
+    *,
+    now: datetime,
+    after_run_id: int | None,
+) -> None:
+    """Record a Fetch of ``source_id`` that crashed around :func:`fetch_source`.
+
+    fetch_source records every Source failure itself. This covers a crash outside
+    it, such as a database error while reading the Source. ``after_run_id`` is the
+    highest Run id before the Fetch began, or None when the crash came before it
+    was read. A "running" Fetch Run of the Source above it is the one fetch_source
+    started, so that Run is finished failed; with none, a failed Fetch Run is
+    recorded. Older "running" Runs are left to the start-up sweep. The Source's
+    ``last_error`` becomes ``error`` either way.
+    """
+    closed = 0
+    if after_run_id is not None:
+        closed = fail_unfinished_runs(
+            conn, "fetch", source_id=source_id, started_after=after_run_id, now=now, error=error
+        )
+    if not closed:
+        run_id = start_run(conn, "fetch", now=now, source_id=source_id)
+        finish_run(conn, run_id, "failed", now=now, error=error)
+    record_fetch_failure(conn, source_id, error, now=now)
 
 
 def fetch_all(

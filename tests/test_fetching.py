@@ -8,10 +8,17 @@ import pytest
 
 from tests.factories import make_entry
 from threatcull.fetcher import FetchError, FetchResult, HttpFetcher
-from threatcull.fetching import FetchOutcome, content_digest, fetch_all, fetch_source, scan
+from threatcull.fetching import (
+    FetchOutcome,
+    content_digest,
+    fetch_all,
+    fetch_source,
+    record_crashed_fetch,
+    scan,
+)
 from threatcull.parsers import ParseError
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import recent_runs
+from threatcull.store.runs import latest_run_id, recent_runs, start_run
 from threatcull.store.sources import ParseDefinition, get_source, set_enabled, sync_catalog
 
 URL = "https://example.com/list.txt"
@@ -608,3 +615,33 @@ def test_scan_raises_parse_error_for_broken_json() -> None:
     )
     with pytest.raises(ParseError):
         list(listed)
+
+
+def test_a_crashed_fetch_closes_the_run_fetch_source_started(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    older = start_run(conn, "fetch", now=now, source_id="src")  # left to the start-up sweep
+    mark = latest_run_id(conn)
+    started = start_run(conn, "fetch", now=now, source_id="src")
+    record_crashed_fetch(conn, "src", "OSError: boom", now=now, after_run_id=mark)
+    runs = {run.id: run for run in recent_runs(conn)}
+    assert len(runs) == 2
+    assert (runs[started].status, runs[started].error) == ("failed", "OSError: boom")
+    assert runs[older].status == "running"
+    assert get_source(conn, "src").last_error == "OSError: boom"
+
+
+@pytest.mark.parametrize("known_mark", [True, False])
+def test_a_crashed_fetch_without_its_run_records_a_failed_one(
+    conn: sqlite3.Connection, now: datetime, known_mark: bool
+) -> None:
+    mark = latest_run_id(conn) if known_mark else None
+    record_crashed_fetch(conn, "src", "OSError: boom", now=now, after_run_id=mark)
+    (run,) = recent_runs(conn)
+    assert (run.type, run.source_id, run.status, run.error) == (
+        "fetch",
+        "src",
+        "failed",
+        "OSError: boom",
+    )
+    assert get_source(conn, "src").last_error == "OSError: boom"
