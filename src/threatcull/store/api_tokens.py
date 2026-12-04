@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 import secrets
@@ -13,7 +12,8 @@ from datetime import datetime, timedelta
 
 from threatcull.clock import ts
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
-from threatcull.store.outputs import TOKEN_HASH
+from threatcull.store.token_hashes import hash_token, is_token_hash
+from threatcull.store.users import user_exists
 
 log = logging.getLogger(__name__)
 
@@ -44,23 +44,19 @@ class ApiTokenRecord:
     created_at: str
 
 
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
 def create_api_token(conn: sqlite3.Connection, name: str, username: str, *, now: datetime) -> str:
     """Create a token for ``username``; returns the plaintext (shown once, never stored)."""
     if not _NAME.fullmatch(name):
         raise ValueError(
             f"API token name {name!r} must be 1-64 characters of A-Z, a-z, 0-9, '_', '.' or '-'"
         )
-    if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone() is None:
+    if not user_exists(conn, username):
         raise NotFoundError(f"no user {username!r}")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     try:
         conn.execute(
             "INSERT INTO api_tokens (name, token_hash, username, created_at) VALUES (?, ?, ?, ?)",
-            (name, _hash(token), username, ts(now)),
+            (name, hash_token(token), username, ts(now)),
         )
     except sqlite3.IntegrityError as exc:
         raise AlreadyExistsError(f"API token {name!r} already exists") from exc
@@ -75,7 +71,7 @@ def verify_api_token(conn: sqlite3.Connection, token: str, *, now: datetime) -> 
     """
     if not token.startswith(TOKEN_PREFIX):
         return None
-    candidate = _hash(token).encode()
+    candidate = hash_token(token).encode()
     rows = conn.execute(
         "SELECT t.id, t.token_hash, t.username, t.last_used_at FROM api_tokens AS t "
         "JOIN users AS u ON u.username = t.username"
@@ -152,12 +148,9 @@ def import_api_token(conn: sqlite3.Connection, record: ApiTokenRecord) -> None:
     """Insert ``record`` as it is; never replaces an existing token."""
     if not _NAME.fullmatch(record.name):
         raise ValueError(f"API token name {record.name!r} is not valid")
-    if not TOKEN_HASH.fullmatch(record.token_hash):
+    if not is_token_hash(record.token_hash):
         raise ValueError("an API token hash must be 64 lowercase hex characters")
-    if (
-        conn.execute("SELECT 1 FROM users WHERE username = ?", (record.username,)).fetchone()
-        is None
-    ):
+    if not user_exists(conn, record.username):
         raise NotFoundError(f"no user {record.username!r}")
     try:
         conn.execute(

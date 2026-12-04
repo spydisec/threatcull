@@ -31,7 +31,6 @@ from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, impor
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
-    TOKEN_HASH,
     OutputSpec,
     create_output,
     feed_token_hashes,
@@ -46,6 +45,7 @@ from threatcull.store.sources import (
     set_enabled,
     update_custom_source,
 )
+from threatcull.store.token_hashes import is_token_hash
 from threatcull.tiers import Tier
 
 CONFIG_VERSION = 1
@@ -428,7 +428,7 @@ def _apply_outputs(
             result.skipped.append(f"skipped Output {item.name}: {exc}")
             continue
         token_hash = item.feed_token_hash if restore_tokens else None
-        if token_hash is not None and not TOKEN_HASH.fullmatch(token_hash):
+        if token_hash is not None and not is_token_hash(token_hash):
             result.skipped.append(
                 f"skipped Feed Token for Output {spec.name}: the hash must be 64 lowercase "
                 "hex characters"

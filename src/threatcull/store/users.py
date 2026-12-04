@@ -96,6 +96,12 @@ def count_users(conn: sqlite3.Connection) -> int:
     return count
 
 
+def user_exists(conn: sqlite3.Connection, username: str) -> bool:
+    return (
+        conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone() is not None
+    )
+
+
 def list_users(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     """``(username, created_at)`` for every user, by username; never the hashes."""
     rows = conn.execute("SELECT username, created_at FROM users ORDER BY username").fetchall()
