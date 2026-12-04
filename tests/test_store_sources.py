@@ -11,6 +11,7 @@ from threatcull.store.allowlist import builtin_entries
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.sources import (
     REMOVED_FROM_CATALOG_REASON,
+    ParseDefinition,
     add_custom_source,
     get_source,
     list_sources,
@@ -247,3 +248,40 @@ def test_changing_how_a_custom_source_parses_drops_its_http_validators(
     define("Renamed", "csv")
     source = get_source(conn, "custom-ours")
     assert (source.etag, source.last_modified) == (None, None)
+
+
+def test_parse_definition_lists_every_parse_field_in_order() -> None:
+    definition = ParseDefinition("https://f.example/x.json", "json", "ip", 2, ("a", "b"))
+    assert definition.digest_parts() == ("https://f.example/x.json", "json", "ip", "2", "a", "b")
+    assert definition.column_values() == ("https://f.example/x.json", "json", "ip", 2, '["a", "b"]')
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"url": "https://example.com/y"},
+        {"fmt": "csv"},
+        {"kind": "domain"},
+        {"csv_column": 1},
+        {"json_keys": ("ip",)},
+    ],
+)
+def test_any_parse_field_change_clears_the_validators(
+    conn: sqlite3.Connection, change: dict[str, object]
+) -> None:
+    base: dict[str, object] = {
+        "source_id": "custom-ours",
+        "name": "Ours",
+        "url": "https://example.com/x",
+        "fmt": "plain",
+        "kind": "ip",
+        "category": "malicious",
+    }
+    add_custom_source(conn, **base)  # type: ignore[arg-type]
+    apply_listing(conn, "custom-ours", [], now=utcnow(), etag='"v1"', last_modified="Mon")
+    update_custom_source(conn, **{**base, **change})  # type: ignore[arg-type]
+    source = get_source(conn, "custom-ours")
+    assert (source.etag, source.last_modified) == (None, None)
+    assert source.parse_definition == ParseDefinition(
+        source.url, source.format, source.kind, source.csv_column, source.json_keys
+    )

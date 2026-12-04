@@ -400,10 +400,17 @@ def test_content_digest_covers_how_the_list_is_parsed(conn: sqlite3.Connection) 
     source = get_source(conn, "src")
     body = FetchResult("ok", "1.2.3.4\n")
     more = FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
-    assert content_digest(source, body) == content_digest(source, body)
-    assert content_digest(source, body) != content_digest(source, more)
-    assert content_digest(source, body) != content_digest(replace(source, format="hosts"), body)
-    assert content_digest(source, body) != content_digest(replace(source, url=URL + "?v=2"), body)
+    definition = source.parse_definition
+    assert content_digest(definition, body) == content_digest(definition, body)
+    assert content_digest(definition, body) != content_digest(definition, more)
+    for changed in (
+        replace(definition, format="hosts"),
+        replace(definition, url=URL + "?v=2"),
+        replace(definition, kind="domain"),
+        replace(definition, csv_column=1),
+        replace(definition, json_keys=("ip",)),
+    ):
+        assert content_digest(definition, body) != content_digest(changed, body)
 
 
 def test_spooled_and_in_memory_downloads_hash_the_same(
@@ -415,8 +422,9 @@ def test_spooled_and_in_memory_downloads_hash_the_same(
     spooled = HttpFetcher(spool=True)(listing.as_uri(), etag=None, last_modified=None)
     try:
         source = get_source(conn, "src")
-        assert content_digest(source, spooled) == content_digest(
-            source, FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
+        definition = source.parse_definition
+        assert content_digest(definition, spooled) == content_digest(
+            definition, FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
         )
     finally:
         spooled.close()

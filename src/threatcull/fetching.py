@@ -30,7 +30,7 @@ from threatcull.store.sightings import (
     sightings_unchanged,
     stage_fetched,
 )
-from threatcull.store.sources import Source, get_source, list_sources
+from threatcull.store.sources import ParseDefinition, Source, get_source, list_sources
 from threatcull.timing import StageTimer
 
 _HTML_START = re.compile(r"[\s\ufeff]*<")
@@ -84,15 +84,14 @@ class _Tally:
 _HEAD_BYTES = 4096
 
 
-def content_digest(source: Source, result: FetchResult) -> str:
+def content_digest(definition: ParseDefinition, result: FetchResult) -> str:
     """SHA-256 of a download plus everything that decides how it parses.
 
     The ThreatCull version is part of it, so an upgrade that changes parsing or
     validation reprocesses every list once instead of trusting the old result.
     """
     digest = hashlib.sha256()
-    parts = (__version__, source.url, source.format, source.kind, str(source.csv_column))
-    for part in (*parts, *source.json_keys, result.sha256):
+    for part in (__version__, *definition.digest_parts(), result.sha256):
         digest.update(part.encode())
         digest.update(b"\0")
     return digest.hexdigest()
@@ -133,7 +132,7 @@ def fetch_source(
             record_not_modified(conn, source.id, now=now)
             finish_run(conn, run_id, "not_modified", now=now, stats=_timings(timer))
             return FetchOutcome(source.id, "not_modified")
-        digest = content_digest(source, result)
+        digest = content_digest(source.parse_definition, result)
         if same_content(conn, source.id, digest):
             # Same bytes as the list already applied (a server without ETags, or
             # one that ignores them): skip parsing millions of lines again.
