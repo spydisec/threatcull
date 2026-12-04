@@ -79,7 +79,7 @@
           {% if run.timings %}<div class="sub run-timings">{% for stage, seconds in run.timings.items() %}{{ stage }} {{ seconds | duration }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
         </td>
         <td>
-          {{ counts(run.counts) }}
+          {{ counts(run.counts_json()) }}
           {% if run.error %}<div class="sub sub-bad">{{ run.error }}</div>{% endif %}
         </td>
       </tr>

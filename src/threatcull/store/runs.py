@@ -21,8 +21,8 @@ RunStatus = Literal["running", "ok", "not_modified", "failed", "blocked"]
 
 # The ``counts`` column holds one JSON object of integers per Run. This module owns its
 # keys: writers build it with FetchCounts or CompileCounts, and readers go through
-# Run.fetch_counts and Run.compile_counts. A Run that counted nothing (``not_modified``,
-# ``failed``, or one still ``running``) stores ``{}``.
+# Run.fetch_counts, Run.compile_counts and Run.counts_json(). A Run that counted
+# nothing (``not_modified``, ``failed``, or one still ``running``) stores ``{}``.
 #
 # fetch:    parsed, valid, invalid (lines in the downloaded file) and added, removed
 #           (Sightings). Only an ``ok`` Fetch writes them.
@@ -165,8 +165,9 @@ class Run:
     started_at: str
     finished_at: str | None
     status: RunStatus
-    # The stored ``counts`` JSON as written; read it through fetch_counts or compile_counts.
-    counts: dict[str, int]
+    # The stored ``counts`` JSON. Read it through fetch_counts, compile_counts or
+    # counts_json(); only this module looks at the raw keys.
+    _counts: dict[str, int]
     error: str | None
     # A Compile's hits on the operator's own network: (value, comma-joined Source ids), capped.
     home_hits: tuple[tuple[str, str], ...] = ()
@@ -188,12 +189,20 @@ class Run:
     @property
     def fetch_counts(self) -> FetchCounts:
         """The counts of a Fetch Run; all zero for a Run that recorded none."""
-        return FetchCounts.from_json(self.counts)
+        return FetchCounts.from_json(self._counts)
 
     @property
     def compile_counts(self) -> CompileCounts:
         """The counts of a Compile Run; empty for a Run that recorded none."""
-        return CompileCounts.from_json(self.counts)
+        return CompileCounts.from_json(self._counts)
+
+    def counts_json(self) -> dict[str, int]:
+        """The counts as the API and the runs page show them; {} for a Run that counted
+        nothing. The keys are those FetchCounts or CompileCounts write, by Run type."""
+        if not self._counts:
+            return {}
+        counts = self.fetch_counts if self.type == "fetch" else self.compile_counts
+        return counts.to_json()
 
 
 # Fetch and Compile pass one logical ``now`` to both start_run and finish_run, so
@@ -335,7 +344,7 @@ def _to_run(row: sqlite3.Row) -> Run:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         status=row["status"],
-        counts=json.loads(row["counts"]),
+        _counts=json.loads(row["counts"]),
         error=row["error"],
         home_hits=tuple((value, sources) for value, sources in json.loads(row["home_hits"])),
         # A Compile recorded before Compile Stats existed has no "listed" key.

@@ -95,7 +95,7 @@ def test_home_hits_are_recorded_on_the_run(
     compile_outputs(conn, tmp_path / "out", now=now)
     run = last_run(conn, "compile")
     assert run is not None
-    assert run.counts["home_hits"] == 2
+    assert run.compile_counts.home_hits == 2
     assert run.home_hits == (("45.9.0.0/16", "b"), ("45.9.20.3", "a,b"))
 
 
@@ -110,7 +110,7 @@ def test_allowlist_exclusions_are_not_home_hits(
     assert report.allowlisted == 2  # the partner IP and the CIDR overlapping it; no Home hits
     run = last_run(conn, "compile")
     assert run is not None
-    assert "home_hits" not in run.counts
+    assert "home_hits" not in run.counts_json()
     assert run.home_hits == ()
 
 
@@ -124,7 +124,7 @@ def test_home_hits_are_capped(conn: sqlite3.Connection, now: datetime, tmp_path:
     assert len(report.home_hits) == HOME_HITS_CAP == 100
     run = last_run(conn, "compile")
     assert run is not None
-    assert run.counts["home_hits"] == 152
+    assert run.compile_counts.home_hits == 152
     assert len(run.home_hits) == 100
 
 

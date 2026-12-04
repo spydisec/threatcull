@@ -11,6 +11,7 @@ from threatcull.store.runs import (
     CompileCounts,
     CompileStats,
     FetchCounts,
+    RunType,
     SourceShare,
     fail_interrupted_runs,
     fail_unfinished_runs,
@@ -31,7 +32,7 @@ def test_fetch_counts_round_trip_through_the_counts_column(
     counts = FetchCounts(parsed=12, valid=10, invalid=2, added=4, removed=1)
     finish_run(conn, run_id, "ok", now=now, counts=counts)
     (run,) = recent_runs(conn)
-    assert run.counts == {"parsed": 12, "valid": 10, "invalid": 2, "added": 4, "removed": 1}
+    assert run.counts_json() == {"parsed": 12, "valid": 10, "invalid": 2, "added": 4, "removed": 1}
     assert run.fetch_counts == counts
 
 
@@ -42,7 +43,7 @@ def test_compile_counts_keep_home_hits_apart_from_the_outputs(
     counts = CompileCounts(outputs={"ip-high": 5, "domains": 7}, home_hits=2)
     finish_run(conn, run_id, "ok", now=now, counts=counts)
     (run,) = recent_runs(conn)
-    assert run.counts == {"ip-high": 5, "domains": 7, "home_hits": 2}
+    assert run.counts_json() == {"ip-high": 5, "domains": 7, "home_hits": 2}
     assert run.compile_counts == counts
 
 
@@ -52,15 +53,31 @@ def test_compile_counts_store_no_home_hits_key_when_there_are_none(
     run_id = start_run(conn, "compile", now=now)
     finish_run(conn, run_id, "ok", now=now, counts=CompileCounts(outputs={"ip-high": 5}))
     (run,) = recent_runs(conn)
-    assert run.counts == {"ip-high": 5}
+    assert run.counts_json() == {"ip-high": 5}
+    assert json.loads(conn.execute("SELECT counts FROM runs").fetchone()[0]) == {"ip-high": 5}
     assert run.compile_counts.home_hits == 0
+
+
+def test_counts_json_shows_the_stored_keys_in_the_stored_order(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    cases: tuple[tuple[RunType, FetchCounts | CompileCounts], ...] = (
+        ("fetch", FetchCounts(parsed=3, valid=2, invalid=1, added=2)),
+        ("compile", CompileCounts(outputs={"b": 1, "a": 2}, home_hits=4)),
+    )
+    for run_type, counts in cases:
+        run_id = start_run(conn, run_type, now=now, source_id="s" if run_type == "fetch" else None)
+        finish_run(conn, run_id, "ok", now=now, counts=counts)
+        stored = conn.execute("SELECT counts FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
+        (run,) = [r for r in recent_runs(conn) if r.id == run_id]
+        assert json.dumps(run.counts_json()) == stored
 
 
 def test_a_run_without_counts_reads_as_zero(conn: sqlite3.Connection, now: datetime) -> None:
     run_id = start_run(conn, "fetch", now=now, source_id="a")
     finish_run(conn, run_id, "not_modified", now=now)
     (run,) = recent_runs(conn)
-    assert run.counts == {}
+    assert run.counts_json() == {}
     assert run.fetch_counts == FetchCounts()
     assert run.compile_counts == CompileCounts()
 
@@ -108,7 +125,7 @@ def test_run_lifecycle(conn: sqlite3.Connection, now: datetime) -> None:
         error="shrink",
     )
     (run,) = recent_runs(conn)
-    assert (run.type, run.status, run.counts, run.error) == (
+    assert (run.type, run.status, run.counts_json(), run.error) == (
         "compile",
         "blocked",
         {"ip-high": 10},
