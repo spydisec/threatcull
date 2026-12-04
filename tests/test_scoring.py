@@ -6,7 +6,14 @@ import pytest
 
 from tests.factories import make_entry
 from threatcull.indicators import Indicator
-from threatcull.policy.scoring import scored_indicators, tier_for
+from threatcull.policy.scoring import (
+    INDICATOR_COLUMNS,
+    NOT_EXCLUDED,
+    create_scored_table,
+    drop_scored_table,
+    scored_indicators,
+    tier_for,
+)
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import set_enabled, sync_catalog
@@ -112,3 +119,18 @@ def test_value_filter(conn: sqlite3.Connection, now: datetime) -> None:
 )
 def test_tier_for(score: int, tier: str | None) -> None:
     assert tier_for(score, Settings()) == tier
+
+
+def test_scored_table_has_the_documented_columns(conn: sqlite3.Connection, now: datetime) -> None:
+    _seed(conn, now)
+    create_scored_table(conn, now=now, settings=Settings())
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA temp.table_info(scored)")]
+        flags = {row[0] for row in conn.execute("SELECT DISTINCT allowlisted FROM scored")}
+    finally:
+        drop_scored_table(conn)
+    assert columns == [*INDICATOR_COLUMNS.split(", "), "allowlisted"]
+    assert flags == {NOT_EXCLUDED}
+    assert (
+        conn.execute("SELECT name FROM temp.sqlite_master WHERE name = 'scored'").fetchone() is None
+    )

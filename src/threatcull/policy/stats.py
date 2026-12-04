@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from threatcull.indicators import SourceKind
-from threatcull.outputs.stream import HOME_NETWORK
-from threatcull.policy.scoring import Tier, tier_for
+from threatcull.policy.scoring import HOME_NETWORK, Tier, tier_for
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
