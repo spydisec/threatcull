@@ -22,6 +22,7 @@ from threatcull.web.jobs import PipelineRunner
 from threatcull.web.routes import api, auth, feeds, health, pages
 from threatcull.web.scheduler import Scheduler
 from threatcull.web.security import (
+    BodySizeLimitMiddleware,
     CsrfError,
     ForwardedHeadersMiddleware,
     LoginRateLimiter,
@@ -136,6 +137,7 @@ def create_app(
         same_site="strict",
         https_only=secure_cookies,
     )
+    app.add_middleware(BodySizeLimitMiddleware)  # inside the headers, so a 413 gets them
     app.add_middleware(SecurityHeadersMiddleware)
     if app.state.trusted_proxies:
         # Outermost, so every route and middleware sees the proxy's scheme/host.
