@@ -17,7 +17,6 @@ from threatcull.indicators import SourceKind
 from threatcull.policy.scoring import (
     HOME_NETWORK,
     NOT_EXCLUDED,
-    Tier,
     decode_categories,
     decode_source_ids,
     tier_for,
@@ -26,8 +25,8 @@ from threatcull.store.runs import newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
+from threatcull.tiers import TIERS
 
-TIERS: tuple[str, ...] = get_args(Tier)  # high first
 KINDS: tuple[str, ...] = get_args(SourceKind)
 
 
@@ -105,7 +104,7 @@ class CompileStats:
 def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
     listed = unique = allowlisted = home = ranges = 0
     tiers: Counter[str] = Counter(dict.fromkeys(TIERS, 0))
-    kinds = {kind: Counter(dict.fromkeys(TIERS, 0)) for kind in KINDS}
+    kinds: dict[str, Counter[str]] = {kind: Counter(dict.fromkeys(TIERS, 0)) for kind in KINDS}
     categories: dict[str, Counter[str]] = {kind: Counter() for kind in KINDS}
     entries: Counter[str] = Counter()
     only: Counter[str] = Counter()

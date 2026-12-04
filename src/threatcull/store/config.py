@@ -26,7 +26,6 @@ from threatcull.indicators import SourceKind
 from threatcull.outputs.files import output_path
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
@@ -47,6 +46,7 @@ from threatcull.store.sources import (
     set_enabled,
     update_custom_source,
 )
+from threatcull.tiers import Tier
 
 CONFIG_VERSION = 1
 _TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00")

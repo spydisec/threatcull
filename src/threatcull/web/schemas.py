@@ -15,8 +15,8 @@ from threatcull.catalog import Category, SourceRole
 from threatcull.indicators import SourceKind
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
 from threatcull.store.sources import is_custom_id
+from threatcull.tiers import Tier
 
 
 class SourceEnableIn(BaseModel):

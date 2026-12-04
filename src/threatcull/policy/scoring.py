@@ -7,14 +7,12 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind
 from threatcull.store import sightings
 from threatcull.store.settings import Settings
-
-Tier = Literal["high", "medium", "low"]
+from threatcull.tiers import Tier
 
 # The TEMP table ``scored``: one row per Indicator that has a Confidence Score.
 #

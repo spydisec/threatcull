@@ -15,9 +15,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from threatcull.clock import local
-from threatcull.policy.stats import TIERS, CompileStats
+from threatcull.policy.stats import CompileStats
 from threatcull.store.outputs import OutputSpec
 from threatcull.store.runs import Run
+from threatcull.tiers import TIERS
 
 FUNNEL_WIDTH = 1000
 

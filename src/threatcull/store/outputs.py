@@ -17,8 +17,8 @@ from typing import overload
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind, SourceKind
 from threatcull.outputs.formats import FORMATS, OutputFormat
-from threatcull.policy.scoring import Tier
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
+from threatcull.tiers import Tier
 
 # Indicator kinds each Output kind publishes. Blocklisted CIDR ranges are left out:
 # one listed /16 would block 65,536 addresses, most of them innocent. Allowlist

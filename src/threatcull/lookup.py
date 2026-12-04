@@ -11,7 +11,7 @@ from typing import Literal
 from threatcull.indicators import IndicatorKind, normalize
 from threatcull.outputs.stream import qualifying_outputs
 from threatcull.policy.allowlist import Allowlist
-from threatcull.policy.scoring import Tier, scored_indicators
+from threatcull.policy.scoring import scored_indicators
 from threatcull.store import sightings as sightings_sql
 from threatcull.store.allowlist import (
     AllowlistEntry,
@@ -21,6 +21,7 @@ from threatcull.store.allowlist import (
 )
 from threatcull.store.outputs import list_outputs
 from threatcull.store.settings import load_settings
+from threatcull.tiers import Tier
 
 
 @dataclass(frozen=True, slots=True)
