@@ -8,17 +8,31 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-04
+
+Fixes and internal cleanup. No database change: upgrade by pulling the new image.
+
 ### Fixed
 
 - 🔢 **The CLI refuses a negative CSV column.** `threatcull sources add-custom --csv-column -1`
   saved a custom Source that read the last column of each row. The CLI now prints an error, as
-  the web form already did.
+  the web form already did (#192).
 - 🔄 **A Catalog update that changes how a Source parses fetches it again.** ThreatCull kept the
   old `ETag`, so the next Fetch could get "not modified" and keep the Indicators parsed the old
-  way. Custom Sources already worked this way.
+  way. Custom Sources already worked this way (#200).
 - 📏 **An oversized Catalog file is refused.** A file just over 1 MiB that started with a UTF-8
   byte order mark was cut short and applied. The Sources page upload and
-  `catalog update --file` now refuse it.
+  `catalog update --file` now refuse it (#200).
+
+### Changed
+
+- 🧱 **Internal cleanup with no change in behaviour.** Each rule the CLI, the web UI and the
+  pipeline share now has one owner: Source status, the Fetch and Compile pipeline, Output selection
+  and formats, setting bounds, Run records, the login session and the web app's shared objects. The
+  web routes are split into one module per page (#192 to #199).
+- 📋 **The Settings routes log under a new name.** Their log lines now come from
+  `threatcull.web.routes.settings` instead of `threatcull.web.routes.pages`. A log filter on the old
+  name needs updating (#199).
 
 ## [2.8.1] - 2026-12-04
 
@@ -711,7 +725,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.8.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.8.2...HEAD
+[2.8.2]: https://github.com/spydisec/threatcull/compare/v2.8.1...v2.8.2
 [2.8.1]: https://github.com/spydisec/threatcull/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/spydisec/threatcull/compare/v2.7.3...v2.8.0
 [2.7.3]: https://github.com/spydisec/threatcull/compare/v2.7.2...v2.7.3
