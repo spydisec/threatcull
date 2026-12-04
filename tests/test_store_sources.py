@@ -6,6 +6,7 @@ import pytest
 from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
+from threatcull.parsers import SourceFormat
 from threatcull.store.allowlist import builtin_entries
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.sightings import record_fetch_success
@@ -17,6 +18,7 @@ from threatcull.store.sources import (
     new_custom_id,
     set_enabled,
     sync_catalog,
+    update_custom_source,
 )
 
 ALLOWED = make_entry(id="allowed-list", default_enabled=True)
@@ -190,3 +192,34 @@ def test_custom_source_urls_must_parse(conn: sqlite3.Connection, url: str) -> No
             kind="ip",
             category="malicious",
         )
+
+
+def test_changing_how_a_custom_source_parses_drops_its_http_validators(
+    conn: sqlite3.Connection,
+) -> None:
+    def define(name: str, fmt: SourceFormat) -> None:
+        update_custom_source(
+            conn,
+            source_id="custom-ours",
+            name=name,
+            url="https://example.com/x",
+            fmt=fmt,
+            kind="ip",
+            category="malicious",
+        )
+
+    add_custom_source(
+        conn,
+        source_id="custom-ours",
+        name="Ours",
+        url="https://example.com/x",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+    )
+    record_fetch_success(conn, "custom-ours", [], now=utcnow(), etag='"v1"', last_modified="Mon")
+    define("Renamed", "plain")
+    assert get_source(conn, "custom-ours").etag == '"v1"'  # a new name parses the same
+    define("Renamed", "csv")
+    source = get_source(conn, "custom-ours")
+    assert (source.etag, source.last_modified) == (None, None)

@@ -225,8 +225,19 @@ def update_custom_source(
     json_keys: tuple[str, ...] = (),
     role: SourceRole = "blocklist",
 ) -> Source:
-    """Replace the definition of an existing custom Source (its enabled state stays)."""
+    """Replace the definition of an existing custom Source (its enabled state stays).
+
+    When the url or anything that decides parsing changes, the Source's ETag and
+    Last-Modified go, so the next Fetch downloads and parses the list again
+    instead of accepting a 304 for Sightings parsed the old way.
+    """
     _check_custom(source_id, name, url)
+    keys = json.dumps(list(json_keys))
+    conn.execute(
+        "UPDATE sources SET etag = NULL, last_modified = NULL WHERE id = ? AND custom = 1 "
+        "AND (url, format, kind, csv_column, json_keys) IS NOT (?, ?, ?, ?, ?)",
+        (source_id, url, fmt, kind, csv_column, keys),
+    )
     updated = conn.execute(
         "UPDATE sources SET name = ?, url = ?, format = ?, kind = ?, role = ?, category = ?, "
         "csv_column = ?, json_keys = ? WHERE id = ? AND custom = 1",
@@ -238,7 +249,7 @@ def update_custom_source(
             role,
             category,
             csv_column,
-            json.dumps(list(json_keys)),
+            keys,
             source_id,
         ),
     ).rowcount
