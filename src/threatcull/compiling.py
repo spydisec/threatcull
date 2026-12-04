@@ -27,7 +27,7 @@ from threatcull.store.allowlist import builtin_entries, mine_entries, operator_e
 from threatcull.store.db import transaction
 from threatcull.store.maintenance import optimize_database, trim_write_ahead_log
 from threatcull.store.outputs import list_outputs, record_published
-from threatcull.store.runs import CompileCounts, CompileStats, recorded_run
+from threatcull.store.runs import CompileCounts, CompileStats, HomeHit, recorded_run
 from threatcull.store.settings import load_settings
 from threatcull.store.sightings import prune
 from threatcull.store.sources import list_sources
@@ -43,7 +43,7 @@ class CompileReport:
     stale_sources: tuple[str, ...] = ()
     # Scored Indicators an own-network entry excluded: a Source lists the operator's network.
     home_hit_count: int = 0
-    home_hits: tuple[tuple[str, str], ...] = ()  # (value, Source ids), first HOME_HITS_CAP
+    home_hits: tuple[HomeHit, ...] = ()  # the first HOME_HITS_CAP
     stats: CompileStats | None = None
     # Outputs whose shrink check was skipped: a Source that fed them was disabled.
     rebaselined: tuple[str, ...] = ()

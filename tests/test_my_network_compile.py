@@ -78,10 +78,10 @@ def test_home_entries_are_excluded_from_every_output(
     assert {"45.9.20.4", "bad.example.net"} <= published
     assert report.counts == {"ips": 9, "ips-csv": 9, "doms": 1}
     assert report.home_hits == (
-        ("45.9.0.0/16", "b"),
-        ("45.9.20.3", "a,b"),
-        ("a.home.example.com", "d"),
-        ("example.com", "d"),
+        HomeHit("45.9.0.0/16", ("b",)),
+        HomeHit("45.9.20.3", ("a", "b")),
+        HomeHit("a.home.example.com", ("d",)),
+        HomeHit("example.com", ("d",)),
     )
     assert report.home_hit_count == 4
     assert report.allowlisted == 0  # every exclusion here is a Home hit, not an Allowlist one

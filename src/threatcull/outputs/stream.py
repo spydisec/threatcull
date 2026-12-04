@@ -38,6 +38,7 @@ from threatcull.policy.scoring import (
 )
 from threatcull.source_urls import public_url
 from threatcull.store.outputs import OUTPUT_INDICATOR_KINDS, OutputSpec
+from threatcull.store.runs import HomeHit
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
@@ -130,10 +131,10 @@ def mark_allowlisted(
         conn.create_function("threatcull_allowlisted", 2, None)
 
 
-def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[tuple[str, str], ...]]:
+def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[HomeHit, ...]]:
     """How many ``scored`` rows own-network entries excluded, and the first ``limit`` of them.
 
-    Each hit is ``(value, comma-joined sorted Source ids)``, ordered by value.
+    The hits are ordered by value, each with its Source ids sorted.
     """
     count: int = conn.execute(
         "SELECT COUNT(*) FROM scored WHERE allowlisted = ?", (HOME_NETWORK,)
@@ -142,7 +143,7 @@ def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[tuple[st
         "SELECT value, source_ids FROM scored WHERE allowlisted = ? ORDER BY value LIMIT ?",
         (HOME_NETWORK, limit),
     )
-    hits = tuple((row["value"], ",".join(decode_source_ids(row["source_ids"]))) for row in rows)
+    hits = tuple(HomeHit(row["value"], decode_source_ids(row["source_ids"])) for row in rows)
     return count, hits
 
 

@@ -581,8 +581,9 @@ def _print_compile(report: CompileReport) -> int:
     for name, count in report.counts.items():
         print(f"{name}: {count}")
     print(f"allowlisted: {report.allowlisted}")
-    for value, sources in report.home_hits:
-        print(f"WARNING: your network is listed by {sources}: {value}", file=sys.stderr)
+    for hit in report.home_hits:
+        sources = ",".join(hit.source_ids)
+        print(f"WARNING: your network is listed by {sources}: {hit.value}", file=sys.stderr)
     if report.home_hit_count > len(report.home_hits):
         more = report.home_hit_count - len(report.home_hits)
         print(f"WARNING: your network is listed {more} more times", file=sys.stderr)

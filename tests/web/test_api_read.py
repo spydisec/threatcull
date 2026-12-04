@@ -12,7 +12,7 @@ from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
 from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, record_published
-from threatcull.store.runs import CompileCounts, finish_run, start_run
+from threatcull.store.runs import CompileCounts, HomeHit, finish_run, start_run
 from threatcull.store.sources import sync_catalog
 
 SOURCE = make_entry(id="test-source", name="Test Source", default_enabled=True)
@@ -173,7 +173,7 @@ def test_api_runs_show_counts_and_own_network_hits(
             "ok",
             now=utcnow(),
             counts=CompileCounts(outputs={"ip-high": 3}, home_hits=2),
-            home_hits=[("45.9.0.0/16", "b"), ("45.9.20.3", "a,b")],
+            home_hits=[HomeHit("45.9.0.0/16", ("b",)), HomeHit("45.9.20.3", ("a", "b"))],
         )
         fetch_id = start_run(conn, "fetch", now=utcnow(), source_id="a")
         finish_run(conn, fetch_id, "not_modified", now=utcnow())
