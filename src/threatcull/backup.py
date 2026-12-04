@@ -19,11 +19,14 @@ from pathlib import Path
 
 from threatcull.datadir import (
     PRIVATE_MODE,
+    SHM_SUFFIX,
+    WAL_SUFFIX,
     backups_dir,
     data_dir_lock,
     database_lock,
     database_path,
     database_sidecars,
+    sidecars,
 )
 from threatcull.outputs.files import sync_directory
 from threatcull.store.db import BUSY_TIMEOUT_S, SCHEMA_VERSION
@@ -117,7 +120,7 @@ def check_backup(path: Path) -> int:
     """
     if not path.is_file():
         raise BackupError(f"{path} is not a file")
-    wal = path.with_name(f"{path.name}-wal")
+    wal = sidecars(path).wal
     if wal.is_file() and wal.stat().st_size > 0:
         raise BackupError(
             f"{wal} exists next to the backup and may hold changes the file lacks: "
@@ -171,8 +174,8 @@ def restore_backup(data_dir: Path, source: Path, *, now: datetime) -> RestoreRep
             except BackupError as exc:
                 raise BackupError(
                     f"cannot make a safety copy of the current database ({exc}); nothing "
-                    f"was changed. To restore anyway, move {db_path} and its -wal and -shm "
-                    f"files out of {data_dir} first"
+                    f"was changed. To restore anyway, move {db_path} and its {WAL_SUFFIX} "
+                    f"and {SHM_SUFFIX} files out of {data_dir} first"
                 ) from None
         try:
             staged = _stage(data_dir, source)

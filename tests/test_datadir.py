@@ -18,8 +18,11 @@ from threatcull.datadir import (
     DataDirLocked,
     data_dir_lock,
     database_lock,
+    database_path,
+    database_sidecars,
     ensure_data_dir,
     lock_path,
+    sidecars,
 )
 from threatcull.web.app import create_app
 
@@ -246,3 +249,13 @@ def test_commands_refuse_while_a_restore_holds_the_database(
         child.join(30)
     err = capsys.readouterr().err
     assert err.count("a restore is running") == 2
+
+
+def test_sidecars_sit_beside_any_database_file(tmp_path: Path) -> None:
+    wal, shm = sidecars(tmp_path / "copy.db")
+    assert (wal, shm) == (tmp_path / "copy.db-wal", tmp_path / "copy.db-shm")
+
+
+def test_the_data_directory_database_has_its_own_sidecars(tmp_path: Path) -> None:
+    assert database_sidecars(tmp_path) == sidecars(database_path(tmp_path))
+    assert database_sidecars(tmp_path).wal == tmp_path / "threatcull.db-wal"
