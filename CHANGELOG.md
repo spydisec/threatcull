@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Removed
+
+- 🗑️ **BlackHole TODAY IPs leaves the Catalog (revision 9).** The maintainer asked to drop
+  `blackhole-today-ips`. It was off by default. Use **Check for updates** on the Sources page:
+  ThreatCull disables it on an existing install and marks it removed from the Catalog.
+
 ## [2.8.2] - 2026-12-04
 
 Fixes and internal cleanup. No database change: upgrade by pulling the new image.
