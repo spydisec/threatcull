@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.fetcher import FetchResult
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.sources import sync_catalog
 from threatcull.store.users import set_password
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner, RunResult
 
 WAIT = 10.0
@@ -32,7 +32,7 @@ class BlockingFetcher:
 
 @pytest.fixture
 def fake(client: TestClient, tmp_path: Path) -> Iterator[BlockingFetcher]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(
             conn,
@@ -118,7 +118,7 @@ def test_status_fragment_logged_out_is_a_small_expired_notice(client: TestClient
 def test_status_fragment_after_a_password_change_is_the_expired_notice(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, "admin", "another long passphrase")
     finally:
@@ -175,7 +175,7 @@ def test_force_compile_with_a_stale_csrf_token_changes_nothing(
     assert response.status_code == 403
     assert _runner(client).last_result is None
     assert not fake.entered.is_set()
-    conn = open_db(client.app.state.data_dir)  # type: ignore[attr-defined]
+    conn = open_database(client.app.state.data_dir)  # type: ignore[attr-defined]
     try:
         count = conn.execute("SELECT COUNT(*) FROM runs WHERE type = 'compile'").fetchone()[0]
     finally:

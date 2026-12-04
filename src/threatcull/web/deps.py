@@ -16,11 +16,11 @@ from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from threatcull.clock import utcnow
-from threatcull.datadir import database_path, imports_dir
+from threatcull.datadir import imports_dir
 from threatcull.fetcher import Fetcher
 from threatcull.home_detect import HomeDetector
 from threatcull.store.api_tokens import verify_api_token
-from threatcull.store.db import connect
+from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
 from threatcull.web.security import (
     CSRF_FORM_FIELD,
@@ -35,15 +35,6 @@ log = logging.getLogger(__name__)
 SESSION_USER_KEY = "user"
 SESSION_FINGERPRINT_KEY = "pwfp"
 _FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
-
-
-def open_db(data_dir: Path) -> sqlite3.Connection:
-    """Open (and migrate) the database in ``data_dir``.
-
-    Catalog sync and default Outputs are NOT done here: the CLI (``init``,
-    ``serve``) does that once at start-up, not on every request.
-    """
-    return connect(database_path(data_dir))
 
 
 def web_file_url_error(url: str, data_dir: Path) -> str | None:
@@ -89,7 +80,7 @@ def notify_sources_changed(request: Request) -> None:
 
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
     """Open one database connection for this request, closed after the response."""
-    conn = open_db(request.app.state.data_dir)
+    conn = open_database(request.app.state.data_dir)
     try:
         yield conn
     finally:

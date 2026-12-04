@@ -107,7 +107,7 @@
     },
     {
       "title": "Database Schema and Migrations",
-      "purpose": "open_db, migrations, pragmas, connection handling, data directory files.",
+      "purpose": "open_database, migrations, pragmas, connection handling, data directory files.",
       "parent": "Persistence Layer"
     },
     {

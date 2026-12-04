@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
+from threatcull.datadir import database_path
+
 _MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE sources (
@@ -231,6 +233,16 @@ def connect(path: Path | str) -> sqlite3.Connection:
 
     migrate(conn)
     return conn
+
+
+def open_database(data_dir: Path) -> sqlite3.Connection:
+    """Open (and migrate) the database of the data directory ``data_dir``.
+
+    The one way the CLI, the web app and its background jobs open the database.
+    It never syncs the Catalog or creates default Outputs: the CLI (``init``,
+    ``serve``) does that once at start-up.
+    """
+    return connect(database_path(data_dir))
 
 
 def migrate(conn: sqlite3.Connection) -> None:

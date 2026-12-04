@@ -64,7 +64,7 @@ from threatcull.store.config import (
     dump_config,
     parse_config,
 )
-from threatcull.store.db import SCHEMA_VERSION, connect
+from threatcull.store.db import SCHEMA_VERSION, open_database
 from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.maintenance import compact
 from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotate_token
@@ -320,12 +320,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     if args.command == "backup":
-        # Before connect(): a restore must not migrate or open the database it replaces.
+        # Before open_database(): a restore must not migrate or open the database it replaces.
         return _backup(args)
     with contextlib.ExitStack() as stack:
         try:
             if args.command in LOCKING_COMMANDS:
-                # Taken before connect() so a locked directory is never migrated or written.
+                # Taken before open_database() so a locked directory is never migrated or written.
                 stack.enter_context(data_dir_lock(args.data_dir))
             # Every command below opens the database: hold it shared so a restore waits.
             stack.enter_context(database_lock(args.data_dir, exclusive=False))
@@ -341,7 +341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _main_locked(args: argparse.Namespace) -> int:
-    conn = connect(database_path(args.data_dir))
+    conn = open_database(args.data_dir)
     try:
         entries = (
             load_catalog(args.catalog)

@@ -10,11 +10,11 @@ from tests.web.conftest import login
 from threatcull import cli
 from threatcull.clock import utcnow
 from threatcull.store.api_tokens import create_api_token, revoke_api_token
-from threatcull.web.deps import open_db
+from threatcull.store.db import open_database
 
 
 def _token(data_dir: Path, name: str = "script", user: str = "admin") -> str:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return create_api_token(conn, name, user, now=utcnow())
     finally:
@@ -26,7 +26,7 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 def _allowlisted(data_dir: Path) -> list[str]:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return [row[0] for row in conn.execute("SELECT value FROM allowlist ORDER BY value")]
     finally:
@@ -93,7 +93,7 @@ def test_malformed_bearer_is_401(client: TestClient, admin: str, header: str) ->
 def test_revoked_token_is_401(client: TestClient, admin: str, tmp_path: Path) -> None:
     token = _token(tmp_path)
     assert client.get("/api/v1/me", headers=_bearer(token)).status_code == 200
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         revoke_api_token(conn, "script")
     finally:
@@ -103,7 +103,7 @@ def test_revoked_token_is_401(client: TestClient, admin: str, tmp_path: Path) ->
 
 def test_token_of_a_deleted_user_is_401(client: TestClient, admin: str, tmp_path: Path) -> None:
     token = _token(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("DELETE FROM users WHERE username = ?", (admin,))
     finally:

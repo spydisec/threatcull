@@ -21,8 +21,8 @@ from fastapi.testclient import TestClient
 
 from tests.fixture_server import FixtureServer
 from tests.web.conftest import csrf_from, login
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 
 WAIT = 10.0
@@ -88,7 +88,7 @@ def test_end_to_end_browser_flow(
     admin: str,
     tmp_path: Path,
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         ensure_default_outputs(conn)  # includes ip-high, the Output this test publishes to
     finally:

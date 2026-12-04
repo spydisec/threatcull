@@ -12,11 +12,11 @@ from tests.factories import make_entry
 from threatcull import pipeline
 from threatcull.clock import utcnow
 from threatcull.fetcher import Fetcher, FetchResult
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.runs import recent_runs, start_run
 from threatcull.store.sources import sync_catalog
 from threatcull.web import jobs
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 
 WAIT = 10.0  # seconds; every wait in these tests is bounded
@@ -45,7 +45,7 @@ class ExplodingFetcher:
 
 
 def _seed(data_dir: Path) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         sync_catalog(
             conn,
@@ -68,7 +68,7 @@ def test_run_fetches_and_compiles(tmp_path: Path) -> None:
     assert "ip-high" in result.counts
     assert runner.last_result == result
     assert not runner.is_running()
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert {run.type for run in recent_runs(conn, 10)} == {"fetch", "compile"}
     finally:
@@ -132,7 +132,7 @@ def test_compile_only_does_not_fetch(tmp_path: Path) -> None:
     result = runner.compile_only(force=True)
     assert result.status == "ok"
     assert result.fetched == 0
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert [run.type for run in recent_runs(conn, 10)] == ["compile"]
     finally:
@@ -229,7 +229,7 @@ def test_run_source_fetches_one_enabled_source(tmp_path: Path) -> None:
     assert result.fetched == 1
     assert runner.last_result is None  # the dashboard's "last run" is for whole runs
     assert not runner.is_running()
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert [(r.type, r.source_id, r.status) for r in recent_runs(conn, 10)] == [
             ("fetch", "a", "ok")
@@ -242,7 +242,7 @@ def test_run_source_skips_unknown_and_disabled_sources(tmp_path: Path) -> None:
     _seed(tmp_path)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
     assert runner.run_source("nope").status == "skipped"
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("UPDATE sources SET enabled = 0 WHERE id = 'a'")
         assert runner.run_source("a").status == "skipped"
@@ -277,7 +277,7 @@ def test_run_source_records_a_failed_run_when_it_crashes(tmp_path: Path) -> None
     assert result.error is not None
     assert "no fetcher today" in result.error
     assert not runner.is_running()
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         runs = recent_runs(conn, 10)
         assert [(r.type, r.source_id, r.status) for r in runs] == [("fetch", "a", "failed")]
@@ -299,7 +299,7 @@ def test_run_source_crash_after_start_run_leaves_one_failed_run(
     monkeypatch.setattr(jobs, "fetch_source", half_fetch)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
     assert runner.run_source("a").status == "failed"
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         runs = recent_runs(conn, 10)
     finally:
@@ -316,7 +316,7 @@ def test_run_source_crash_never_closes_another_process_s_running_row(
     """Only the Run this call started is closed; an older "running" row is left for
     the start-up sweep (``fail_interrupted_runs``), not blamed on this crash."""
     _seed(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         leftover = start_run(conn, "fetch", now=utcnow(), source_id="a")
     finally:
@@ -329,7 +329,7 @@ def test_run_source_crash_never_closes_another_process_s_running_row(
     monkeypatch.setattr(jobs, "fetch_source", half_fetch)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
     assert runner.run_source("a").status == "failed"
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         runs = {run.id: run for run in recent_runs(conn, 10)}
     finally:

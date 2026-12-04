@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from threatcull.clock import utcnow
+from threatcull.store.db import open_database
 from threatcull.store.users import create_user
 from threatcull.web.app import create_app
-from threatcull.web.deps import open_db
 
 ADMIN_USER = "admin"
 ADMIN_PASSWORD = "correct horse battery"  # noqa: S105 - test-only credential
@@ -34,7 +34,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
 @pytest.fixture
 def admin(tmp_path: Path) -> str:
     """Create the ``admin`` user in the test data dir; returns the username."""
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         create_user(conn, ADMIN_USER, ADMIN_PASSWORD, now=utcnow())
     finally:

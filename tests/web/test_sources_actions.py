@@ -11,15 +11,15 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
+from threatcull.store.db import open_database
 from threatcull.store.sources import get_source, sync_catalog
-from threatcull.web.deps import open_db
 
 ALLOWED = make_entry(id="allowed-list", default_enabled=False)
 OTHER = make_entry(id="nc-list", url="https://example.com/nc.txt")
 
 
 def _seed(tmp_path: Path, *entries: object) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(conn, list(entries))  # type: ignore[arg-type]
     finally:
@@ -27,7 +27,7 @@ def _seed(tmp_path: Path, *entries: object) -> None:
 
 
 def _enabled(tmp_path: Path, source_id: str) -> bool:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return get_source(conn, source_id).enabled
     finally:
@@ -129,7 +129,7 @@ def _custom_form(csrf: str, url: str) -> dict[str, str]:
 
 
 def _custom_ids(tmp_path: Path) -> list[str]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return [row[0] for row in conn.execute("SELECT id FROM sources WHERE custom = 1")]
     finally:
@@ -201,7 +201,7 @@ def test_custom_source_happy_path(client: TestClient, logged_in: str, tmp_path: 
     )
     assert response.status_code == 303
     assert response.headers["location"] == "/sources"
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         source = get_source(conn, "custom-honeypot")
     finally:
@@ -225,7 +225,7 @@ def test_custom_allowlist_with_only_the_required_fields(
     assert client.post("/sources/custom", data=form, follow_redirects=False).status_code == 303
     assert client.post("/sources/custom", data=form, follow_redirects=False).status_code == 303
     assert _custom_ids(tmp_path) == ["custom-my-whitelist-cdn", "custom-my-whitelist-cdn-2"]
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         source = get_source(conn, "custom-my-whitelist-cdn")
     finally:
@@ -279,7 +279,7 @@ def test_custom_source_invalid_id_is_rejected(
     assert response.status_code == 400
     assert "ids look like custom-my-feed" in response.text
     assert "should match pattern" not in response.text
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT id FROM sources").fetchall()
     finally:
@@ -308,7 +308,7 @@ def test_custom_source_invalid_category_is_rejected_at_runtime(
         follow_redirects=False,
     )
     assert response.status_code == 400
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT id FROM sources").fetchall()
     finally:
@@ -338,7 +338,7 @@ def test_custom_source_name_with_control_characters_is_rejected_by_the_store(
     )
     assert response.status_code == 400
     assert "control characters" in response.text
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT id FROM sources").fetchall()
     finally:
@@ -362,7 +362,7 @@ def test_custom_source_without_csrf_is_refused(
         follow_redirects=False,
     )
     assert response.status_code == 403
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT id FROM sources").fetchall()
     finally:
@@ -466,7 +466,7 @@ def test_a_locked_database_is_a_503_not_a_500(
 
 
 def _freeze(tmp_path: Path, source_id: str) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute(
             "UPDATE sources SET enabled = 1, last_error = NULL, last_success_at = ?, "
@@ -517,7 +517,7 @@ def test_a_fresh_row_shows_when_it_changed(
 ) -> None:
     _seed(tmp_path, ALLOWED)
     _freeze(tmp_path, "allowed-list")
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("UPDATE sources SET last_changed_at = ?", (ts(utcnow()),))
     finally:

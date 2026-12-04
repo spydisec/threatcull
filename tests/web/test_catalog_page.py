@@ -11,8 +11,8 @@ from tests.factories import dump_yaml
 from threatcull.catalog import shipped_catalog
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchError
+from threatcull.store.db import open_database
 from threatcull.store.sources import get_source
-from threatcull.web.deps import open_db
 
 
 def _update(revision: int, extra_id: str = "fresh-list") -> str:
@@ -22,7 +22,7 @@ def _update(revision: int, extra_id: str = "fresh-list") -> str:
 
 
 def _enabled(tmp_path: Path, source_id: str) -> bool:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return get_source(conn, source_id).enabled
     finally:

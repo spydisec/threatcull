@@ -11,9 +11,10 @@ from fastapi.testclient import TestClient
 
 from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login
 from threatcull.store import users
+from threatcull.store.db import open_database
 from threatcull.store.users import set_password
 from threatcull.web.app import create_app
-from threatcull.web.deps import check_csrf, open_db
+from threatcull.web.deps import check_csrf
 from threatcull.web.routes import auth
 from threatcull.web.security import LoginRateLimiter, rate_limit_key
 
@@ -485,7 +486,7 @@ def test_session_ends_when_the_password_changes(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     assert client.get("/api/v1/me").status_code == 200
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
     finally:
@@ -499,7 +500,7 @@ def test_session_ends_when_the_password_changes(
 def test_session_ends_when_the_user_is_deleted(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("DELETE FROM users WHERE username = ?", (ADMIN_USER,))
     finally:
@@ -509,7 +510,7 @@ def test_session_ends_when_the_user_is_deleted(
 
 
 def test_a_rejected_session_is_cleared(client: TestClient, logged_in: str, tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
         client.get("/api/v1/me")

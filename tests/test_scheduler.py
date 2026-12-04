@@ -20,10 +20,10 @@ from apscheduler.triggers.interval import IntervalTrigger
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
 from threatcull.fetcher import Fetcher, FetchResult
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.runs import finish_run, recent_runs, start_run
 from threatcull.store.sources import set_enabled, sync_catalog
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 from threatcull.web.scheduler import (
     COMPILE_JOB_ID,
@@ -51,7 +51,7 @@ def _exploding_factory() -> Fetcher:
 
 
 def _seed(data_dir: Path) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         sync_catalog(
             conn,
@@ -87,7 +87,7 @@ def _fetch_jobs(scheduler: Scheduler) -> dict[str, IntervalTrigger]:
 
 
 def _set_enabled(data_dir: Path, source_id: str, enabled: bool) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         set_enabled(conn, source_id, enabled)
     finally:
@@ -95,7 +95,7 @@ def _set_enabled(data_dir: Path, source_id: str, enabled: bool) -> None:
 
 
 def _runs(data_dir: Path) -> list[tuple[str, str | None, str]]:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return [(run.type, run.source_id, run.status) for run in recent_runs(conn, 50)]
     finally:
@@ -137,7 +137,7 @@ def test_rescan_picks_up_a_changed_refresh_interval(tmp_path: Path) -> None:
     _seed(tmp_path)
     scheduler = _scheduler(tmp_path)
     scheduler.rescan()
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("UPDATE sources SET refresh_minutes = 30 WHERE id = 'a'")
     finally:
@@ -252,7 +252,7 @@ def test_a_busy_fetch_tick_arms_one_retry_in_about_three_minutes(tmp_path: Path)
 
 
 def _set_last_success(data_dir: Path, source_id: str, when: datetime) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         conn.execute("UPDATE sources SET last_success_at = ? WHERE id = ?", (ts(when), source_id))
     finally:
@@ -334,7 +334,7 @@ def test_rescan_drops_retries_for_disabled_sources(tmp_path: Path) -> None:
 
 
 def _set_last_attempt(data_dir: Path, source_id: str, when: datetime) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         conn.execute("UPDATE sources SET last_attempt_at = ? WHERE id = ?", (ts(when), source_id))
     finally:
@@ -409,7 +409,7 @@ def test_first_compile_comes_soon_without_a_recent_compile(tmp_path: Path) -> No
 
 def test_first_compile_follows_a_recent_compile(tmp_path: Path) -> None:
     _seed(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     compiled = utcnow().replace(microsecond=0) - timedelta(minutes=20)
     try:
         run_id = start_run(conn, "compile", now=compiled)
@@ -618,7 +618,7 @@ def test_dns_wait_is_bounded_and_happens_once(tmp_path: Path) -> None:
 def test_file_source_does_not_wait_for_dns(tmp_path: Path) -> None:
     listing = tmp_path / "list.txt"
     listing.write_text("45.9.20.1\n")
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(
             conn, [make_entry(id="f", url=listing.as_uri(), default_enabled=True, name="F")]

@@ -16,16 +16,16 @@ from threatcull.fetcher import FetchError, FetchResult
 from threatcull.home_detect import Candidate
 from threatcull.indicators import Indicator
 from threatcull.store.allowlist import AllowlistEntry, add_entry, operator_entries
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output
 from threatcull.store.runs import finish_run, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 BANNER = "Your own network appears in upstream feeds"
 
 
 def _entries(tmp_path: Path) -> list[tuple[str, str, bool]]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return [(e.value, e.note, e.mine) for e in operator_entries(conn)]
     finally:
@@ -235,7 +235,7 @@ def test_api_detect(
 
 
 def _compile_with_mine(tmp_path: Path, *, listed: bool) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         now = utcnow()
         if not listed:
@@ -276,7 +276,7 @@ def test_dashboard_alert_survives_a_later_failed_compile(
     """A failed Compile records no hits; the alert must not go dark behind it."""
     _compile_with_mine(tmp_path, listed=False)
     _compile_with_mine(tmp_path, listed=True)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         later = utcnow()
         run_id = start_run(conn, "compile", now=later)

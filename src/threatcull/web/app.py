@@ -17,7 +17,6 @@ from threatcull.catalog_update import download_catalog
 from threatcull.datadir import ensure_data_dir, imports_dir
 from threatcull.home_detect import detect_candidates, public_ip_fetcher
 from threatcull.store.users import warm_up as warm_up_password_checks
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 from threatcull.web.routes import api, auth, feeds, health, pages
 from threatcull.web.scheduler import Scheduler
@@ -35,7 +34,7 @@ from threatcull.web.security import (
 )
 from threatcull.web.templating import STATIC_DIR, render
 
-__all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app", "open_db"]
+__all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app"]
 
 SESSION_COOKIE = "threatcull_session"
 SESSION_MAX_AGE = 12 * 60 * 60  # seconds

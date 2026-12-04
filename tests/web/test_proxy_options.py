@@ -14,9 +14,9 @@ from starlette.requests import Request
 
 from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login
 from threatcull import cli
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.web.app import create_app
-from threatcull.web.deps import open_db
 from threatcull.web.security import ForwardedHeadersMiddleware, client_ip, parse_trusted_proxies
 
 # Documentation ranges (RFC 5737), never real hosts.
@@ -257,7 +257,7 @@ def test_serve_rejects_a_bad_trusted_proxy(
 
 @pytest.fixture(params=["http://192.168.1.10:6969", "http://10.0.0.5"])
 def lan_client(request: pytest.FixtureRequest, tmp_path: Path, admin: str) -> Iterator[TestClient]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         ensure_default_outputs(conn)
     finally:
@@ -341,7 +341,7 @@ def test_serve_rejects_a_too_wide_trusted_proxy(
 
 @pytest.fixture
 def outputs_ready(tmp_path: Path, admin: str) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         ensure_default_outputs(conn)
     finally:

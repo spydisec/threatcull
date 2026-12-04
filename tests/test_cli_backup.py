@@ -101,15 +101,15 @@ def test_backup_commands_never_open_the_live_database(
     events: list[str] = []
     real_restore = backup.restore_backup
 
-    def no_connect(*args: Any, **kwargs: Any) -> Any:
-        events.append("connect")
-        raise AssertionError("backup commands must not call connect()")
+    def no_open_database(*args: Any, **kwargs: Any) -> Any:
+        events.append("open_database")
+        raise AssertionError("backup commands must not call open_database()")
 
     def recording_restore(*args: Any, **kwargs: Any) -> Any:
         events.append("restore")
         return real_restore(*args, **kwargs)
 
-    monkeypatch.setattr(cli, "connect", no_connect)
+    monkeypatch.setattr(cli, "open_database", no_open_database)
     monkeypatch.setattr(cli, "restore_backup", recording_restore)
     assert main(["--data-dir", str(data), "backup", "create", "-o", str(tmp_path / "b.db")]) == 0
     assert main(["--data-dir", str(data), "backup", "restore", str(tmp_path / "b.db")]) == 0
