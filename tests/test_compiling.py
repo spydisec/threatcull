@@ -298,7 +298,8 @@ def test_a_compile_records_its_stage_timings(
     compile_outputs(conn, tmp_path, now=now)
     run = recent_runs(conn)[0]
     assert list(run.timings) == ["prune", "score", "allowlist", "stats", "outputs", "publish"]
-    assert run.stats["listed"] > 0  # the cleanup numbers are still there
+    assert run.compile_stats is not None  # the cleanup numbers are still there
+    assert run.compile_stats.listed > 0
 
 
 def _changed_ago(conn: sqlite3.Connection, now: datetime, days: int, **entry: object) -> None:

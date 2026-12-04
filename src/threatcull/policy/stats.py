@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Compile Stats: how much a Compile cleaned up, for the dashboard and its history.
 
-Read from the TEMP ``scored`` table after ``mark_allowlisted`` has flagged it, so the
-numbers describe exactly the Indicators this Compile scored.
+This module counts them; ``store.runs`` defines CompileStats and records it with the Run.
+The counts come from the TEMP ``scored`` table after ``mark_allowlisted`` has flagged
+it, so the numbers describe exactly the Indicators this Compile scored.
 """
 
 from __future__ import annotations
 
 import sqlite3
 from collections import Counter
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any, get_args
+from typing import get_args
 
 from threatcull.indicators import SourceKind
 from threatcull.policy.scoring import (
@@ -21,84 +20,13 @@ from threatcull.policy.scoring import (
     decode_source_ids,
     tier_for,
 )
-from threatcull.store.runs import newest_invalid_counts
+from threatcull.store.runs import CompileStats, SourceShare, newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
 from threatcull.tiers import TIERS
 
 KINDS: tuple[str, ...] = get_args(SourceKind)
-
-
-@dataclass(frozen=True, slots=True)
-class SourceShare:
-    entries: int  # Indicators this Source lists in this Compile
-    unique: int  # of those, how many no other Source lists
-
-
-@dataclass(frozen=True, slots=True)
-class CompileStats:
-    listed: int  # entries across all fresh, enabled blocklist Sources
-    unique: int  # distinct Indicators among them
-    rejected: int  # lines the newest Fetch of each Source refused as invalid
-    allowlisted: int
-    home: int
-    ranges: int = 0  # CIDR ranges left out of every Output
-    tiers: dict[str, int] = field(default_factory=dict)
-    sources: dict[str, SourceShare] = field(default_factory=dict)
-    # Kept Indicators per kind and Tier, and per kind and category
-    # (an Indicator in two categories counts in both). Empty for older Runs.
-    kinds: dict[str, dict[str, int]] = field(default_factory=dict)
-    categories: dict[str, dict[str, int]] = field(default_factory=dict)
-    # Rows in the sightings table, disabled and Stale Sources included. Counted here, once
-    # per Compile, so the Settings page never scans the table. None for older Runs.
-    sightings: int | None = None
-
-    @property
-    def duplicates(self) -> int:
-        return self.listed - self.unique
-
-    @property
-    def published(self) -> int:
-        """Distinct Indicators left with a Tier after the Allowlist (own network included)."""
-        return sum(self.tiers.values())
-
-    def kept(self, kind: str) -> int:
-        return sum(self.kinds.get(kind, {}).values())
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "listed": self.listed,
-            "unique": self.unique,
-            "rejected": self.rejected,
-            "allowlisted": self.allowlisted,
-            "home": self.home,
-            "ranges": self.ranges,
-            "tiers": dict(self.tiers),
-            "sources": {sid: [s.entries, s.unique] for sid, s in self.sources.items()},
-            "kinds": self.kinds,
-            "categories": self.categories,
-            "sightings": self.sightings,
-        }
-
-    @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> CompileStats | None:
-        """``None`` for a Run recorded before Compile Stats existed."""
-        if "listed" not in data:
-            return None
-        return cls(
-            listed=data["listed"],
-            unique=data["unique"],
-            rejected=data["rejected"],
-            allowlisted=data["allowlisted"],
-            home=data["home"],
-            ranges=data.get("ranges", 0),
-            tiers=dict(data["tiers"]),
-            sources={sid: SourceShare(*pair) for sid, pair in data["sources"].items()},
-            kinds={kind: dict(tiers) for kind, tiers in data.get("kinds", {}).items()},
-            categories={kind: dict(c) for kind, c in data.get("categories", {}).items()},
-            sightings=data.get("sightings"),
-        )
 
 
 def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:

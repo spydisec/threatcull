@@ -15,9 +15,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from threatcull.clock import local
-from threatcull.policy.stats import CompileStats
 from threatcull.store.outputs import OutputSpec
-from threatcull.store.runs import Run
+from threatcull.store.runs import CompileStats, Run
 from threatcull.tiers import TIERS
 
 FUNNEL_WIDTH = 1000
@@ -198,7 +197,7 @@ def label_for(stamp: str, style: str) -> str:
 
 def chart_data(stats: CompileStats, history: Sequence[Run], *, now: datetime) -> dict[str, Any]:
     """``history``: finished Compiles with stats, oldest first, covering 30 days."""
-    points = [(run, s) for run in history if (s := CompileStats.from_json(run.stats))]
+    points = [(run, s) for run in history if (s := run.compile_stats)]
     day_start = (now - timedelta(hours=24)).isoformat()
     last_24h = [(run, s) for run, s in points if run.started_at >= day_start]
     by_day: dict[str, tuple[Run, CompileStats]] = {}

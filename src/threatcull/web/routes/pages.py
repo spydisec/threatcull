@@ -24,7 +24,6 @@ from threatcull.home_detect import public_ip_candidate
 from threatcull.indicators import not_an_indicator
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
 from threatcull.lookup import LOOKUP_MAX_LENGTH, lookup, output_labels
-from threatcull.policy.stats import CompileStats
 from threatcull.store.allowlist import (
     add_entry,
     builtin_entries,
@@ -127,7 +126,7 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
         for value, hit_sources in (home_compile.home_hits if home_compile else ())
     ]
     history = compile_history(conn, since=ts(now - timedelta(days=30)))
-    stats = CompileStats.from_json(history[-1].stats) if history else None
+    stats = history[-1].compile_stats if history else None
     outputs = list_outputs(conn)
     context: dict[str, Any] = {
         "enabled_blocklist_count": len(blocklists),
@@ -774,7 +773,7 @@ def _settings_context(request: Request, conn: sqlite3.Connection, **extra: Any) 
     # The number the last Compile recorded. Counting the table here took seconds on a
     # database with millions of Sightings, on every load of the page.
     newest = compile_history(conn, limit=1)
-    stats = CompileStats.from_json(newest[-1].stats) if newest else None
+    stats = newest[-1].compile_stats if newest else None
     return {
         "settings": load_settings(conn),
         "database_bytes": database,
