@@ -20,7 +20,7 @@ from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, SourceKind, normalize
 from threatcull.parsers import ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import finish_run, start_run
+from threatcull.store.runs import FetchCounts, finish_run, start_run
 from threatcull.store.sightings import (
     apply_fetched,
     current_count,
@@ -164,13 +164,13 @@ def fetch_source(
         added=added,
         removed=removed,
     )
-    counts = {
-        "parsed": outcome.parsed,
-        "valid": outcome.valid,
-        "invalid": outcome.invalid,
-        "added": added,
-        "removed": removed,
-    }
+    counts = FetchCounts(
+        parsed=outcome.parsed,
+        valid=outcome.valid,
+        invalid=outcome.invalid,
+        added=added,
+        removed=removed,
+    )
     finish_run(conn, run_id, "ok", now=now, counts=counts, stats=_timings(timer))
     return outcome
 

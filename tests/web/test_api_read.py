@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
 from threatcull.store.outputs import OutputSpec, create_output, record_published
-from threatcull.store.runs import finish_run, start_run
+from threatcull.store.runs import CompileCounts, finish_run, start_run
 from threatcull.store.sources import sync_catalog
 from threatcull.web.deps import open_db
 
@@ -80,7 +80,9 @@ def _seed(tmp_path: Path) -> None:
         create_output(conn, OUTPUT_SPEC)
         record_published(conn, OUTPUT_SPEC.name, 3, now=utcnow())
         run_id = start_run(conn, "compile", now=utcnow())
-        finish_run(conn, run_id, "ok", now=utcnow(), counts={OUTPUT_SPEC.name: 3})
+        finish_run(
+            conn, run_id, "ok", now=utcnow(), counts=CompileCounts(outputs={OUTPUT_SPEC.name: 3})
+        )
     finally:
         conn.close()
 

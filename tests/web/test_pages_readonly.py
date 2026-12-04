@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.store.outputs import OutputSpec, create_output, record_published
-from threatcull.store.runs import finish_run, start_run
+from threatcull.store.runs import CompileCounts, finish_run, start_run
 from threatcull.store.sources import sync_catalog
 from threatcull.web.deps import open_db
 
@@ -33,7 +33,9 @@ def _seed(tmp_path: Path) -> None:
         create_output(conn, OUTPUT_SPEC)
         record_published(conn, OUTPUT_SPEC.name, 3, now=utcnow())
         run_id = start_run(conn, "compile", now=utcnow())
-        finish_run(conn, run_id, "ok", now=utcnow(), counts={OUTPUT_SPEC.name: 3})
+        finish_run(
+            conn, run_id, "ok", now=utcnow(), counts=CompileCounts(outputs={OUTPUT_SPEC.name: 3})
+        )
     finally:
         conn.close()
 
@@ -70,7 +72,7 @@ def test_dashboard_still_shows_the_last_compile_behind_many_later_fetches(
     try:
         now = utcnow()
         compile_id = start_run(conn, "compile", now=now)
-        finish_run(conn, compile_id, "ok", now=now, counts={"ip-high": 3})
+        finish_run(conn, compile_id, "ok", now=now, counts=CompileCounts(outputs={"ip-high": 3}))
         for i in range(150):
             later = now + timedelta(minutes=i + 1)
             fetch_id = start_run(conn, "fetch", now=later, source_id=f"s{i}")

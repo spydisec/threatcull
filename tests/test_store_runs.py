@@ -7,20 +7,88 @@ import pytest
 from threatcull.clock import ts
 from threatcull.store import runs
 from threatcull.store.runs import (
+    CompileCounts,
+    FetchCounts,
     fail_interrupted_runs,
     fail_unfinished_runs,
     finish_run,
     last_run,
     latest_run_id,
+    newest_invalid_counts,
     recent_runs,
     start_run,
 )
 
 
+def test_fetch_counts_round_trip_through_the_counts_column(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    run_id = start_run(conn, "fetch", now=now, source_id="a")
+    counts = FetchCounts(parsed=12, valid=10, invalid=2, added=4, removed=1)
+    finish_run(conn, run_id, "ok", now=now, counts=counts)
+    (run,) = recent_runs(conn)
+    assert run.counts == {"parsed": 12, "valid": 10, "invalid": 2, "added": 4, "removed": 1}
+    assert run.fetch_counts == counts
+
+
+def test_compile_counts_keep_home_hits_apart_from_the_outputs(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    run_id = start_run(conn, "compile", now=now)
+    counts = CompileCounts(outputs={"ip-high": 5, "domains": 7}, home_hits=2)
+    finish_run(conn, run_id, "ok", now=now, counts=counts)
+    (run,) = recent_runs(conn)
+    assert run.counts == {"ip-high": 5, "domains": 7, "home_hits": 2}
+    assert run.compile_counts == counts
+
+
+def test_compile_counts_store_no_home_hits_key_when_there_are_none(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    run_id = start_run(conn, "compile", now=now)
+    finish_run(conn, run_id, "ok", now=now, counts=CompileCounts(outputs={"ip-high": 5}))
+    (run,) = recent_runs(conn)
+    assert run.counts == {"ip-high": 5}
+    assert run.compile_counts.home_hits == 0
+
+
+def test_a_run_without_counts_reads_as_zero(conn: sqlite3.Connection, now: datetime) -> None:
+    run_id = start_run(conn, "fetch", now=now, source_id="a")
+    finish_run(conn, run_id, "not_modified", now=now)
+    (run,) = recent_runs(conn)
+    assert run.counts == {}
+    assert run.fetch_counts == FetchCounts()
+    assert run.compile_counts == CompileCounts()
+
+
+def test_newest_invalid_counts_skip_fetches_that_did_not_count_lines(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    def fetch(source_id: str, at: datetime, counts: FetchCounts | None) -> None:
+        run_id = start_run(conn, "fetch", now=at, source_id=source_id)
+        finish_run(conn, run_id, "ok", now=at, counts=counts)
+
+    fetch("a", now, FetchCounts(invalid=5))
+    fetch("a", now + timedelta(minutes=1), FetchCounts(invalid=3))
+    fetch("b", now, FetchCounts(invalid=1))
+    # A newer ok Fetch of b from before invalid lines were counted: no ``invalid`` key.
+    fetch("b", now + timedelta(minutes=1), None)
+    failed = start_run(conn, "fetch", now=now + timedelta(minutes=2), source_id="a")
+    finish_run(conn, failed, "failed", now=now + timedelta(minutes=2), error="boom")
+    assert newest_invalid_counts(conn) == {"a": 3, "b": 1}
+
+
 def test_run_lifecycle(conn: sqlite3.Connection, now: datetime) -> None:
     run_id = start_run(conn, "compile", now=now)
     later = now + timedelta(seconds=5)
-    finish_run(conn, run_id, "blocked", now=later, counts={"ip-high": 10}, error="shrink")
+    finish_run(
+        conn,
+        run_id,
+        "blocked",
+        now=later,
+        counts=CompileCounts(outputs={"ip-high": 10}),
+        error="shrink",
+    )
     (run,) = recent_runs(conn)
     assert (run.type, run.status, run.counts, run.error) == (
         "compile",
@@ -50,7 +118,7 @@ def test_last_run_finds_a_compile_behind_many_later_fetches(
     # after a Compile must never push it out of last_run's view, unlike a
     # capped scan over recent_runs() would.
     compile_id = start_run(conn, "compile", now=now)
-    finish_run(conn, compile_id, "ok", now=now, counts={"ip-high": 5})
+    finish_run(conn, compile_id, "ok", now=now, counts=CompileCounts(outputs={"ip-high": 5}))
     for i in range(150):
         later = now + timedelta(minutes=i + 1)
         fetch_id = start_run(conn, "fetch", now=later, source_id=f"s{i}")

@@ -27,7 +27,7 @@ from threatcull.store.allowlist import builtin_entries, mine_entries, operator_e
 from threatcull.store.db import transaction
 from threatcull.store.maintenance import optimize_database, trim_write_ahead_log
 from threatcull.store.outputs import list_outputs, record_published
-from threatcull.store.runs import finish_run, start_run
+from threatcull.store.runs import CompileCounts, finish_run, start_run
 from threatcull.store.settings import load_settings
 from threatcull.store.sightings import prune
 from threatcull.store.sources import list_sources
@@ -76,9 +76,7 @@ def compile_outputs(
             stats={"timings": timer.to_json()},
         )
         raise
-    counts = dict(report.counts)
-    if report.home_hit_count:
-        counts["home_hits"] = report.home_hit_count
+    counts = CompileCounts(outputs=report.counts, home_hits=report.home_hit_count)
     finish_run(
         conn,
         run_id,
