@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from threatcull.indicators import IndicatorKind, normalize
 from threatcull.outputs.select import select
@@ -32,6 +33,12 @@ class SightingView:
     last_seen: str
 
 
+# The longest value the web page and the API look up; longer input gets an error.
+LOOKUP_MAX_LENGTH = 512
+
+Verdict = Literal["allowlisted", "published", "range", "listed", "not_listed"]
+
+
 @dataclass(frozen=True, slots=True)
 class LookupResult:
     value: str
@@ -41,6 +48,37 @@ class LookupResult:
     tier: Tier | None
     allowlisted_by: AllowlistEntry | None
     eligible_outputs: tuple[str, ...]
+
+    @property
+    def verdict(self) -> Verdict:
+        """What happens to this Indicator, checked in this order.
+
+        ``allowlisted``: an Allowlist entry (your own network included) keeps it out of
+        every Output. ``published``: at least one Output qualifies it. ``range``: a
+        listed CIDR, which Outputs leave out because they hold single addresses only.
+        ``listed``: it has a score but no Output qualifies it. ``not_listed``: it has
+        no score.
+        """
+        if self.allowlisted_by is not None:
+            return "allowlisted"
+        if self.eligible_outputs:
+            return "published"
+        if self.kind == "cidr" and self.score:
+            return "range"
+        if self.score:
+            return "listed"
+        return "not_listed"
+
+    @property
+    def score_text(self) -> str:
+        """``score 3 (high)``, or ``score 0 (not listed)`` without a Tier."""
+        return f"score {self.score} ({self.tier or 'not listed'})"
+
+    @property
+    def allowlist_text(self) -> str:
+        """Which Allowlist entry matched and its note, or ``not allowlisted``."""
+        entry = self.allowlisted_by
+        return f"allowlisted by {entry.value}: {entry.note}" if entry else "not allowlisted"
 
 
 # Every Sighting of one Indicator, with its Source. Built once from the store.sightings

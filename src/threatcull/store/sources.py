@@ -194,8 +194,25 @@ def new_custom_id(conn: sqlite3.Connection, name: str) -> str:
     return candidate
 
 
+def is_custom_id(source_id: str) -> bool:
+    """Whether ``source_id`` has the shape of a custom Source id, such as ``custom-my-feed``.
+
+    The CLI, the web form and ``add_custom_source`` all check ids with this one rule.
+    """
+    return _CUSTOM_ID.fullmatch(source_id) is not None
+
+
+def custom_category(role: SourceRole, category: Category) -> Category:
+    """The category a new custom Source files under.
+
+    Only blocklists use a category. An allowlist Source files as ``infrastructure``
+    whatever the operator picked, so the CLI and the web form store the same value.
+    """
+    return category if role == "blocklist" else "infrastructure"
+
+
 def _check_custom(source_id: str, name: str, url: str) -> None:
-    if not _CUSTOM_ID.fullmatch(source_id):
+    if not is_custom_id(source_id):
         raise ValueError(
             "custom Source ids look like custom-my-feed: lowercase letters, digits and dashes"
         )

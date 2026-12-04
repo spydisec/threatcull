@@ -76,25 +76,23 @@
     </label>
     <label>Kind
       <select name="kind">
-        <option value="ip">ip</option>
-        <option value="domain">domain</option>
+        {%- for value in source_kinds %}
+        <option value="{{ value }}">{{ value }}</option>
+        {%- endfor %}
       </select>
     </label>
     <label>Format
       <select name="format">
-        <option value="plain">plain</option>
-        <option value="hosts">hosts</option>
-        <option value="adguard">adguard</option>
-        <option value="rpz">rpz</option>
-        <option value="csv">csv</option>
-        <option value="json">json</option>
+        {%- for value in output_formats %}
+        <option value="{{ value }}">{{ value }}</option>
+        {%- endfor %}
       </select>
     </label>
     <label>Min tier
       <select name="min_tier">
-        <option value="high">high</option>
-        <option value="medium">medium</option>
-        <option value="low">low</option>
+        {%- for value in tiers %}
+        <option value="{{ value }}">{{ value }}</option>
+        {%- endfor %}
       </select>
     </label>
     <label>Max entries (optional)
@@ -102,7 +100,7 @@
     </label>
     <fieldset>
       <legend>Categories</legend>
-      {% for cat in ["malicious", "c2", "scanner", "phishing", "spam", "ads_tracking", "infrastructure"] %}
+      {% for cat in categories %}
       <label><input type="checkbox" name="categories" value="{{ cat }}"> {{ cat }}</label>
       {% endfor %}
     </fieldset>

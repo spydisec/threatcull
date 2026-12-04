@@ -15,3 +15,12 @@ class AlreadyExistsError(ValueError):
 
 class PolicyError(Exception):
     """An operation the current state does not allow (for example, fetching a disabled Source)."""
+
+
+class NotOwnerError(PolicyError):
+    """The API token exists but belongs to another user; ``owner`` names that user."""
+
+    def __init__(self, name: str, owner: str) -> None:
+        super().__init__(f"API token {name!r} belongs to {owner!r}")
+        self.name = name
+        self.owner = owner
