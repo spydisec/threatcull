@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """PipelineRunner: Fetch + Compile, one run at a time, off the request thread.
 
+The pipeline itself is ``threatcull.pipeline.run_pipeline``, which the CLI runs
+too. This module adds what the web app and the scheduler need around it: the
+lock, the background thread and the status the UI reads.
+
 Every run opens its own database connection (never a request's: a
 ``sqlite3.Connection`` must not be shared across threads) and closes it when
 done. A non-blocking ``threading.Lock`` makes runs single-flight: a second
@@ -20,11 +24,11 @@ from threading import Thread
 from typing import Literal
 
 from threatcull.clock import ts, utcnow
-from threatcull.compiling import compile_outputs
 from threatcull.datadir import outputs_dir
-from threatcull.fetcher import Fetcher, HttpFetcher
-from threatcull.fetching import fetch_all, fetch_source, record_crashed_fetch
+from threatcull.fetcher import Fetcher, spooling_fetcher
+from threatcull.fetching import FetchOutcome, fetch_source, record_crashed_fetch
 from threatcull.health import stale_source_ids
+from threatcull.pipeline import failed_sources, run_pipeline
 from threatcull.store.errors import NotFoundError
 from threatcull.store.runs import latest_run_id
 from threatcull.store.settings import load_settings
@@ -67,11 +71,6 @@ class ActiveRun:
     # The highest Run id when this run began: its own Run rows come after it, so
     # a row left "running" by an earlier, interrupted run is never mistaken for it.
     after_run_id: int = 0
-
-
-def spooling_fetcher() -> Fetcher:
-    """The fetcher for Source Fetches: large downloads go to disk, not RAM."""
-    return HttpFetcher(spool=True)
 
 
 ALREADY_RUNNING = RunResult("already_running")
@@ -246,17 +245,22 @@ class PipelineRunner:
         """The run itself; the caller holds the lock. Never raises."""
         fetched = 0
         failed: tuple[str, ...] = ()
+
+        def note_fetches(outcomes: tuple[FetchOutcome, ...]) -> None:
+            # Kept for the result even when the Compile that follows raises.
+            nonlocal fetched, failed
+            fetched, failed = len(outcomes), failed_sources(outcomes)
+
         try:
             conn = open_db(self._data_dir)
             try:
-                if fetch:
-                    outcomes = fetch_all(conn, self._fetcher_factory(), now=utcnow())
-                    fetched = len(outcomes)
-                    failed = tuple(o.source_id for o in outcomes if o.status == "failed")
-                # Compile even after failed Fetches: those Sources keep their Sightings.
-                report = compile_outputs(
-                    conn, outputs_dir(self._data_dir), now=utcnow(), force=force
-                )
+                report = run_pipeline(
+                    conn,
+                    outputs_dir(self._data_dir),
+                    self._fetcher_factory() if fetch else None,
+                    force=force,
+                    on_fetched=note_fetches,
+                ).compile
             finally:
                 conn.close()
         except Exception as exc:
