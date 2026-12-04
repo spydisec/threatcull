@@ -17,7 +17,7 @@ from threatcull.store.api_tokens import (
     verify_api_token,
 )
 from threatcull.store.db import connect
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.users import create_user
 
 PASSWORD = "correct horse battery"  # noqa: S105 - test-only credential
@@ -102,7 +102,7 @@ def test_create_rejects_a_duplicate_name(
     conn: sqlite3.Connection, now: datetime, admin: str
 ) -> None:
     create_api_token(conn, "script", admin, now=now)
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(AlreadyExistsError, match="already exists"):
         create_api_token(conn, "script", admin, now=now)
 
 
@@ -205,7 +205,7 @@ def test_import_api_token_refuses_existing_name_and_missing_user(
     create_api_token(conn, "script", admin, now=now)
     digest = hashlib.sha256(b"x").hexdigest()
     ts_ = "2026-09-24T12:00:00+00:00"
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(AlreadyExistsError, match="already exists"):
         import_api_token(conn, ApiTokenRecord("script", admin, digest, ts_))
     with pytest.raises(NotFoundError):
         import_api_token(conn, ApiTokenRecord("new", "ghost", digest, ts_))

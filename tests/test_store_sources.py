@@ -7,7 +7,7 @@ from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
 from threatcull.store.allowlist import builtin_entries
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import (
     REMOVED_FROM_CATALOG_REASON,
@@ -78,6 +78,23 @@ def test_custom_sources(conn: sqlite3.Connection) -> None:
     )
     assert (source.custom, source.enabled) == (True, False)
     assert set_enabled(conn, "custom-honeypot", True).enabled
+
+
+def test_custom_source_with_a_taken_id_raises_already_exists(conn: sqlite3.Connection) -> None:
+    def add() -> None:
+        add_custom_source(
+            conn,
+            source_id="custom-ours",
+            name="Ours",
+            url="https://example.com/x",
+            fmt="plain",
+            kind="ip",
+            category="malicious",
+        )
+
+    add()
+    with pytest.raises(AlreadyExistsError, match="custom-ours is already taken"):
+        add()
 
 
 @pytest.mark.parametrize(

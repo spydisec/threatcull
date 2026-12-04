@@ -14,7 +14,7 @@ from threatcull.catalog import CatalogEntry, Category, SourceRole
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 REMOVED_FROM_CATALOG_REASON = "Removed from the Catalog"
 _CUSTOM_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,54}$")
@@ -158,6 +158,8 @@ def add_custom_source(
     """Add a custom Source, disabled. An allowlist Source feeds the Allowlist;
     a blocklist Source is scored like any Catalog blocklist."""
     _check_custom(source_id, name, url)
+    if conn.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
+        raise AlreadyExistsError(f"{source_id} is already taken")
     conn.execute(
         """
         INSERT INTO sources (id, name, family, url, format, kind, role, category,

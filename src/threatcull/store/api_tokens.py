@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from threatcull.clock import ts
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import TOKEN_HASH
 
 log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ def create_api_token(conn: sqlite3.Connection, name: str, username: str, *, now:
             (name, _hash(token), username, ts(now)),
         )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"API token {name!r} already exists") from exc
+        raise AlreadyExistsError(f"API token {name!r} already exists") from exc
     return token
 
 
@@ -149,4 +149,4 @@ def import_api_token(conn: sqlite3.Connection, record: ApiTokenRecord) -> None:
             (record.name, record.token_hash, record.username, record.created_at),
         )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"API token {record.name!r} already exists") from exc
+        raise AlreadyExistsError(f"API token {record.name!r} already exists") from exc
