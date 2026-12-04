@@ -102,11 +102,13 @@ def session_user(request: Request) -> str | None:
     return user if isinstance(user, str) else None
 
 
-def _current_user(request: Request, conn: sqlite3.Connection) -> str | None:
-    """The session's user, if it still exists with the password it logged in with.
+def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
+    """The logged-in username, or ``None``.
 
-    A session whose user was deleted, or whose password changed since login,
-    is cleared.
+    The session's user counts only while it still exists with the password it
+    logged in with: a session whose user was deleted, or whose password changed
+    since login, is cleared. Routes that answer logged-out requests call this
+    directly; the others depend on ``require_user``.
     """
     user = session_user(request)
     if user is None:
@@ -119,14 +121,9 @@ def _current_user(request: Request, conn: sqlite3.Connection) -> str | None:
     return user
 
 
-def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
-    """The logged-in username, or ``None`` (for routes that answer logged-out requests)."""
-    return _current_user(request, conn)
-
-
 def require_user(request: Request, conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> str:
     """HTML pages: the logged-in username, or a ``303`` to ``/login``."""
-    user = _current_user(request, conn)
+    user = current_user(request, conn)
     if user is None:
         raise LoginRequiredError
     return user
@@ -189,7 +186,7 @@ def require_api_user(
     if the request also carries a valid session cookie.
     """
     bearer = _bearer_auth(request, conn)
-    user = bearer.user if bearer.sent else _current_user(request, conn)
+    user = bearer.user if bearer.sent else current_user(request, conn)
     if user is None:
         raise HTTPException(status_code=401, detail="authentication required")
     return user
@@ -221,7 +218,7 @@ async def check_csrf(
         # An invalid bearer token decides the request: never fall back to the
         # session (nor let the session's CSRF token rescue it).
         raise HTTPException(status_code=401, detail="authentication required")
-    if is_api and await run_in_threadpool(_current_user, request, conn) is None:
+    if is_api and await run_in_threadpool(current_user, request, conn) is None:
         # Logged out: say so (401) rather than blaming a missing CSRF token.
         raise HTTPException(status_code=401, detail="authentication required")
     submitted = request.headers.get(CSRF_HEADER)

@@ -101,11 +101,6 @@ def _run_status(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
     return {"running": status.running, "last_result": runner.last_result, "status": status}
 
 
-def _notify_sources_changed(request: Request) -> None:
-    """Tell the scheduler (if running) that Sources changed; see ``notify_sources_changed``."""
-    notify_sources_changed(request)
-
-
 def _validation_message(exc: ValidationError) -> str:
     return "; ".join(
         f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
@@ -598,7 +593,7 @@ def _apply_enabled_change(
             {"error": str(exc)},
             status_code=404,
         )
-    _notify_sources_changed(request)
+    notify_sources_changed(request)
     if htmx:
         return render_fragment(
             request,
@@ -671,7 +666,7 @@ def _apply_catalog(request: Request, conn: sqlite3.Connection, text: str) -> Res
     except ValueError as exc:  # CatalogError and pydantic's ValidationError
         return _catalog_error(request, conn, _catalog_problem(exc))
     if not report.up_to_date:
-        _notify_sources_changed(request)
+        notify_sources_changed(request)
     flash(request, report.summary())
     return RedirectResponse("/sources", status_code=303)
 
@@ -755,7 +750,7 @@ def add_custom_source_page(
             {"custom_error": str(exc)},
             status_code=400,
         )
-    _notify_sources_changed(request)
+    notify_sources_changed(request)
     list_name = "Allowlist" if payload.role == "allowlist" else "blocklist"
     flash(
         request,
@@ -888,7 +883,7 @@ def import_settings(
     except ValueError as exc:  # ConfigError, or no file chosen
         context = _settings_context(request, conn, import_error=str(exc))
         return render(request, "settings.html", context, status_code=400)
-    _notify_sources_changed(request)
+    notify_sources_changed(request)
     context = _settings_context(
         request,
         conn,
