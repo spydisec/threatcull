@@ -52,7 +52,8 @@ def parse_list_file(data: bytes) -> list[ListLine]:
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if "," in stripped:
+        # A CSV row has a comma before any "#"; in a text line, a comma can sit in the note.
+        if "," in stripped.partition("#")[0]:
             cells = [cell.strip() for cell in next(csv.reader([stripped]))]
             value, note = cells[0], (cells[1] if len(cells) > 1 else "")
         else:

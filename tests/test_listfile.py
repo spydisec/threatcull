@@ -27,6 +27,14 @@ def test_csv_value_and_note_columns_with_header_and_quotes() -> None:
     ]
 
 
+def test_a_comma_inside_a_text_note_does_not_make_the_line_csv() -> None:
+    data = b"1.2.3.4 # office, Sydney\n8.8.8.8,dns # resolver\n"
+    assert parse_list_file(data) == [
+        ListLine(1, "1.2.3.4", "office, Sydney"),
+        ListLine(2, "8.8.8.8", "dns # resolver"),
+    ]
+
+
 def test_utf8_bom_and_windows_line_endings_are_accepted() -> None:
     assert parse_list_file("﻿1.2.3.4\r\nexample.com\r\n".encode()) == [
         ListLine(1, "1.2.3.4", ""),
