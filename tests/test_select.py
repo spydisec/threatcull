@@ -1,7 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-from threatcull.outputs.select import select
-from threatcull.policy.scoring import ScoredIndicator
+"""Output selection: ``outputs.stream.select`` and ``qualifying_outputs`` share one rule."""
+
+import sqlite3
+
+import pytest
+
+from threatcull.outputs.stream import qualifying_outputs, select
+from threatcull.policy.scoring import ScoredIndicator, encode_categories
 from threatcull.store.outputs import OutputSpec
+from threatcull.store.settings import Settings
 
 
 def _s(
@@ -33,25 +40,89 @@ ITEMS = [
     _s("5.5.5.5", 5, "high", cats="spam"),
     _s("evil.example.com", 3, "high", kind="domain"),
 ]
+SETTINGS = Settings()
 
 
-def test_filters_by_kind_tier_and_category_and_ranks() -> None:
+def _scored(conn: sqlite3.Connection, items: list[ScoredIndicator]) -> None:
+    """A ``scored`` table holding ``items``, as a Compile would build it."""
+    conn.execute(
+        "CREATE TEMP TABLE scored (value, kind, score, source_ids, categories, "
+        "first_seen, last_seen, allowlisted)"
+    )
+    conn.executemany(
+        "INSERT INTO scored VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+        [
+            (
+                item.value,
+                item.kind,
+                item.score,
+                ",".join(item.source_ids),
+                encode_categories(item.categories),
+                item.first_seen,
+                item.last_seen,
+            )
+            for item in items
+        ],
+    )
+
+
+def _values(conn: sqlite3.Connection, spec: OutputSpec) -> list[str]:
+    return [item.value for item in select(conn, spec, SETTINGS)]
+
+
+def test_filters_by_kind_tier_and_category_and_ranks(conn: sqlite3.Connection) -> None:
+    _scored(conn, ITEMS)
     spec = OutputSpec("ip-medium", "ip", frozenset({"malicious", "c2"}), "medium", None, "plain")
     # 4.4.4.0/24 qualifies by Tier and category, but ranges never reach an Output.
-    assert [s.value for s in select(ITEMS, spec)] == ["3.3.3.3", "2.2.2.2"]
+    assert _values(conn, spec) == ["3.3.3.3", "2.2.2.2"]
 
 
-def test_cap_keeps_the_strongest() -> None:
+def test_cap_keeps_the_strongest(conn: sqlite3.Connection) -> None:
+    _scored(conn, ITEMS)
     spec = OutputSpec("ip-top", "ip", frozenset({"malicious"}), "low", 2, "plain")
-    assert [s.value for s in select(ITEMS, spec)] == ["3.3.3.3", "2.2.2.2"]
+    assert _values(conn, spec) == ["3.3.3.3", "2.2.2.2"]
 
 
-def test_domain_outputs_take_domains_only() -> None:
+def test_domain_outputs_take_domains_only(conn: sqlite3.Connection) -> None:
+    _scored(conn, ITEMS)
     spec = OutputSpec("d", "domain", frozenset({"malicious"}), "low", None, "hosts")
-    assert [s.value for s in select(ITEMS, spec)] == ["evil.example.com"]
+    assert _values(conn, spec) == ["evil.example.com"]
 
 
-def test_ties_are_broken_by_value_for_determinism() -> None:
-    same = [_s("9.9.9.9", 1, "low"), _s("8.8.8.8", 1, "low")]
+def test_ties_are_broken_by_value_for_determinism(conn: sqlite3.Connection) -> None:
+    _scored(conn, [_s("9.9.9.9", 1, "low"), _s("8.8.8.8", 1, "low")])
     spec = OutputSpec("t", "ip", frozenset({"malicious"}), "low", None, "plain")
-    assert [s.value for s in select(same, spec)] == ["8.8.8.8", "9.9.9.9"]
+    assert _values(conn, spec) == ["8.8.8.8", "9.9.9.9"]
+
+
+SPECS = (
+    OutputSpec("ip-low", "ip", frozenset({"malicious", "c2"}), "low", None, "plain"),
+    OutputSpec("ip-medium", "ip", frozenset({"malicious"}), "medium", 1, "plain"),
+    OutputSpec("ip-high-spam", "ip", frozenset({"spam"}), "high", None, "csv"),
+    OutputSpec("dom", "domain", frozenset({"malicious"}), "low", None, "hosts"),
+)
+
+
+@pytest.mark.parametrize(
+    ("item", "names"),
+    [
+        (ITEMS[0], ("ip-low",)),
+        (ITEMS[1], ("ip-low", "ip-medium")),
+        (ITEMS[3], ()),
+        (ITEMS[4], ("ip-high-spam",)),
+        (ITEMS[5], ("dom",)),
+    ],
+)
+def test_qualifying_outputs_ignores_the_cap(
+    conn: sqlite3.Connection, item: ScoredIndicator, names: tuple[str, ...]
+) -> None:
+    # 2.2.2.2 qualifies for the capped ip-medium even though 3.3.3.3 takes its one slot.
+    assert qualifying_outputs(conn, item, SPECS, SETTINGS) == names
+
+
+def test_qualifying_outputs_agrees_with_select(conn: sqlite3.Connection) -> None:
+    _scored(conn, ITEMS)
+    uncapped = [OutputSpec(s.name, s.kind, s.categories, s.min_tier, None, s.format) for s in SPECS]
+    for item in ITEMS:
+        selected_by = tuple(spec.name for spec in uncapped if item.value in _values(conn, spec))
+        assert qualifying_outputs(conn, item, uncapped, SETTINGS) == selected_by, item.value

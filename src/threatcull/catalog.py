@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -82,21 +81,6 @@ class _NoAliasLoader(yaml.SafeLoader):
         if self.check_event(yaml.AliasEvent):
             raise CatalogError("the Catalog uses YAML aliases, which ThreatCull does not accept")
         return super().compose_node(parent, index)
-
-
-def feed_label(url: str) -> str:
-    """Who publishes a feed, for display: its host, or ``github.com/owner/repo`` for a
-    raw GitHub file, or "local file" for a file:// Source."""
-    if url.startswith("file://"):
-        return "local file"
-    try:
-        parts = urlparse(url)
-    except ValueError:  # e.g. an unmatched "[": show the URL rather than fail the page
-        return url
-    segments = [segment for segment in parts.path.split("/") if segment]
-    if parts.hostname == "raw.githubusercontent.com" and len(segments) >= 2:  # noqa: PLR2004
-        return f"github.com/{segments[0]}/{segments[1]}"
-    return parts.hostname or url
 
 
 def parse_catalog(text: str, *, allow_file_urls: bool = True) -> Catalog:

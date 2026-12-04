@@ -14,15 +14,17 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.responses import HTMLResponse, Response
 
-from threatcull.catalog import Category, SourceRole, feed_label
+from threatcull.catalog import Category, SourceRole
 from threatcull.clock import local, utcnow
 from threatcull.indicators import SourceKind
 from threatcull.lookup import LOOKUP_MAX_LENGTH
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.policy.scoring import Tier
-from threatcull.store.outputs import OutputFormat
+from threatcull.source_urls import feed_label
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
+from threatcull.web.feed_urls import feed_url
 from threatcull.web.security import ensure_csrf_token
 
 WEB_DIR = Path(__file__).parent
@@ -125,6 +127,7 @@ _env.filters["duration"] = _duration
 _env.filters["feed_label"] = feed_label
 _env.globals["category_labels"] = CATEGORY_LABELS  # readable category names
 _env.globals["lookup_max_length"] = LOOKUP_MAX_LENGTH
+_env.globals["feed_url"] = feed_url
 
 
 def literal_options(

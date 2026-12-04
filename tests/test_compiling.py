@@ -12,13 +12,13 @@ from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.health import frozen_source_ids, is_frozen, stale_source_ids
 from threatcull.indicators import Indicator
+from threatcull.outputs.formats import OutputFormat
 from threatcull.outputs.render import tail
 from threatcull.shrink_guard import shrink_reasons
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import connect
 from threatcull.store.maintenance import ANALYSIS_LIMIT, optimize_database
 from threatcull.store.outputs import (
-    OutputFormat,
     OutputSpec,
     create_output,
     get_output,

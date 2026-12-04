@@ -12,8 +12,9 @@ from tests.factories import apply_listing, make_entry
 from threatcull.compiling import HOME_HITS_CAP, compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.lookup import lookup
+from threatcull.outputs.formats import OutputFormat
 from threatcull.store.allowlist import add_entry
-from threatcull.store.outputs import OutputFormat, OutputSpec, create_output
+from threatcull.store.outputs import OutputSpec, create_output
 from threatcull.store.runs import last_run
 from threatcull.store.sources import sync_catalog
 

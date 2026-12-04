@@ -14,7 +14,14 @@ from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from threatcull.indicators import SourceKind
-from threatcull.policy.scoring import HOME_NETWORK, NOT_EXCLUDED, Tier, tier_for
+from threatcull.policy.scoring import (
+    HOME_NETWORK,
+    NOT_EXCLUDED,
+    Tier,
+    decode_categories,
+    decode_source_ids,
+    tier_for,
+)
 from threatcull.store.runs import newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
@@ -111,7 +118,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
     )
     for row in groups:
         n: int = row["n"]
-        ids = row["source_ids"].split(",")
+        ids = decode_source_ids(row["source_ids"])
         unique += n
         listed += n * len(ids)
         for source_id in ids:
@@ -128,7 +135,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
             kind = row["kind"]
             tiers[tier] += n
             kinds[kind][tier] += n
-            for category in row["categories"].split(","):
+            for category in decode_categories(row["categories"]):
                 categories[kind][category] += n
     return CompileStats(
         listed=listed,

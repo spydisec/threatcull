@@ -12,15 +12,14 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, overload
+from typing import overload
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind, SourceKind
+from threatcull.outputs.formats import FORMATS, OutputFormat
 from threatcull.policy.scoring import Tier
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
-OutputFormat = Literal["plain", "hosts", "adguard", "rpz", "csv", "json"]
-DOMAIN_ONLY_FORMATS: frozenset[str] = frozenset({"hosts", "adguard", "rpz"})
 # Indicator kinds each Output kind publishes. Blocklisted CIDR ranges are left out:
 # one listed /16 would block 65,536 addresses, most of them innocent. Allowlist
 # ranges still apply to every address inside them.
@@ -54,7 +53,7 @@ class OutputSpec:
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
             raise ValueError(f"Output name {self.name!r} must be lowercase letters, digits, dashes")
-        if self.kind == "ip" and self.format in DOMAIN_ONLY_FORMATS:
+        if self.kind == "ip" and FORMATS[self.format].domain_only:
             raise ValueError(f"Output format {self.format} only suits domain Outputs")
         if not self.categories:
             raise ValueError("an Output needs at least one category")

@@ -7,20 +7,12 @@ import errno
 import os
 from pathlib import Path
 
+from threatcull.outputs.formats import FORMATS
 from threatcull.store.outputs import OutputSpec
-
-_EXTENSIONS = {
-    "plain": "txt",
-    "hosts": "txt",
-    "adguard": "txt",
-    "rpz": "rpz",
-    "csv": "csv",
-    "json": "json",
-}
 
 
 def output_path(out_dir: Path, spec: OutputSpec) -> Path:
-    return out_dir / f"{spec.name}.{_EXTENSIONS[spec.format]}"
+    return out_dir / f"{spec.name}.{FORMATS[spec.format].extension}"
 
 
 # fsync on a directory fails with these where the filesystem can't sync directories

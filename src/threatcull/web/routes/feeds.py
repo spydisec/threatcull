@@ -22,15 +22,16 @@ from starlette.responses import PlainTextResponse, Response, StreamingResponse
 
 from threatcull.datadir import outputs_dir
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import FORMATS
 from threatcull.store.errors import NotFoundError
 from threatcull.store.outputs import (
     NAME_PATTERN,
-    OutputFormat,
     OutputSpec,
     get_output,
     verify_token,
 )
 from threatcull.web.deps import get_conn, require_user
+from threatcull.web.feed_urls import FEED_PREFIX, PATH_TOKEN_ROUTE, QUERY_TOKEN_ROUTE
 
 router = APIRouter()
 
@@ -41,15 +42,6 @@ router = APIRouter()
 _DUMMY_NAME = "x" * 200
 
 _CHUNK_SIZE = 64 * 1024
-
-_CONTENT_TYPES: dict[OutputFormat, str] = {
-    "plain": "text/plain; charset=utf-8",
-    "hosts": "text/plain; charset=utf-8",
-    "adguard": "text/plain; charset=utf-8",
-    "rpz": "text/plain; charset=utf-8",
-    "csv": "text/csv; charset=utf-8",
-    "json": "application/json",
-}
 
 
 def _not_found() -> Response:
@@ -183,7 +175,7 @@ def _serve_file(
     except BaseException:
         handle.close()
         raise
-    headers = _file_headers(stat_result, _CONTENT_TYPES[spec.format]) | (extra_headers or {})
+    headers = _file_headers(stat_result, FORMATS[spec.format].media_type) | (extra_headers or {})
     probe = Response(status_code=200, headers=headers)
     conditional = _conditional(request, probe)
     if conditional is not probe or request.method == "HEAD":
@@ -192,7 +184,7 @@ def _serve_file(
     return StreamingResponse(_read_chunks(handle), headers=headers)
 
 
-@router.api_route("/o/{name}", methods=["GET", "HEAD"])
+@router.api_route(QUERY_TOKEN_ROUTE, methods=["GET", "HEAD"])
 def serve_by_query_token(
     request: Request,
     name: str,
@@ -202,7 +194,7 @@ def serve_by_query_token(
     return _serve(request, conn, name, token)
 
 
-@router.api_route("/o/{name}/{token}", methods=["GET", "HEAD"])
+@router.api_route(PATH_TOKEN_ROUTE, methods=["GET", "HEAD"])
 def serve_by_path_token(
     request: Request,
     name: str,
@@ -216,11 +208,9 @@ def serve_by_path_token(
 
 # uvicorn logs each request via the "uvicorn.access" logger as
 # '%s - "%s %s HTTP/%s" %d' with args (client_addr, method, path, http_version,
-# status); `path` is where a Feed Token appears, in either URL style:
-#   /o/<name>?token=<token>   (query string)
-#   /o/<name>/<token>         (path segment)
+# status); `path` is where a Feed Token appears, in either style web.feed_urls describes.
 _QUERY_TOKEN = re.compile(r"([?&]token=)[^&\s]*")
-_PATH_TOKEN = re.compile(r"^(/o/[^/?\s]+/)[^/?\s]+")
+_PATH_TOKEN = re.compile(rf"^({re.escape(FEED_PREFIX)}/[^/?\s]+/)[^/?\s]+")
 # uvicorn's access args tuple is (client_addr, method, path, http_version, status).
 _ACCESS_PATH_ARG_INDEX = 2
 _MIN_ACCESS_ARGS = 3
@@ -244,7 +234,7 @@ class FeedTokenAccessFilter(logging.Filter):
         if not isinstance(args, tuple) or len(args) < _MIN_ACCESS_ARGS:
             return True
         path = args[_ACCESS_PATH_ARG_INDEX]
-        if isinstance(path, str) and path.startswith("/o/"):
+        if isinstance(path, str) and path.startswith(f"{FEED_PREFIX}/"):
             redacted = _redact_feed_token(path)
             record.args = (
                 *args[:_ACCESS_PATH_ARG_INDEX],

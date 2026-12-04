@@ -38,6 +38,7 @@ from threatcull.web.deps import (
     public_ip_fetcher_factory,
     require_api_user,
 )
+from threatcull.web.feed_urls import feed_url
 from threatcull.web.schemas import AllowlistEntryIn, SourceEnableIn
 from threatcull.web.status import build_status
 
@@ -81,7 +82,7 @@ def _output_json(output: OutputSpec) -> dict[str, Any]:
         "last_count": output.last_count,
         "last_published_at": output.last_published_at,
         # The Feed Token is never readable: append "/<feed-token>" or "?token=<feed-token>".
-        "feed_path": f"/o/{output.name}",
+        "feed_path": feed_url("", output.name),
     }
 
 
