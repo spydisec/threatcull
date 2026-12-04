@@ -20,7 +20,7 @@ from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, normalize
 from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import FetchCounts, finish_run, start_run
+from threatcull.store.runs import FetchCounts, RecordedRun, recorded_run
 from threatcull.store.sightings import (
     apply_fetched,
     current_count,
@@ -31,7 +31,6 @@ from threatcull.store.sightings import (
     stage_fetched,
 )
 from threatcull.store.sources import ParseDefinition, Source, get_source, list_sources
-from threatcull.timing import StageTimer
 
 _HTML_START = re.compile(r"[\s\ufeff]*<")
 NOT_A_LIST = "looks like an HTML page, not a list"
@@ -141,8 +140,15 @@ def fetch_source(
       status as the returned FetchOutcome.
     - It always closes the download, so a spooled temporary file never outlives it.
     """
-    run_id = start_run(conn, "fetch", now=now, source_id=source.id)
-    timer = StageTimer()
+    with recorded_run(conn, "fetch", now=now, source_id=source.id) as run:
+        return _fetch(conn, source, fetcher, run, now=now)
+
+
+def _fetch(
+    conn: sqlite3.Connection, source: Source, fetcher: Fetcher, run: RecordedRun, *, now: datetime
+) -> FetchOutcome:
+    """The body of fetch_source, inside its recorded Run."""
+    timer = run.timer
     listed: Scan | None = None
     valid = 0
     result: FetchResult | None = None
@@ -158,7 +164,7 @@ def fetch_source(
             )
         if result.status == "not_modified":
             record_not_modified(conn, source.id, now=now)
-            finish_run(conn, run_id, "not_modified", now=now, stats=_timings(timer))
+            run.finish("not_modified")
             return FetchOutcome(source.id, "not_modified")
         digest = content_digest(source.parse_definition, result)
         if same_content(conn, source.id, digest):
@@ -167,7 +173,7 @@ def fetch_source(
             record_not_modified(
                 conn, source.id, now=now, validators=(result.etag, result.last_modified)
             )
-            finish_run(conn, run_id, "not_modified", now=now, stats=_timings(timer))
+            run.finish("not_modified")
             return FetchOutcome(source.id, "not_modified")
         listed = scan(result, source.parse_definition)
         error: str | None = NOT_A_LIST if listed.html else None
@@ -184,7 +190,7 @@ def fetch_source(
         if result is not None:
             result.close()  # a spooled download's temporary file goes now
     if error is not None:
-        return _fail(conn, run_id, source.id, error, now=now, timer=timer)
+        return _fail(conn, run, source.id, error, now=now)
     # No error means the download arrived and was scanned.
     assert result is not None  # noqa: S101
     assert listed is not None  # noqa: S101
@@ -199,7 +205,7 @@ def fetch_source(
                 content_sha256=digest,
             )
     except Exception as exc:
-        return _fail(conn, run_id, source.id, f"{type(exc).__name__}: {exc}", now=now, timer=timer)
+        return _fail(conn, run, source.id, f"{type(exc).__name__}: {exc}", now=now)
     outcome = FetchOutcome(
         source.id,
         "ok",
@@ -216,7 +222,7 @@ def fetch_source(
         added=added,
         removed=removed,
     )
-    finish_run(conn, run_id, "ok", now=now, counts=counts, stats=_timings(timer))
+    run.finish("ok", counts=counts)
     return outcome
 
 
@@ -267,20 +273,9 @@ def _count_rejection(
     return None
 
 
-def _timings(timer: StageTimer) -> dict[str, dict[str, float]]:
-    return {"timings": timer.to_json()}
-
-
 def _fail(
-    conn: sqlite3.Connection,
-    run_id: int,
-    source_id: str,
-    error: str,
-    *,
-    now: datetime,
-    timer: StageTimer | None = None,
+    conn: sqlite3.Connection, run: RecordedRun, source_id: str, error: str, *, now: datetime
 ) -> FetchOutcome:
     record_fetch_failure(conn, source_id, error, now=now)
-    stats = _timings(timer) if timer is not None else None
-    finish_run(conn, run_id, "failed", now=now, error=error, stats=stats)
+    run.finish("failed", error=error)
     return FetchOutcome(source_id, "failed", error=error)

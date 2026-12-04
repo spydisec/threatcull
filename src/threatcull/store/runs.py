@@ -7,12 +7,14 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from threatcull.clock import ts
+from threatcull.timing import StageTimer
 
 RunType = Literal["fetch", "compile"]
 RunStatus = Literal["running", "ok", "not_modified", "failed", "blocked"]
@@ -182,6 +184,68 @@ def finish_run(
             run_id,
         ),
     )
+
+
+# The error of a Run whose recorded_run block ended without finishing it.
+_UNFINISHED_ERROR = "ended without an outcome"
+
+
+class RecordedRun:
+    """A Run that :func:`recorded_run` started; the caller records its outcome with finish."""
+
+    def __init__(self, conn: sqlite3.Connection, run_id: int, now: datetime) -> None:
+        self.id = run_id
+        # Stage timings for the Run's stats: every finished Run stores them.
+        self.timer = StageTimer()
+        self.finished = False
+        self._conn = conn
+        self._now = now
+
+    def finish(
+        self,
+        status: RunStatus,
+        *,
+        counts: FetchCounts | CompileCounts | None = None,
+        error: str | None = None,
+        home_hits: Sequence[tuple[str, str]] = (),
+        stats: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Record the Run's outcome; ``stats`` gains the ``timings`` of :attr:`timer`."""
+        finish_run(
+            self._conn,
+            self.id,
+            status,
+            now=self._now,
+            counts=counts,
+            error=error,
+            home_hits=home_hits,
+            stats={**(stats or {}), "timings": self.timer.to_json()},
+        )
+        self.finished = True
+
+
+@contextmanager
+def recorded_run(
+    conn: sqlite3.Connection, run_type: RunType, *, now: datetime, source_id: str | None = None
+) -> Iterator[RecordedRun]:
+    """Start a Run for the block and make sure it leaves the block finished.
+
+    The block records the outcome with ``run.finish``. When the block raises an
+    Exception before that, the Run is finished ``failed`` with the error
+    ``"<ExceptionType>: <message>"`` and the exception propagates. A block that
+    ends without finishing its Run is a bug: the Run is finished ``failed`` and
+    RuntimeError is raised.
+    """
+    run = RecordedRun(conn, start_run(conn, run_type, now=now, source_id=source_id), now)
+    try:
+        yield run
+    except Exception as exc:
+        if not run.finished:
+            run.finish("failed", error=f"{type(exc).__name__}: {exc}")
+        raise
+    if not run.finished:
+        run.finish("failed", error=_UNFINISHED_ERROR)
+        raise RuntimeError(f"{run_type} Run {run.id} ended without an outcome")
 
 
 def _to_run(row: sqlite3.Row) -> Run:

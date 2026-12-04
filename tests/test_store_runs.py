@@ -16,6 +16,7 @@ from threatcull.store.runs import (
     latest_run_id,
     newest_invalid_counts,
     recent_runs,
+    recorded_run,
     start_run,
 )
 
@@ -218,3 +219,63 @@ def test_a_run_from_before_timings_has_none(conn: sqlite3.Connection, now: datet
     run_id = start_run(conn, "fetch", now=now, source_id="s")
     finish_run(conn, run_id, "ok", now=now)
     assert recent_runs(conn)[0].timings == {}
+
+
+def test_recorded_run_records_the_outcome_and_the_stage_timings(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    with recorded_run(conn, "fetch", now=now, source_id="a") as run:
+        with run.timer.stage("download"):
+            pass
+        run.finish("ok", counts=FetchCounts(parsed=2, valid=2, invalid=0, added=2, removed=0))
+    (row,) = recent_runs(conn)
+    assert (row.id, row.type, row.source_id, row.status) == (run.id, "fetch", "a", "ok")
+    assert row.stats == {"timings": {"download": 0.0}}
+    assert row.fetch_counts.valid == 2
+
+
+def test_recorded_run_keeps_the_callers_stats_before_the_timings(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    with recorded_run(conn, "compile", now=now) as run:
+        run.finish("blocked", error="shrank", stats={"scored": 5})
+    (row,) = recent_runs(conn)
+    assert (row.status, row.error) == ("blocked", "shrank")
+    assert list(row.stats) == ["scored", "timings"]
+
+
+def test_recorded_run_fails_the_run_when_the_block_raises(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    with pytest.raises(OSError, match="disk full"), recorded_run(conn, "compile", now=now):
+        raise OSError("disk full")
+    (row,) = recent_runs(conn)
+    assert (row.status, row.error) == ("failed", "OSError: disk full")
+    assert row.finished_at is not None
+    assert row.stats == {"timings": {}}
+
+
+def test_recorded_run_keeps_an_outcome_recorded_before_the_block_raised(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    def finish_then_fail() -> None:
+        with recorded_run(conn, "compile", now=now) as run:
+            run.finish("ok")
+            raise ValueError("later")
+
+    with pytest.raises(ValueError, match="later"):
+        finish_then_fail()
+    (row,) = recent_runs(conn)
+    assert (row.status, row.error) == ("ok", None)
+
+
+def test_recorded_run_without_an_outcome_is_failed_and_raises(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    with (
+        pytest.raises(RuntimeError, match="without an outcome"),
+        recorded_run(conn, "fetch", now=now, source_id="a"),
+    ):
+        pass
+    (row,) = recent_runs(conn)
+    assert (row.status, row.error) == ("failed", "ended without an outcome")
