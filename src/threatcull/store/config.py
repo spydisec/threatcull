@@ -9,11 +9,10 @@ restore keeps feed URLs and API tokens working; the import adopts them only on r
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,7 +20,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from threatcull.catalog import LEGACY_FIELDS, Category, SourceRole
-from threatcull.clock import ts
+from threatcull.clock import is_ts, ts
 from threatcull.indicators import SourceKind
 from threatcull.outputs.files import output_path
 from threatcull.outputs.formats import OutputFormat
@@ -49,7 +48,6 @@ from threatcull.store.token_hashes import is_token_hash
 from threatcull.tiers import Tier
 
 CONFIG_VERSION = 1
-_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00")
 MAX_CONFIG_BYTES = 1024 * 1024
 API_TOKEN_RESTORE_COMMAND = "threatcull config import --restore-tokens"  # noqa: S105 (a command)
 FEEDS_EMPTY_NOTE = (
@@ -464,7 +462,7 @@ def _apply_outputs(
 def _apply_api_tokens(conn: sqlite3.Connection, doc: ConfigDocument, result: ImportResult) -> None:
     for item in doc.api_tokens:
         label = f"skipped API token {item.name}: "
-        if not _is_timestamp(item.created_at):
+        if not is_ts(item.created_at):
             result.skipped.append(
                 label + "created_at must be a UTC timestamp like 2026-01-31T12:00:00+00:00"
             )
@@ -480,17 +478,6 @@ def _apply_api_tokens(conn: sqlite3.Connection, doc: ConfigDocument, result: Imp
             result.skipped.append(label + str(exc))
         else:
             result.restored.append(f"restored API token {item.name} for user {item.user}")
-
-
-def _is_timestamp(value: str) -> bool:
-    """True for exactly what ``ts()`` writes: UTC, ISO-8601, second precision."""
-    if not _TIMESTAMP.fullmatch(value):
-        return False
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    return parsed.utcoffset() is not None and ts(parsed.astimezone(UTC)) == value
 
 
 def _yaml_problem(exc: yaml.YAMLError) -> str:
