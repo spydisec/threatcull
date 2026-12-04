@@ -17,6 +17,7 @@ from typing import Any
 from threatcull.outputs.stream import HOME_NETWORK
 from threatcull.policy.scoring import tier_for
 from threatcull.store.settings import Settings
+from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
 
 TIERS = ("high", "medium", "low")
@@ -140,7 +141,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
         sources={sid: SourceShare(entries[sid], only[sid]) for sid in sorted(entries)},
         kinds={kind: dict(counts) for kind, counts in kinds.items()},
         categories={kind: dict(counts) for kind, counts in categories.items()},
-        sightings=conn.execute("SELECT COUNT(*) FROM sightings").fetchone()[0],
+        sightings=count_all(conn),
     )
 
 
