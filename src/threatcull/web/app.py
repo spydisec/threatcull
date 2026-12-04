@@ -104,7 +104,10 @@ def create_app(
     (periodic Fetches and Compiles); tests pass ``False`` to keep it off.
     ``secure_cookies`` sets the session cookie's ``Secure`` flag (HTTPS via a
     reverse proxy). ``trusted_proxies`` (IPs or CIDRs) are the peers whose
-    ``X-Forwarded-For`` the login rate limiter believes; by default, none.
+    forwarded headers ThreatCull believes: the login rate limiter reads the client
+    address from ``X-Forwarded-For``, and ``ForwardedHeadersMiddleware`` takes the
+    scheme and host from them, which sets the feed URLs the pages show. By default,
+    none.
     """
     app = FastAPI(
         title="ThreatCull", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan

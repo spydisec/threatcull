@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Parsers: turn a Source's raw text into candidate indicator strings.
 
-The text is a ``str`` or a text stream (a download spooled to disk). Both are
-read one line at a time, so a Source of millions of lines never sits in memory
-as a list.
+The text is a ``str`` or a text stream (a download spooled to disk). The line
+formats and CSV read it one line at a time, so a Source of millions of lines never
+sits in memory as a list. JSON is the exception: ``json.load`` reads the whole
+document into memory.
 """
 
 from __future__ import annotations
