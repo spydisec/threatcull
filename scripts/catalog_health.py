@@ -33,7 +33,7 @@ import httpx
 from threatcull.catalog import CatalogEntry, load_catalog
 from threatcull.clock import utcnow
 from threatcull.feedcheck import FeedProbe, probe_feed
-from threatcull.fetcher import USER_AGENT, Fetcher, HttpFetcher
+from threatcull.fetcher import Fetcher, HttpFetcher, make_client
 
 FAILURES_TO_REPORT = 2
 # A failure counts only this many days after the last counted one: a weekly schedule
@@ -278,9 +278,7 @@ def main(argv: list[str]) -> int:
     today = utcnow().date()
     deadline = time.monotonic() + RUN_SECONDS
     transport = DeadlineTransport(httpx.HTTPTransport(), SOURCE_SECONDS)
-    with httpx.Client(
-        timeout=20, follow_redirects=True, headers={"User-Agent": USER_AGENT}, transport=transport
-    ) as client:
+    with make_client(timeout=20, transport=transport) as client:
         # spool=True: big lists go to a temporary file and parse line by line.
         fetch = HttpFetcher(client, retry_delays=(), spool=True)
         state, problems, skipped = check(

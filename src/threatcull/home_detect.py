@@ -17,7 +17,7 @@ from typing import Protocol
 
 import httpx
 
-from threatcull.fetcher import USER_AGENT, Fetcher, FetchError, FetchResult, HttpFetcher
+from threatcull.fetcher import Fetcher, FetchError, FetchResult, HttpFetcher, make_client
 from threatcull.indicators import normalize
 from threatcull.policy.allowlist import Allowlist
 from threatcull.store.allowlist import AllowlistEntry, normalize_allow_value
@@ -152,7 +152,7 @@ def detect_candidates(
 
 def _public_ip_client() -> httpx.Client:
     """The httpx.Client :func:`public_ip_fetcher` uses: short timeout, no redirects followed."""
-    return httpx.Client(timeout=PUBLIC_IP_TIMEOUT, headers={"User-Agent": USER_AGENT})
+    return make_client(timeout=PUBLIC_IP_TIMEOUT, follow_redirects=False)
 
 
 def public_ip_fetcher() -> Fetcher:
@@ -183,7 +183,7 @@ def detect_public_ip(fetcher: Fetcher) -> str | None:
         result = fetcher(IPIFY_URL, etag=None, last_modified=None)
     except FetchError:
         return None
-    text = result.text.strip()
+    text = result.read_text().strip()
     if not text or len(text.split()) != 1 or "/" in text:
         return None
     indicator = normalize(text, "ip")

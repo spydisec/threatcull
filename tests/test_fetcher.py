@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import hashlib
+import io
 import os
 from pathlib import Path
 
@@ -7,7 +8,14 @@ import httpx
 import pytest
 
 from tests.fixture_server import FixtureServer
-from threatcull.fetcher import FetchError, FetchResult, HttpFetcher
+from threatcull.fetcher import (
+    DEFAULT_TIMEOUT,
+    USER_AGENT,
+    FetchError,
+    FetchResult,
+    HttpFetcher,
+    make_client,
+)
 
 
 def _fetcher(**kwargs: object) -> HttpFetcher:
@@ -32,7 +40,10 @@ def test_conditional_headers_and_not_modified(fixture_server: FixtureServer) -> 
 
 def test_retries_transient_errors_then_succeeds(fixture_server: FixtureServer) -> None:
     fixture_server.add("/flaky", (503, b"", {}), (200, b"ok\n", {}))
-    assert _fetcher()(fixture_server.url("/flaky"), etag=None, last_modified=None).text == "ok\n"
+    assert (
+        _fetcher()(fixture_server.url("/flaky"), etag=None, last_modified=None).read_text()
+        == "ok\n"
+    )
     assert fixture_server.routes["/flaky"].calls == 2
 
 
@@ -73,7 +84,7 @@ def test_reads_local_files(tmp_path: Path) -> None:
     path = tmp_path / "list.txt"
     path.write_text("5.6.7.8\n", encoding="utf-8")
     result = _fetcher()(path.as_uri(), etag=None, last_modified=None)
-    assert (result.status, result.text) == ("ok", "5.6.7.8\n")
+    assert (result.status, result.read_text()) == ("ok", "5.6.7.8\n")
 
 
 def test_missing_or_oversized_local_files(tmp_path: Path) -> None:
@@ -94,7 +105,7 @@ def test_local_file_url_with_localhost_host_is_read(tmp_path: Path) -> None:
     path = tmp_path / "list.txt"
     path.write_text("5.6.7.8\n", encoding="utf-8")
     result = _fetcher()(f"file://localhost{path}", etag=None, last_modified=None)
-    assert result.text == "5.6.7.8\n"
+    assert result.read_text() == "5.6.7.8\n"
 
 
 def test_local_directory_is_a_fetch_error(tmp_path: Path) -> None:
@@ -134,13 +145,13 @@ def test_spooled_response_brings_a_body_and_its_hash(fixture_server: FixtureServ
     fetcher = HttpFetcher(retry_delays=(), spool=True)
     result = fetcher(fixture_server.url("/big"), etag=None, last_modified=None)
     try:
-        assert (result.status, result.text, result.etag) == ("ok", "", '"v2"')
+        assert (result.status, result.etag) == ("ok", '"v2"')
         assert result.sha256 == hashlib.sha256(payload).hexdigest()
-        assert result.body is not None
-        assert result.body.read() == payload
+        assert result.read_text() == payload.decode()
     finally:
         result.close()
-    assert result.body.closed
+    with pytest.raises(ValueError, match="closed"):
+        result.head(16)
 
 
 def test_spooled_response_over_the_cap_fails(fixture_server: FixtureServer) -> None:
@@ -148,3 +159,68 @@ def test_spooled_response_over_the_cap_fails(fixture_server: FixtureServer) -> N
     fetcher = HttpFetcher(retry_delays=(), spool=True, max_bytes=1024)
     with pytest.raises(FetchError, match="exceeds 1024 bytes"):
         fetcher(fixture_server.url("/huge"), etag=None, last_modified=None)
+
+
+def _both_shapes(content: bytes) -> tuple[FetchResult, FetchResult]:
+    """The same download held in memory and spooled to a file."""
+    memory = FetchResult("ok", content.decode("utf-8", errors="replace"))
+    spooled = FetchResult.spooled(io.BytesIO(content), hashlib.sha256(content).hexdigest())
+    return memory, spooled
+
+
+def test_both_shapes_read_the_same() -> None:
+    content = b"1.2.3.4\r\n5.6.7.8\n"
+    for result in _both_shapes(content):
+        assert result.sha256 == hashlib.sha256(content).hexdigest()
+        assert result.text_stream().read() == "1.2.3.4\r\n5.6.7.8\n"  # line endings kept
+        assert result.read_text() == "1.2.3.4\r\n5.6.7.8\n"
+        result.close()
+
+
+def test_head_skips_leading_whitespace_and_stops_at_the_limit() -> None:
+    content = b"\xef\xbb\xbf \n\t" + b" " * 10_002 + b"<html>" + b"x" * 100
+    for result in _both_shapes(content):
+        assert result.head(8) == "<html>xx"
+        result.close()
+
+
+def test_head_of_blank_content_is_empty() -> None:
+    for result in _both_shapes(b" \n\n\t"):
+        assert result.head(8) == ""
+        result.close()
+
+
+def test_head_leaves_the_spooled_file_at_the_start() -> None:
+    _, spooled = _both_shapes(b"  1.2.3.4\n")
+    try:
+        assert spooled.head(16) == "1.2.3.4\n"
+        assert spooled.read_text() == "  1.2.3.4\n"
+        assert spooled.text_stream().read() == "  1.2.3.4\n"
+    finally:
+        spooled.close()
+
+
+def test_undecodable_bytes_read_as_replacement_characters() -> None:
+    for result in _both_shapes(b"1.2.3.4\xff\n"):
+        assert result.read_text() == "1.2.3.4�\n"
+        assert result.text_stream().read() == "1.2.3.4�\n"
+        result.close()
+
+
+def test_make_client_sends_the_user_agent_and_follows_redirects() -> None:
+    with make_client() as client:
+        assert client.headers["User-Agent"] == USER_AGENT
+        assert client.follow_redirects is True
+        assert client.timeout.read == DEFAULT_TIMEOUT
+    with make_client(timeout=5, follow_redirects=False) as client:
+        assert client.headers["User-Agent"] == USER_AGENT
+        assert client.follow_redirects is False
+        assert client.timeout.read == 5
+
+
+def test_closing_a_text_stream_leaves_the_download_readable() -> None:
+    for result in _both_shapes(b"1.2.3.4\n"):
+        with result.text_stream() as stream:
+            assert stream.read() == "1.2.3.4\n"
+        assert result.read_text() == "1.2.3.4\n"
+        result.close()

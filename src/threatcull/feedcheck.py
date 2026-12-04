@@ -13,7 +13,7 @@ from typing import Literal
 
 from threatcull.catalog import CatalogEntry
 from threatcull.fetcher import Fetcher, FetchError
-from threatcull.fetching import looks_like_html, text_of
+from threatcull.fetching import looks_like_html
 from threatcull.indicators import SourceKind, normalize
 from threatcull.parsers import ParseError, SourceFormat, parse
 
@@ -72,7 +72,10 @@ def probe_feed(entry: Feed | CatalogEntry, fetch: Fetcher) -> FeedProbe:
         kept: set[str] = set()
         valid = rejected = 0
         for raw in parse(
-            entry.format, text_of(result), csv_column=entry.csv_column, json_keys=entry.json_keys
+            entry.format,
+            result.text_stream(),
+            csv_column=entry.csv_column,
+            json_keys=entry.json_keys,
         ):
             indicator = normalize(raw, entry.kind)
             if indicator is None:

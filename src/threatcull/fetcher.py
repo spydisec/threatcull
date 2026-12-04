@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+import codecs
+import contextlib
 import hashlib
+import io
 import tempfile
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Literal, Protocol
+from typing import IO, Literal, Protocol, TextIO
 from urllib.parse import unquote, urlparse
 
 import httpx
@@ -25,6 +28,8 @@ _FILE_CHUNK = 1024 * 1024
 # file (in TMPDIR: /data in the image), so a 100 MB list never sits in RAM.
 SPOOL_IN_MEMORY = 8 * 1024 * 1024
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+# FetchResult.head skips these before the first character it returns.
+_LEADING_SPACE = " \t\r\n\x0b\x0c\ufeff"
 
 
 class FetchError(Exception):
@@ -35,26 +40,140 @@ class _RetryableError(Exception):
     pass
 
 
+class _BorrowedText(io.TextIOWrapper):
+    """A text stream over a file it does not own: closing it leaves the file open."""
+
+    def close(self) -> None:
+        with contextlib.suppress(ValueError):  # already detached
+            self.detach()
+
+
+@dataclass(frozen=True, slots=True)
+class _Spool:
+    """A download copied to a spooled temporary file, with the SHA-256 of its bytes."""
+
+    file: IO[bytes]
+    sha256: str
+
+
 @dataclass(frozen=True, slots=True)
 class FetchResult:
-    """A download. Small bodies arrive as ``text``; a spooled one as ``body``.
+    """A download: its status, HTTP validators, content type and content.
 
-    ``body`` is a binary file positioned at the start, and ``sha256`` the hex
-    digest of its bytes, computed while downloading. Whoever receives a result
-    with a ``body`` calls :meth:`close` when done.
+    The content sits either in memory, as decoded text, or in a spooled
+    temporary file (see :meth:`spooled`). Read it through :meth:`text_stream`,
+    :meth:`head`, :meth:`read_text` and :attr:`sha256`, which work the same for
+    both. Whoever receives a result calls :meth:`close` when done; it frees the
+    temporary file, if there is one.
     """
 
     status: Literal["ok", "not_modified"]
-    text: str = ""
+    _text: str = ""
     etag: str | None = None
     last_modified: str | None = None
     content_type: str | None = None
-    body: IO[bytes] | None = None
-    sha256: str | None = None
+    _spool: _Spool | None = field(default=None, repr=False)
+
+    @classmethod
+    def spooled(
+        cls,
+        file: IO[bytes],
+        sha256: str,
+        *,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        content_type: str | None = None,
+    ) -> FetchResult:
+        """A download held in ``file`` (binary, positioned at the start).
+
+        ``sha256`` is the hex digest of the file's bytes. The result owns the
+        file from now on: :meth:`close` closes it.
+        """
+        return cls("ok", "", etag, last_modified, content_type, _Spool(file, sha256))
+
+    @property
+    def sha256(self) -> str:
+        """Hex SHA-256 of the content.
+
+        A spooled download brings the digest computed while downloading; an
+        in-memory one hashes its text (UTF-8) on each call.
+        """
+        if self._spool is not None:
+            return self._spool.sha256
+        return hashlib.sha256(self._text.encode("utf-8", "surrogatepass")).hexdigest()
+
+    def text_stream(self) -> TextIO:
+        """The content as a text stream from the start, decoded as UTF-8.
+
+        Undecodable bytes become U+FFFD and line endings stay as they are
+        (``newline=""``). A spooled file is read as the stream is consumed, so
+        a large download never sits in memory whole. Closing or dropping the
+        stream leaves the file open; :meth:`close` closes it.
+        """
+        if self._spool is None:
+            return io.StringIO(self._text, newline="")
+        self._spool.file.seek(0)
+        return _BorrowedText(self._spool.file, encoding="utf-8", errors="replace", newline="")
+
+    def head(self, limit: int) -> str:
+        """The content from its first non-whitespace character on, at most ``limit`` characters.
+
+        However much whitespace comes first, the result starts at the first
+        character after it. A spooled file is read in chunks of ``limit``
+        bytes and rewound afterwards, so the head may come out shorter than
+        ``limit``.
+        """
+        if self._spool is None:
+            return self._text.lstrip(_LEADING_SPACE)[:limit]
+        file = self._spool.file
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        try:
+            while chunk := file.read(limit):
+                content = decoder.decode(chunk).lstrip(_LEADING_SPACE)
+                if content:
+                    return content
+            return decoder.decode(b"", final=True).lstrip(_LEADING_SPACE)
+        finally:
+            file.seek(0)
+
+    def read_text(self) -> str:
+        """The whole content as one string.
+
+        This reads a spooled download into memory: use it for small downloads
+        (the Catalog, the public-IP lookup) and :meth:`text_stream` for Sources.
+        """
+        if self._spool is None:
+            return self._text
+        file = self._spool.file
+        file.seek(0)
+        try:
+            return file.read().decode("utf-8", errors="replace")
+        finally:
+            file.seek(0)
 
     def close(self) -> None:
-        if self.body is not None:
-            self.body.close()
+        """Free the temporary file of a spooled download; nothing to do otherwise."""
+        if self._spool is not None:
+            self._spool.file.close()
+
+
+def make_client(
+    *,
+    timeout: float = DEFAULT_TIMEOUT,
+    follow_redirects: bool = True,
+    transport: httpx.BaseTransport | None = None,
+) -> httpx.Client:
+    """The httpx.Client for ThreatCull's downloads: it sends the ThreatCull User-Agent.
+
+    By default it follows redirects and waits ``DEFAULT_TIMEOUT`` seconds. The
+    caller closes it.
+    """
+    return httpx.Client(
+        timeout=timeout,
+        follow_redirects=follow_redirects,
+        headers={"User-Agent": USER_AGENT},
+        transport=transport,
+    )
 
 
 class Fetcher(Protocol):
@@ -71,9 +190,7 @@ class HttpFetcher:
         sleep: Callable[[float], None] = time.sleep,
         spool: bool = False,
     ) -> None:
-        self._client = client or httpx.Client(
-            timeout=DEFAULT_TIMEOUT, follow_redirects=True, headers={"User-Agent": USER_AGENT}
-        )
+        self._client = client or make_client()
         self._max_bytes = max_bytes
         self._retry_delays = retry_delays
         self._sleep = sleep
@@ -122,9 +239,9 @@ class HttpFetcher:
             raise FetchError(f"HTTP {response.status_code} from {url}")
         content_type = response.headers.get("Content-Type")
         if self._spool:
-            body, digest = _spool(response.iter_bytes(), self._max_bytes, url)
-            return FetchResult(
-                "ok", "", etag, last_modified, content_type, body=body, sha256=digest
+            body, digest = _spool_to_file(response.iter_bytes(), self._max_bytes, url)
+            return FetchResult.spooled(
+                body, digest, etag=etag, last_modified=last_modified, content_type=content_type
             )
         data = bytearray()
         for chunk in response.iter_bytes():
@@ -135,7 +252,7 @@ class HttpFetcher:
         return FetchResult("ok", text, etag, last_modified, content_type)
 
 
-def _spool(chunks: Iterable[bytes], max_bytes: int, label: object) -> tuple[IO[bytes], str]:
+def _spool_to_file(chunks: Iterable[bytes], max_bytes: int, label: object) -> tuple[IO[bytes], str]:
     """Copy ``chunks`` into a spooled temporary file, hashing them on the way."""
     body: IO[bytes] = tempfile.SpooledTemporaryFile(max_size=SPOOL_IN_MEMORY)  # noqa: SIM115
     try:
@@ -167,10 +284,12 @@ def _read_file(url: str, max_bytes: int, *, spool: bool = False) -> FetchResult:
     if spool:
         try:
             with path.open("rb") as handle:
-                body, digest = _spool(iter(lambda: handle.read(_FILE_CHUNK), b""), max_bytes, path)
+                body, digest = _spool_to_file(
+                    iter(lambda: handle.read(_FILE_CHUNK), b""), max_bytes, path
+                )
         except OSError as exc:
             raise FetchError(f"cannot read {path}: {exc}") from exc
-        return FetchResult("ok", body=body, sha256=digest)
+        return FetchResult.spooled(body, digest)
     data = bytearray()
     try:
         # Read in bounded chunks rather than stat-then-read: no race with the file
