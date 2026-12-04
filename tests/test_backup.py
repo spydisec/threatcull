@@ -21,12 +21,20 @@ from threatcull.backup import (
     default_backup_path,
     restore_backup,
 )
-from threatcull.datadir import DB_LOCK_NAME, LOCK_NAME, DataDirLocked, data_dir_lock
+from threatcull.datadir import (
+    DataDirLocked,
+    data_dir_lock,
+    database_lock_path,
+    lock_path,
+)
 from threatcull.store import db as store_db
 from threatcull.store.db import SCHEMA_VERSION, connect
 
 NOW = datetime(2026, 11, 2, 9, 30, 5, tzinfo=UTC)
 DB = "threatcull.db"
+
+# The lock files serve and restore leave behind (empty, mode 0600).
+_LOCK_FILES = (lock_path(Path()).name, database_lock_path(Path()).name)
 
 
 def _mode(path: Path) -> int:
@@ -238,7 +246,7 @@ def test_restore_refuses_bad_file_before_touching_anything(tmp_path: Path) -> No
     before = sorted(p.name for p in data_dir.iterdir())
     with pytest.raises(BackupError):
         restore_backup(data_dir, junk, now=NOW)
-    assert sorted(p.name for p in data_dir.iterdir()) == sorted({*before, LOCK_NAME, DB_LOCK_NAME})
+    assert sorted(p.name for p in data_dir.iterdir()) == sorted({*before, *_LOCK_FILES})
     assert _marker(data_dir / DB) == "old"
 
 
@@ -270,7 +278,7 @@ def test_restore_refuses_while_locked(tmp_path: Path) -> None:
 def test_leftover_lock_file_does_not_block_restore(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     _live_db(data_dir, "old")
-    (data_dir / LOCK_NAME).write_text("")
+    lock_path(data_dir).write_text("")
     restore_backup(data_dir, _backup_of(tmp_path, "new"), now=NOW)
     assert _marker(data_dir / DB) == "new"
 
@@ -333,7 +341,7 @@ def test_staging_failure_changes_nothing(tmp_path: Path, monkeypatch: pytest.Mon
     assert "by hand" not in message
     assert len(copies) == 1  # no put-back attempted
     after = {p.name: p.read_bytes() for p in data_dir.iterdir() if p.is_file()}
-    assert after == {**before, LOCK_NAME: b"", DB_LOCK_NAME: b""}
+    assert after == {**before, **dict.fromkeys(_LOCK_FILES, b"")}
     assert not (data_dir / ".threatcull.db.restore.tmp").exists()
 
 

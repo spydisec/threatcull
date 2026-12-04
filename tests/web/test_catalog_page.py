@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.factories import dump_yaml
 from threatcull.catalog import shipped_catalog
-from threatcull.catalog_update import CATALOG_FILE
+from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchError
 from threatcull.store.sources import get_source
 from threatcull.web.deps import open_db
@@ -50,7 +50,7 @@ def test_check_for_updates_applies_a_newer_catalog(
     assert f"to {newer}: 1 new Source (disabled), 0 updated, 0 removed" in page
     assert f"revision {newer}, saved by an update" in page
     assert _enabled(tmp_path, "fresh-list") is False
-    assert (tmp_path / CATALOG_FILE).is_file()
+    assert catalog_path(tmp_path).is_file()
 
 
 def test_download_failure_is_shown(client: TestClient, logged_in: str) -> None:

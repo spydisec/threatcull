@@ -12,12 +12,12 @@ import pytest
 from tests.factories import dump_yaml
 from threatcull.catalog import CatalogError, parse_catalog, shipped_catalog
 from threatcull.catalog_update import (
-    CATALOG_FILE,
     MAX_CATALOG_BYTES,
     active_catalog,
     apply_update,
     download_catalog,
 )
+from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchResult
 from threatcull.store.sources import get_source, sync_catalog
 
@@ -96,20 +96,20 @@ def test_file_urls_are_refused_only_in_updates() -> None:
 
 def test_active_catalog_prefers_a_newer_saved_update(tmp_path: Path) -> None:
     assert active_catalog(tmp_path).origin == "shipped"
-    (tmp_path / CATALOG_FILE).write_text(_catalog(_next_revision(), _source("a")))
+    catalog_path(tmp_path).write_text(_catalog(_next_revision(), _source("a")))
     active = active_catalog(tmp_path)
     assert (active.origin, [e.id for e in active.catalog.entries]) == ("updated", ["a"])
 
 
 def test_a_release_with_a_newer_catalog_takes_over(tmp_path: Path) -> None:
-    (tmp_path / CATALOG_FILE).write_text(_catalog(shipped_catalog().revision, _source("a")))
+    catalog_path(tmp_path).write_text(_catalog(shipped_catalog().revision, _source("a")))
     assert active_catalog(tmp_path).origin == "shipped"
 
 
 def test_a_broken_saved_catalog_is_ignored(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    (tmp_path / CATALOG_FILE).write_text("sources: [\n")
+    catalog_path(tmp_path).write_text("sources: [\n")
     assert active_catalog(tmp_path).origin == "shipped"
     assert "ignoring the saved Catalog" in caplog.text
 
@@ -139,7 +139,7 @@ def test_update_adds_disabled_refreshes_and_removes(
     assert get_source(conn, "fresh-list").enabled is False  # the operator decides
     assert get_source(conn, kept.id).name == "Renamed"
     assert get_source(conn, gone.id).enabled is False
-    assert (tmp_path / CATALOG_FILE).read_text() == text
+    assert catalog_path(tmp_path).read_text() == text
     assert "1 new Source (disabled), 1 updated, 1 removed" in report.summary()
 
     # A restart syncs the saved update, and still leaves the new Source to the operator.
@@ -152,11 +152,11 @@ def test_the_same_revision_is_up_to_date(conn: sqlite3.Connection, tmp_path: Pat
     report = apply_update(conn, tmp_path, _catalog(shipped_catalog().revision, _source("a")))
     assert report.up_to_date
     assert report.summary() == f"The Catalog is up to date (revision {report.revision})."
-    assert not (tmp_path / CATALOG_FILE).exists()
+    assert not catalog_path(tmp_path).exists()
 
 
 def test_an_older_catalog_is_refused(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    (tmp_path / CATALOG_FILE).write_text(_catalog(_next_revision() + 1, _source("a")))
+    catalog_path(tmp_path).write_text(_catalog(_next_revision() + 1, _source("a")))
     with pytest.raises(CatalogError, match="older than the one in use"):
         apply_update(conn, tmp_path, _catalog(_next_revision(), _source("b")))
 
@@ -166,7 +166,7 @@ def test_a_refused_update_changes_nothing(conn: sqlite3.Connection, tmp_path: Pa
     text = _catalog(_next_revision(), _source("local", url="file:///etc/passwd"))
     with pytest.raises(CatalogError):
         apply_update(conn, tmp_path, text)
-    assert not (tmp_path / CATALOG_FILE).exists()
+    assert not catalog_path(tmp_path).exists()
     ids = [row[0] for row in conn.execute("SELECT id FROM sources ORDER BY id")]
     assert ids == sorted(_shipped_ids())
 
