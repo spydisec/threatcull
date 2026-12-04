@@ -33,13 +33,11 @@ from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.deps import (
     check_csrf,
     get_conn,
-    home_detector,
-    notify_sources_changed,
-    public_ip_fetcher_factory,
     require_api_user,
 )
 from threatcull.web.feed_urls import feed_url
 from threatcull.web.schemas import AllowlistEntryIn, SourceEnableIn
+from threatcull.web.services import web_services
 from threatcull.web.status import build_status
 
 router = APIRouter(prefix="/api/v1")
@@ -169,10 +167,9 @@ def api_status(
     user: Annotated[str, Depends(require_api_user)],
 ) -> dict[str, Any]:
     """What runs now (step, Source, elapsed, trigger) and what comes next."""
-    status = build_status(
-        conn, request.app.state.runner, getattr(request.app.state, "scheduler", None)
-    )
-    database, outputs = storage_bytes(request.app.state.data_dir)
+    services = web_services(request)
+    status = build_status(conn, services.runner, services.scheduler)
+    database, outputs = storage_bytes(services.data_dir)
     return {**status.to_json(), "database_bytes": database, "outputs_bytes": outputs}
 
 
@@ -198,7 +195,7 @@ def api_set_source_enabled(
         source = store_set_enabled(conn, source_id, body.enabled)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    notify_sources_changed(request)
+    web_services(request).notify_sources_changed()
     return _source_json(
         source, frozen=is_frozen(source, now=utcnow(), settings=load_settings(conn))
     )
@@ -275,10 +272,10 @@ def api_detect_mine(
     """Suggest your own public addresses; adds nothing. ``public_ip=true`` asks api.ipify.org."""
     existing = operator_entries(conn)
     hosts = [request.url.hostname] if request.url.hostname else []
-    candidates = home_detector(request)(existing=existing, extra_hosts=hosts)
+    candidates = web_services(request).home_detector(existing=existing, extra_hosts=hosts)
     if public_ip:
         _, candidate = public_ip_candidate(
-            public_ip_fetcher_factory(request)(), existing=existing, found=candidates
+            web_services(request).public_ip_fetcher_factory(), existing=existing, found=candidates
         )
         if candidate is not None:
             candidates.append(candidate)

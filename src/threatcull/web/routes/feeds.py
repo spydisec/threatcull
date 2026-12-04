@@ -32,6 +32,7 @@ from threatcull.store.outputs import (
 )
 from threatcull.web.deps import get_conn, require_user
 from threatcull.web.feed_urls import FEED_PREFIX, PATH_TOKEN_ROUTE, QUERY_TOKEN_ROUTE
+from threatcull.web.services import web_services
 
 router = APIRouter()
 
@@ -162,7 +163,7 @@ def _serve_file(
     request: Request, spec: OutputSpec, extra_headers: dict[str, str] | None = None
 ) -> Response:
     """Stream ``spec``'s published file (or a 304/HEAD); 404 if it was never published."""
-    path = output_path(outputs_dir(request.app.state.data_dir), spec)
+    path = output_path(outputs_dir(web_services(request).data_dir), spec)
     try:
         handle = _open_output(path)
     except (FileNotFoundError, IsADirectoryError, NotADirectoryError):

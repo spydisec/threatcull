@@ -9,13 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
-from tests.web.conftest import login
+from tests.web.conftest import login, replace_services, services_of
 from threatcull.clock import utcnow
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.sources import sync_catalog
 from threatcull.web.app import create_app
 from threatcull.web.scheduler import Scheduler, fetch_job_id
+from threatcull.web.services import app_services
 
 
 @pytest.fixture
@@ -41,17 +42,17 @@ def scheduled_client(tmp_path: Path, seeded: None) -> Iterator[TestClient]:
         scheduler = _scheduler(test_client)
         yield test_client
     assert not scheduler.running  # shut down with the app
-    assert app.state.scheduler is None
+    assert app_services(app).scheduler is None
 
 
 def _scheduler(client: TestClient) -> Scheduler:
-    scheduler = client.app.state.scheduler  # type: ignore[attr-defined]
+    scheduler = services_of(client).scheduler
     assert isinstance(scheduler, Scheduler)
     return scheduler
 
 
 def test_create_app_without_scheduler_starts_none(client: TestClient) -> None:
-    assert client.app.state.scheduler is None  # type: ignore[attr-defined]
+    assert services_of(client).scheduler is None
 
 
 def test_lifespan_starts_the_scheduler_and_scans_sources(scheduled_client: TestClient) -> None:
@@ -59,7 +60,7 @@ def test_lifespan_starts_the_scheduler_and_scans_sources(scheduled_client: TestC
     assert scheduler.running
     assert scheduler.scheduler.get_job(fetch_job_id("a")) is not None
     assert scheduler.scheduler.get_job(fetch_job_id("c")) is None
-    assert scheduled_client.app.state.on_sources_changed == scheduler.source_changed  # type: ignore[attr-defined]
+    assert services_of(scheduled_client).on_sources_changed == scheduler.source_changed
 
 
 def test_enabling_a_source_in_the_ui_adds_its_job(scheduled_client: TestClient, admin: str) -> None:
@@ -101,7 +102,7 @@ def _broken_rescan() -> None:
 def test_a_failing_rescan_does_not_turn_a_saved_change_into_an_error(
     client: TestClient, logged_in: str, seeded: None
 ) -> None:
-    client.app.state.on_sources_changed = _broken_rescan  # type: ignore[attr-defined]
+    replace_services(client, on_sources_changed=_broken_rescan)
     response = client.post("/sources/c/enable", data={"csrf": logged_in}, follow_redirects=False)
     assert response.status_code == 303
     api = client.post(

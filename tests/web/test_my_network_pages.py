@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import apply_listing, make_entry
+from tests.web.conftest import replace_services
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.fetcher import FetchError, FetchResult
@@ -58,14 +59,14 @@ class _PublicFetcher:
 @pytest.fixture
 def detector(client: TestClient) -> _Detector:
     fake = _Detector()
-    client.app.state.home_detector = fake  # type: ignore[attr-defined]
+    replace_services(client, home_detector=fake)
     return fake
 
 
 @pytest.fixture
 def public(client: TestClient) -> _PublicFetcher:
     fake = _PublicFetcher()
-    client.app.state.public_ip_fetcher_factory = lambda: fake  # type: ignore[attr-defined]
+    replace_services(client, public_ip_fetcher_factory=lambda: fake)
     return fake
 
 
@@ -129,7 +130,7 @@ def test_detect_public_ip_failure_is_shown(client: TestClient, logged_in: str) -
     def offline(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
         raise FetchError("offline")
 
-    client.app.state.public_ip_fetcher_factory = lambda: offline  # type: ignore[attr-defined]
+    replace_services(client, public_ip_fetcher_factory=lambda: offline)
     response = client.post("/allowlist/detect-public", data={"csrf": logged_in})
     assert response.status_code == 200
     assert "Could not learn the public IP" in response.text

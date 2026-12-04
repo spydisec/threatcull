@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
+from tests.web.conftest import replace_services
 from threatcull.clock import utcnow
 from threatcull.home_detect import Candidate
 from threatcull.store.allowlist import add_entry
@@ -51,7 +52,7 @@ def seeded(client: TestClient, admin: str, tmp_path: Path) -> TestClient:
         add_entry(conn, "5.6.7.8", "", now=utcnow())
     finally:
         conn.close()
-    client.app.state.home_detector = _no_candidates  # type: ignore[attr-defined]
+    replace_services(client, home_detector=_no_candidates)
     return client
 
 

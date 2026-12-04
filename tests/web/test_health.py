@@ -99,7 +99,8 @@ def test_load_or_create_secret_rejects_a_truncated_existing_file(tmp_path: Path)
 
 
 def test_get_conn_yields_a_connection_and_closes_it_after_use(tmp_path: Path) -> None:
-    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(data_dir=tmp_path)))
+    services = SimpleNamespace(data_dir=tmp_path)
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
     generator = get_conn(request)
     conn = next(generator)
     assert conn.execute("SELECT 1").fetchone()[0] == 1

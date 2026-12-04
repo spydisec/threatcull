@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -66,15 +66,11 @@ from threatcull.web.deps import (
     check_csrf,
     current_user,
     get_conn,
-    home_detector,
-    notify_sources_changed,
-    public_ip_fetcher_factory,
     require_user,
     web_file_url_error,
 )
-from threatcull.web.jobs import PipelineRunner
-from threatcull.web.scheduler import Scheduler
 from threatcull.web.schemas import AllowlistEntryIn, CustomSourceIn, OutputCreateIn
+from threatcull.web.services import web_services
 from threatcull.web.status import build_status
 from threatcull.web.templating import flash, render, render_fragment
 
@@ -88,15 +84,10 @@ API_TOKEN_REVOKED = "API token revoked."  # noqa: S105 - a flash message, not a 
 FORCED_COMPILE_STARTED = "Forced Compile started. The status below shows when it finishes."
 
 
-def _runner(request: Request) -> PipelineRunner:
-    runner: PipelineRunner = request.app.state.runner
-    return runner
-
-
 def _run_status(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    runner = _runner(request)
-    scheduler: Scheduler | None = getattr(request.app.state, "scheduler", None)
-    status = build_status(conn, runner, scheduler)
+    services = web_services(request)
+    runner = services.runner
+    status = build_status(conn, runner, services.scheduler)
     return {"running": status.running, "last_result": runner.last_result, "status": status}
 
 
@@ -115,7 +106,7 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
     stale_ids = stale_source_ids(blocklists, now=now, settings=settings)
     frozen_ids = frozen_source_ids(blocklists, now=now, settings=settings)
     states = Counter(source_state(s, now=now, settings=settings) for s in blocklists)
-    scheduler: Scheduler | None = getattr(request.app.state, "scheduler", None)
+    scheduler = web_services(request).scheduler
     next_run = scheduler.next_compile_at() if scheduler is not None else None
     last_compile = last_run(conn, "compile")
     # A failed Compile records no own-network hits; the alert must show the last
@@ -145,7 +136,7 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
         "scheduler_on": scheduler is not None,
         "next_compile_at": ts(next_run) if next_run is not None else None,
         "refreshed_at": ts(now),
-        "storage": storage_bytes(request.app.state.data_dir),
+        "storage": storage_bytes(web_services(request).data_dir),
         "stats": stats,
         **_run_status(request, conn),
     }
@@ -214,7 +205,7 @@ def sources_page(
 
 def _next_fetches(request: Request) -> dict[str, str]:
     """Each enabled Source's next scheduled Fetch (stored-time format), if a scheduler runs."""
-    scheduler = getattr(request.app.state, "scheduler", None)
+    scheduler = web_services(request).scheduler
     if scheduler is None:
         return {}
     return {source_id: ts(at) for source_id, at in scheduler.next_fetch_times().items()}
@@ -240,7 +231,7 @@ def _render_sources(
     sources = list_sources(conn)
     page = {
         "sources": sources,
-        "catalog": active_catalog(request.app.state.data_dir),
+        "catalog": active_catalog(web_services(request).data_dir),
         "next_fetches": _next_fetches(request),
         **_source_row_context(conn, sources),
     }
@@ -363,7 +354,7 @@ def run_now(
     request: Request,
     user: Annotated[str, Depends(require_user)],
 ) -> Response:
-    started = _runner(request).start_background()
+    started = web_services(request).runner.start_background()
     flash(request, RUN_STARTED if started else ALREADY_RUNNING)
     return RedirectResponse("/runs", status_code=303)
 
@@ -380,7 +371,7 @@ def compile_force(
         context = _runs_context(request, conn)
         context["force_error"] = "Tick the confirm box to force a Compile."
         return render(request, "runs.html", context, status_code=400)
-    started = _runner(request).start_background(force=True, fetch=False)
+    started = web_services(request).runner.start_background(force=True, fetch=False)
     flash(request, FORCED_COMPILE_STARTED if started else ALREADY_RUNNING)
     return RedirectResponse("/runs", status_code=303)
 
@@ -536,7 +527,7 @@ def detect_mine_page(
 ) -> Response:
     """Show this host's public addresses as candidates; never adds anything itself."""
     context = _allowlist_context(conn)
-    context["candidates"] = home_detector(request)(
+    context["candidates"] = web_services(request).home_detector(
         existing=operator_entries(conn), extra_hosts=_request_hosts(request)
     )
     return render(request, "allowlist.html", context)
@@ -551,7 +542,7 @@ def detect_public_ip_page(
     """Ask api.ipify.org for the public IP: only ever on this explicit request."""
     context = _allowlist_context(conn)
     public, candidate = public_ip_candidate(
-        public_ip_fetcher_factory(request)(), existing=operator_entries(conn)
+        web_services(request).public_ip_fetcher_factory(), existing=operator_entries(conn)
     )
     context["candidates"] = [candidate] if candidate is not None else []
     context["public_ip_failed"] = public is None
@@ -592,7 +583,7 @@ def _apply_enabled_change(
             {"error": str(exc)},
             status_code=404,
         )
-    notify_sources_changed(request)
+    web_services(request).notify_sources_changed()
     if htmx:
         return render_fragment(
             request,
@@ -633,7 +624,7 @@ def update_catalog_page(
     user: Annotated[str, Depends(require_user)],
 ) -> Response:
     """Download the newest Catalog from the ThreatCull repository and apply it."""
-    download: Callable[[], str] = request.app.state.catalog_downloader
+    download = web_services(request).catalog_downloader
     try:
         text = download()
     except (FetchError, CatalogError) as exc:
@@ -661,11 +652,11 @@ def upload_catalog_page(
 
 def _apply_catalog(request: Request, conn: sqlite3.Connection, text: str) -> Response:
     try:
-        report = apply_update(conn, request.app.state.data_dir, text)
+        report = apply_update(conn, web_services(request).data_dir, text)
     except ValueError as exc:  # CatalogError and pydantic's ValidationError
         return _catalog_error(request, conn, _catalog_problem(exc))
     if not report.up_to_date:
-        notify_sources_changed(request)
+        web_services(request).notify_sources_changed()
     flash(request, report.summary())
     return RedirectResponse("/sources", status_code=303)
 
@@ -718,7 +709,7 @@ def add_custom_source_page(
             {"custom_error": _validation_message(exc)},
             status_code=400,
         )
-    refusal = web_file_url_error(payload.url, request.app.state.data_dir)
+    refusal = web_file_url_error(payload.url, web_services(request).data_dir)
     if refusal is not None:
         return _render_sources(
             request,
@@ -749,7 +740,7 @@ def add_custom_source_page(
             {"custom_error": str(exc)},
             status_code=400,
         )
-    notify_sources_changed(request)
+    web_services(request).notify_sources_changed()
     list_name = "Allowlist" if payload.role == "allowlist" else "blocklist"
     flash(
         request,
@@ -769,7 +760,7 @@ def settings_page(
 
 
 def _settings_context(request: Request, conn: sqlite3.Connection, **extra: Any) -> dict[str, Any]:
-    database, outputs = storage_bytes(request.app.state.data_dir)
+    database, outputs = storage_bytes(web_services(request).data_dir)
     # The number the last Compile recorded. Counting the table here took seconds on a
     # database with millions of Sightings, on every load of the page.
     newest = compile_history(conn, limit=1)
@@ -869,7 +860,7 @@ def import_settings(
     file: Annotated[UploadFile | None, File()] = None,
     restore_tokens: Annotated[bool, Form()] = False,
 ) -> Response:
-    data_dir = request.app.state.data_dir
+    data_dir = web_services(request).data_dir
     try:
         result = apply_config(
             conn,
@@ -882,7 +873,7 @@ def import_settings(
     except ValueError as exc:  # ConfigError, or no file chosen
         context = _settings_context(request, conn, import_error=str(exc))
         return render(request, "settings.html", context, status_code=400)
-    notify_sources_changed(request)
+    web_services(request).notify_sources_changed()
     context = _settings_context(
         request,
         conn,

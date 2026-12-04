@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
+from tests.web.conftest import replace_services
 from threatcull.clock import ts, utcnow
 from threatcull.store.db import open_database
 from threatcull.store.sources import get_source, sync_catalog
@@ -442,7 +443,7 @@ def test_source_actions_call_the_on_sources_changed_hook(
 ) -> None:
     _seed(tmp_path, ALLOWED)
     calls: list[None] = []
-    client.app.state.on_sources_changed = lambda: calls.append(None)  # type: ignore[attr-defined]
+    replace_services(client, on_sources_changed=lambda: calls.append(None))
     client.post("/sources/allowed-list/enable", data={"csrf": logged_in}, follow_redirects=False)
     assert calls == [None]
 

@@ -304,11 +304,11 @@ def _trusted_peer(client: tuple[str, int] | None, trusted: TrustedProxies) -> bo
     return peer is not None and _is_trusted(peer, trusted)
 
 
-def client_ip(request: Request) -> str:
+def client_ip(request: Request, trusted: TrustedProxies) -> str:
     """The address login attempts are counted against.
 
     By default the direct peer, with ``X-Forwarded-For`` ignored. Only when the
-    peer is one of the app's trusted proxies (``serve --trusted-proxy``) is the
+    peer is one of the ``trusted`` proxies (``serve --trusted-proxy``) is the
     header used: walking it from the right, skipping trusted hops, the first
     untrusted address is the client. The left-most entries are whatever the
     client sent, so they are never taken on trust.
@@ -321,7 +321,6 @@ def client_ip(request: Request) -> str:
     if request.client is None:
         return "unknown"
     peer = request.client.host
-    trusted: TrustedProxies = getattr(request.app.state, "trusted_proxies", ())
     if not _trusted_peer((request.client.host, request.client.port), trusted):
         return peer
     hops = [

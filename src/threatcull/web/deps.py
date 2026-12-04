@@ -3,9 +3,8 @@
 
 from __future__ import annotations
 
-import logging
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from secrets import compare_digest
@@ -17,8 +16,6 @@ from starlette.concurrency import run_in_threadpool
 
 from threatcull.clock import utcnow
 from threatcull.datadir import imports_dir
-from threatcull.fetcher import Fetcher
-from threatcull.home_detect import HomeDetector
 from threatcull.store.api_tokens import verify_api_token
 from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
@@ -29,8 +26,7 @@ from threatcull.web.security import (
     LoginRequiredError,
     csrf_token_matches,
 )
-
-log = logging.getLogger(__name__)
+from threatcull.web.services import web_services
 
 SESSION_USER_KEY = "user"
 SESSION_FINGERPRINT_KEY = "pwfp"
@@ -63,24 +59,9 @@ def web_file_url_error(url: str, data_dir: Path) -> str | None:
     return None
 
 
-def notify_sources_changed(request: Request) -> None:
-    """Call the app's ``on_sources_changed`` hook (the scheduler's rescan).
-
-    The Source change is already committed when this runs, so a failing
-    rescan is logged, never turned into an error response.
-    """
-    on_changed = getattr(request.app.state, "on_sources_changed", None)
-    if on_changed is None:
-        return
-    try:
-        on_changed()
-    except Exception:
-        log.exception("rescan after a Source change failed")
-
-
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
     """Open one database connection for this request, closed after the response."""
-    conn = open_database(request.app.state.data_dir)
+    conn = open_database(web_services(request).data_dir)
     try:
         yield conn
     finally:
@@ -222,15 +203,3 @@ async def check_csrf(
     if is_api:
         raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
     raise CsrfError
-
-
-def home_detector(request: Request) -> HomeDetector:
-    """The app's own-address detector (tests swap in a fake via ``app.state``)."""
-    detector: HomeDetector = request.app.state.home_detector
-    return detector
-
-
-def public_ip_fetcher_factory(request: Request) -> Callable[[], Fetcher]:
-    """Builds the Fetcher for "Detect my public IP" (tests swap in a fake)."""
-    factory: Callable[[], Fetcher] = request.app.state.public_ip_fetcher_factory
-    return factory

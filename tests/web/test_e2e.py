@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.fixture_server import FixtureServer
-from tests.web.conftest import csrf_from, login
+from tests.web.conftest import csrf_from, login, services_of
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.web.jobs import PipelineRunner
@@ -53,7 +53,7 @@ def no_internet(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _runner(client: TestClient) -> PipelineRunner:
-    runner = client.app.state.runner  # type: ignore[attr-defined]
+    runner = services_of(client).runner
     assert isinstance(runner, PipelineRunner)
     return runner
 

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
+from tests.web.conftest import replace_services, services_of
 from threatcull.fetcher import FetchResult
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
@@ -43,20 +44,20 @@ def fake(client: TestClient, tmp_path: Path) -> Iterator[BlockingFetcher]:
         conn.close()
     fetcher = BlockingFetcher()
     runner = PipelineRunner(tmp_path, fetcher_factory=lambda: fetcher)
-    client.app.state.runner = runner  # type: ignore[attr-defined]
+    replace_services(client, runner=runner)
     yield fetcher
     fetcher.release.set()
     assert runner.wait(WAIT)
 
 
 def _runner(client: TestClient) -> PipelineRunner:
-    runner = client.app.state.runner  # type: ignore[attr-defined]
+    runner = services_of(client).runner
     assert isinstance(runner, PipelineRunner)
     return runner
 
 
 def test_create_app_builds_one_runner(client: TestClient) -> None:
-    assert isinstance(client.app.state.runner, PipelineRunner)  # type: ignore[attr-defined]
+    assert isinstance(services_of(client).runner, PipelineRunner)
 
 
 def test_run_now_twice_reports_already_running(
@@ -175,7 +176,7 @@ def test_force_compile_with_a_stale_csrf_token_changes_nothing(
     assert response.status_code == 403
     assert _runner(client).last_result is None
     assert not fake.entered.is_set()
-    conn = open_database(client.app.state.data_dir)  # type: ignore[attr-defined]
+    conn = open_database(services_of(client).data_dir)
     try:
         count = conn.execute("SELECT COUNT(*) FROM runs WHERE type = 'compile'").fetchone()[0]
     finally:
