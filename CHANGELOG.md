@@ -8,6 +8,45 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-04
+
+Fixes and internal cleanup. No database change: upgrade by pulling the new image.
+
+### Security
+
+- 🛡️ **The web server refuses a request body over about 1 MiB.** FastAPI read a form body before
+  the login and CSRF checks ran, so an anonymous client could make ThreatCull write any amount to
+  disk. A request that declares or sends more than 1 MiB plus 64 KiB now gets a 413. Uploads keep
+  their own 1 MiB limit and message (#182).
+
+### Fixed
+
+- 🆔 **A taken id is an error, not a traceback.** Adding a custom Source with an id that is already
+  used printed a raw SQLite error. The CLI and the web UI now say the id is taken (#181).
+- 📝 **A comma in an allowlist note no longer turns the line into CSV.** A text line such as
+  `1.2.3.4 # office, Sydney` now imports as an address with a note (#181).
+- 🔐 **A busy server no longer uses up a login attempt.** A login refused because the server was
+  busy counted towards the five failed attempts (#181).
+- 📊 **The dashboard legend shows your Tier thresholds.** It always said "three or more" (#181).
+- 🔄 **Changing how a custom Source parses fetches it again.** ThreatCull kept the old `ETag`, so the
+  next Fetch could get "not modified" and skip parsing with the new settings (#181).
+- 🗂️ **A Source that comes back to the Catalog loses "Removed from the Catalog".** (#181)
+- 🌐 **CSV and JSON Sources reject an HTML page.** An error or login page served instead of the list
+  now fails the Fetch, as it already did for the other formats and the health check (#181).
+- 🏷️ **A Catalog may require a version written as `v1.3`.** ThreatCull read it as 0.0.0 (#188).
+- 💾 **A Catalog update survives a power cut.** ThreatCull now syncs `catalog.yaml` to disk before
+  and after it replaces the old file, so a crash leaves the old Catalog or the new one (#188).
+
+### Changed
+
+- 🐳 **New base images.** The image builds on the current Docker Hardened Python 3.15 images (#189),
+  with FastAPI 0.165, Pydantic 2.14.4 and other patch updates (#179, #180).
+- 📖 **`--catalog` help says it changes stored state.** Each command that opens the database syncs
+  the stored Source list from that file (#188).
+- 🧱 **Internal cleanup with no change in behaviour.** Each piece of shared knowledge (the data
+  directory layout, how Sightings are stored, the rules the CLI and web UI share, the Shrink Guard
+  and the download handling) now lives in one module (#183 to #188).
+
 ## [2.8.0] - 2026-11-28
 
 A faster, smaller ThreatCull on large lists.
@@ -660,7 +699,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.8.1...HEAD
+[2.8.1]: https://github.com/spydisec/threatcull/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/spydisec/threatcull/compare/v2.7.3...v2.8.0
 [2.7.3]: https://github.com/spydisec/threatcull/compare/v2.7.2...v2.7.3
 [2.7.2]: https://github.com/spydisec/threatcull/compare/v2.7.1...v2.7.2
