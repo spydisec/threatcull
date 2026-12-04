@@ -15,7 +15,6 @@ from threatcull.store import sightings
 from threatcull.store.settings import Settings
 
 Tier = Literal["high", "medium", "low"]
-TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 
 # The TEMP table ``scored``: one row per Indicator that has a Confidence Score.
 #

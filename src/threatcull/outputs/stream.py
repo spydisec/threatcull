@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO, cast
@@ -33,6 +33,7 @@ from threatcull.policy.scoring import (
     NOT_EXCLUDED,
     ScoredIndicator,
     decode_source_ids,
+    encode_categories,
     min_score,
     to_scored,
 )
@@ -40,16 +41,54 @@ from threatcull.store.outputs import OUTPUT_INDICATOR_KINDS, OutputSpec
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
-# Same order as ``select()``: strongest first, then most recently seen, then by value.
-# ``:not_excluded`` binds NOT_EXCLUDED, so the Allowlist and own-network rows drop out.
+# The rule an Indicator must meet to qualify for an Output: one of the Output's Indicator
+# kinds, a Confidence Score at the Output's Tier floor or above, and one of its categories.
+# ``_params`` binds the Output's side. Compile and lookup both test this one predicate.
+_QUALIFIES = f"""
+    score >= :min_score
+    AND kind IN (SELECT value FROM json_each(:kinds))
+    AND {HAS_ANY_CATEGORY}
+"""  # noqa: S608 (only module constants are interpolated)
+
+# An Output's entries: strongest first, then most recently seen, then by value, cut at the
+# Output's cap. ``:not_excluded`` binds NOT_EXCLUDED, so the Allowlist and own-network rows
+# drop out.
 _SELECT = f"""
     SELECT {{columns}} FROM scored
-    WHERE allowlisted = :not_excluded AND score >= :min_score
-        AND kind IN (SELECT value FROM json_each(:kinds))
-        AND {HAS_ANY_CATEGORY}
+    WHERE allowlisted = :not_excluded AND {_QUALIFIES}
     ORDER BY score DESC, last_seen DESC, value ASC
     LIMIT :limit
 """  # noqa: S608 (only module constants are interpolated)
+
+# Tests one scored Indicator against ``_QUALIFIES``: a one-row ``scored`` stands in for the
+# Compile's table, so this works on any connection.
+_QUALIFIES_ONE = f"""
+    WITH scored(kind, score, categories) AS (VALUES (:item_kind, :item_score, :item_categories))
+    SELECT EXISTS (SELECT 1 FROM scored WHERE {_QUALIFIES})
+"""  # noqa: S608 (only module constants are interpolated)
+
+
+def qualifying_outputs(
+    conn: sqlite3.Connection,
+    item: ScoredIndicator,
+    specs: Iterable[OutputSpec],
+    settings: Settings,
+) -> tuple[str, ...]:
+    """Names of the Outputs in ``specs`` that ``item`` qualifies for, in ``specs`` order.
+
+    It applies the rule a Compile selects by, minus the Allowlist and the ``max_entries``
+    cap: an Output with a cap may still leave ``item`` out.
+    """
+    row = {
+        "item_kind": item.kind,
+        "item_score": item.score,
+        "item_categories": encode_categories(item.categories),
+    }
+    return tuple(
+        spec.name
+        for spec in specs
+        if conn.execute(_QUALIFIES_ONE, {**_params(spec, settings), **row}).fetchone()[0]
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +168,7 @@ def stage_output(
             if spec.format in LINE_FORMATS:
                 count = _write_lines(conn, spec, settings, out, contributing)
             else:
-                for item in _selected(conn, spec, settings):
+                for item in select(conn, spec, settings):
                     out.write(entry(spec.format, item, ctx, count))
                     contributing.update(item.source_ids)
                     count += 1
@@ -160,9 +199,10 @@ def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
     }
 
 
-def _selected(
+def select(
     conn: sqlite3.Connection, spec: OutputSpec, settings: Settings
 ) -> Iterator[ScoredIndicator]:
+    """The Indicators ``spec`` publishes, read from the ``scored`` table in Output order."""
     for row in conn.execute(_SELECT.format(columns=INDICATOR_COLUMNS), _params(spec, settings)):
         item = to_scored(row, settings)
         if item is not None:
