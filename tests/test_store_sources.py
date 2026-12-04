@@ -10,9 +10,11 @@ from threatcull.parsers import SourceFormat
 from threatcull.store.allowlist import builtin_entries
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.sources import (
+    CUSTOM_ID_SHAPE,
     REMOVED_FROM_CATALOG_REASON,
     ParseDefinition,
     add_custom_source,
+    create_custom_source,
     get_source,
     list_sources,
     new_custom_id,
@@ -159,6 +161,96 @@ def test_new_custom_id_slugs_the_name_and_avoids_clashes(conn: sqlite3.Connectio
         category="malicious",
     )
     assert new_custom_id(conn, "my feed") == "custom-my-feed-2"
+
+
+def test_create_custom_source_makes_an_id_and_leaves_it_disabled(
+    conn: sqlite3.Connection,
+) -> None:
+    source = create_custom_source(
+        conn,
+        source_id=None,
+        name="My Feed",
+        url="https://example.com/a.txt",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+        enabled=False,
+    )
+    assert source.id == "custom-my-feed"
+    assert source.custom
+    assert not source.enabled
+    assert source.category == "malicious"
+    assert get_source(conn, "custom-my-feed") == source
+
+
+def test_create_custom_source_enables_on_request_and_keeps_a_given_id(
+    conn: sqlite3.Connection,
+) -> None:
+    source = create_custom_source(
+        conn,
+        source_id="custom-chosen",
+        name="My Feed",
+        url="https://example.com/a.txt",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+        enabled=True,
+    )
+    assert source.id == "custom-chosen"
+    assert source.enabled
+    assert source.disabled_reason is None
+
+
+def test_create_custom_source_files_an_allowlist_as_infrastructure(
+    conn: sqlite3.Connection,
+) -> None:
+    source = create_custom_source(
+        conn,
+        source_id=None,
+        name="Partners",
+        url="https://example.com/p.txt",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+        role="allowlist",
+        enabled=True,
+    )
+    assert source.role == "allowlist"
+    assert source.category == "infrastructure"
+
+
+def test_create_custom_source_writes_nothing_when_refused(conn: sqlite3.Connection) -> None:
+    before = list_sources(conn)
+    with pytest.raises(ValueError, match=CUSTOM_ID_SHAPE):
+        create_custom_source(
+            conn,
+            source_id="not-custom",
+            name="Bad",
+            url="https://example.com/a.txt",
+            fmt="plain",
+            kind="ip",
+            category="malicious",
+            enabled=True,
+        )
+    assert list_sources(conn) == before
+
+
+def test_create_custom_source_refuses_a_taken_id(conn: sqlite3.Connection) -> None:
+    def create() -> object:
+        return create_custom_source(
+            conn,
+            source_id="custom-twice",
+            name="Twice",
+            url="https://example.com/a.txt",
+            fmt="plain",
+            kind="ip",
+            category="malicious",
+            enabled=True,
+        )
+
+    create()
+    with pytest.raises(AlreadyExistsError):
+        create()
 
 
 def test_custom_allowlist_source_feeds_the_allowlist(conn: sqlite3.Connection) -> None:

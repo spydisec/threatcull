@@ -456,7 +456,7 @@ def test_a_locked_database_is_a_503_not_a_500(
     def locked(*args: object, **kwargs: object) -> None:
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr("threatcull.web.routes.pages.add_custom_source", locked)
+    monkeypatch.setattr("threatcull.web.routes.pages.create_custom_source", locked)
     response = client.post(
         "/sources/custom", data=_custom_form(logged_in, "https://example.com/x.txt")
     )

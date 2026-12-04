@@ -71,10 +71,8 @@ from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotat
 from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
-    add_custom_source,
-    custom_category,
+    create_custom_source,
     list_sources,
-    new_custom_id,
     set_enabled,
     sync_catalog,
 )
@@ -483,17 +481,18 @@ def _sources_disable(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     role: SourceRole = "allowlist" if args.allowlist else "blocklist"
-    source = add_custom_source(
+    source = create_custom_source(
         conn,
-        source_id=args.source_id or new_custom_id(conn, args.name),
+        source_id=args.source_id,
         name=args.name,
         url=args.url,
         fmt=args.fmt,
         kind=args.kind,
-        category=custom_category(role, args.category),
+        category=args.category,
         csv_column=args.csv_column,
         json_keys=tuple(args.json_keys),
         role=role,
+        enabled=False,  # the operator enables it with `sources enable`
     )
     print(f"added {source.id} (disabled; enable it with `threatcull sources enable {source.id}`)")
     return EXIT_OK

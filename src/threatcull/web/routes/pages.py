@@ -40,17 +40,14 @@ from threatcull.store.config import (
     dump_config,
     parse_config,
 )
-from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
 from threatcull.store.runs import compile_history, last_run, recent_fetches, recent_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     Source,
-    add_custom_source,
-    custom_category,
+    create_custom_source,
     list_sources,
-    new_custom_id,
 )
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.dashboard import (
@@ -717,22 +714,20 @@ def add_custom_source_page(
             {"custom_error": refusal},
             status_code=400,
         )
-    source_id = payload.id or new_custom_id(conn, payload.name)
     try:
-        with transaction(conn):
-            add_custom_source(
-                conn,
-                source_id=source_id,
-                name=payload.name,
-                url=payload.url,
-                fmt=payload.format,
-                kind=payload.kind,
-                category=custom_category(payload.role, payload.category),
-                csv_column=payload.csv_column,
-                json_keys=payload.json_keys,
-                role=payload.role,
-            )
-            store_set_enabled(conn, source_id, True)
+        create_custom_source(
+            conn,
+            source_id=payload.id or None,
+            name=payload.name,
+            url=payload.url,
+            fmt=payload.format,
+            kind=payload.kind,
+            category=payload.category,
+            csv_column=payload.csv_column,
+            json_keys=payload.json_keys,
+            role=payload.role,
+            enabled=True,  # a Source added from the web is enabled in the same step
+        )
     except ValueError as exc:
         return _render_sources(
             request,

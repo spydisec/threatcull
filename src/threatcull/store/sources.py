@@ -19,6 +19,8 @@ from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 REMOVED_FROM_CATALOG_REASON = "Removed from the Catalog"
 _CUSTOM_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,54}$")
+# What a custom Source id looks like, in the words every refusal uses.
+CUSTOM_ID_SHAPE = "look like custom-my-feed: lowercase letters, digits and dashes"
 _CUSTOM_SCHEMES = ("https://", "http://", "file://")
 # Source names end up in Output comment headers: a newline there could inject lines.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -235,6 +237,45 @@ def add_custom_source(
     return get_source(conn, source_id)
 
 
+def create_custom_source(
+    conn: sqlite3.Connection,
+    *,
+    source_id: str | None,
+    name: str,
+    url: str,
+    fmt: SourceFormat,
+    kind: SourceKind,
+    category: Category,
+    csv_column: int = 0,
+    json_keys: tuple[str, ...] = (),
+    role: SourceRole = "blocklist",
+    enabled: bool,
+) -> Source:
+    """Add the custom Source an operator asked for, enabled or not, in one transaction.
+
+    This is the CLI's and the web form's "add a custom Source". Without a
+    ``source_id`` the Source gets ``new_custom_id(name)``; its category is
+    ``custom_category(role, category)``. Refusals are ``add_custom_source``'s
+    (``ValueError``, ``AlreadyExistsError``), and on one nothing is written.
+    """
+    with transaction(conn):
+        source = add_custom_source(
+            conn,
+            source_id=source_id or new_custom_id(conn, name),
+            name=name,
+            url=url,
+            fmt=fmt,
+            kind=kind,
+            category=custom_category(role, category),
+            csv_column=csv_column,
+            json_keys=json_keys,
+            role=role,
+        )
+        if enabled:
+            source = set_enabled(conn, source.id, True)
+    return source
+
+
 def new_custom_id(conn: sqlite3.Connection, name: str) -> str:
     """A free ``custom-<slug>`` id made from ``name``, with ``-2``, ``-3``... on a clash."""
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48].strip("-") or "source"
@@ -248,7 +289,8 @@ def new_custom_id(conn: sqlite3.Connection, name: str) -> str:
 def is_custom_id(source_id: str) -> bool:
     """Whether ``source_id`` has the shape of a custom Source id, such as ``custom-my-feed``.
 
-    The CLI, the web form and ``add_custom_source`` all check ids with this one rule.
+    The CLI, the web form and ``add_custom_source`` all check ids with this one rule,
+    and their refusals describe it with ``CUSTOM_ID_SHAPE``.
     """
     return _CUSTOM_ID.fullmatch(source_id) is not None
 
@@ -265,9 +307,7 @@ def custom_category(role: SourceRole, category: Category) -> Category:
 def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
     """Refuse a custom Source definition every path (CLI, web, import) must refuse."""
     if not is_custom_id(source_id):
-        raise ValueError(
-            "custom Source ids look like custom-my-feed: lowercase letters, digits and dashes"
-        )
+        raise ValueError(f"custom Source ids {CUSTOM_ID_SHAPE}")
     if _CONTROL_CHARS.search(name):
         raise ValueError("custom Source names cannot contain control characters")
     if not url.startswith(_CUSTOM_SCHEMES):
