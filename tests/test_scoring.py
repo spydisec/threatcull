@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from tests.factories import apply_listing, make_entry
+from tests.factories import all_scored, apply_listing, make_entry
 from threatcull.indicators import Indicator
 from threatcull.policy.scoring import (
     INDICATOR_COLUMNS,
@@ -58,7 +58,7 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
 def _by_value(
     conn: sqlite3.Connection, now: datetime, settings: Settings | None = None
 ) -> dict[str, int]:
-    scored = scored_indicators(conn, now=now, settings=settings or Settings())
+    scored = all_scored(conn, now=now, settings=settings or Settings())
     return {s.value: s.score for s in scored}
 
 
@@ -66,7 +66,7 @@ def test_score_counts_distinct_families_not_sources(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
     _seed(conn, now)
-    scored = scored_indicators(conn, now=now, settings=Settings())
+    scored = all_scored(conn, now=now, settings=Settings())
     (ip,) = [s for s in scored if s.kind == "ip"]
     assert ip.score == 3  # a, bee (b1+b2), c; the allowlist Source never scores
     assert ip.tier == "high"

@@ -146,21 +146,14 @@ def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
 
 
 def scored_indicators(
-    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str | None = None
+    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str
 ) -> list[ScoredIndicator]:
-    """Score every Indicator with a current, in-window Sighting from an enabled, fresh Source.
+    """Score the Indicators with ``value`` from enabled, fresh Sources' in-window Sightings.
 
-    Without ``value`` this materialises every scored Indicator: for tests and small data
-    only. Compile streams from the ``scored`` table instead (see ``outputs.stream``).
+    The lookup asks for one value. Compile scores every Indicator in the ``scored``
+    table instead (see ``create_scored_table`` and ``outputs.stream``).
     """
-    if value is None:
-        create_scored_table(conn, now=now, settings=settings)
-        try:
-            rows = conn.execute("SELECT * FROM scored ORDER BY rowid").fetchall()
-        finally:
-            drop_scored_table(conn)
-    else:
-        rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
+    rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
     return [item for item in (to_scored(row, settings) for row in rows) if item is not None]
 
 

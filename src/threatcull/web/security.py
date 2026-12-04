@@ -503,15 +503,6 @@ class LoginRateLimiter:
         with self._lock:
             self._attempts.pop(ip, None)
 
-    def attempts(self, ip: str) -> int:
-        ip = rate_limit_key(ip)
-        with self._lock:
-            return self._expire(ip, self._clock())
-
-    def tracked(self) -> int:
-        with self._lock:
-            return len(self._attempts)
-
 
 # --- Login redirect for HTML pages ----------------------------------------------
 
