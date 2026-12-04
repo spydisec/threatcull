@@ -28,10 +28,10 @@ from threatcull.backup import (
 from threatcull.catalog import Category, SourceRole, load_catalog
 from threatcull.catalog_update import (
     DEFAULT_CATALOG_URL,
-    MAX_CATALOG_BYTES,
     active_catalog,
     apply_update,
     download_catalog,
+    read_catalog_file,
 )
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
 from threatcull.compiling import CompileReport, compile_outputs
@@ -784,8 +784,7 @@ def _catalog_show(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _catalog_update(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     if args.file is not None:
         with args.file.open("rb") as handle:
-            data = handle.read(MAX_CATALOG_BYTES + 1)
-        text = data.decode("utf-8-sig")
+            text = read_catalog_file(handle)
     else:
         text = download_catalog(args.url)
     report = apply_update(conn, args.data_dir, text)

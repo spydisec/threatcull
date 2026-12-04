@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from starlette.responses import RedirectResponse, Response
 
 from threatcull.catalog import CatalogError
-from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_update
+from threatcull.catalog_update import active_catalog, apply_update, read_catalog_file
 from threatcull.clock import ts, utcnow
 from threatcull.fetcher import FetchError
 from threatcull.health import frozen_source_ids, source_state
@@ -165,11 +165,12 @@ def upload_catalog_page(
     """Apply a Catalog file copied in by hand (for installs without internet access)."""
     if file is None or not file.filename:
         return _catalog_error(request, conn, "Choose a Catalog file.")
-    data = file.file.read(MAX_CATALOG_BYTES + 1)
     try:
-        text = data.decode("utf-8-sig")
+        text = read_catalog_file(file.file)
     except UnicodeDecodeError:
         return _catalog_error(request, conn, "The Catalog file is not UTF-8 text.")
+    except CatalogError as exc:
+        return _catalog_error(request, conn, _catalog_problem(exc))
     return _apply_catalog(request, conn, text)
 
 
