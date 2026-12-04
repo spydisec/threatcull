@@ -15,7 +15,7 @@ from threatcull.lookup import lookup
 from threatcull.outputs.formats import OutputFormat
 from threatcull.store.allowlist import add_entry
 from threatcull.store.outputs import OutputSpec, create_output
-from threatcull.store.runs import last_run
+from threatcull.store.runs import HomeHit, last_run
 from threatcull.store.sources import sync_catalog
 
 IPS = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
@@ -96,7 +96,9 @@ def test_home_hits_are_recorded_on_the_run(
     run = last_run(conn, "compile")
     assert run is not None
     assert run.compile_counts.home_hits == 2
-    assert run.home_hits == (("45.9.0.0/16", "b"), ("45.9.20.3", "a,b"))
+    assert run.home_hits == (HomeHit("45.9.0.0/16", ("b",)), HomeHit("45.9.20.3", ("a", "b")))
+    stored = conn.execute("SELECT home_hits FROM runs WHERE id = ?", (run.id,)).fetchone()[0]
+    assert json.loads(stored) == [["45.9.0.0/16", "b"], ["45.9.20.3", "a,b"]]
 
 
 def test_allowlist_exclusions_are_not_home_hits(

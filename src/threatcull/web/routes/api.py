@@ -113,7 +113,7 @@ def _run_json(run: Run) -> dict[str, Any]:
         "counts": run.counts_json(),
         "error": run.error,
         "home_hits": [
-            {"value": value, "source_ids": sources.split(",")} for value, sources in run.home_hits
+            {"value": hit.value, "source_ids": list(hit.source_ids)} for hit in run.home_hits
         ],
     }
 

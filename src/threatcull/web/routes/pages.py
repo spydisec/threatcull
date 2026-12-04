@@ -122,8 +122,8 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
     # Compile that actually finished (ok or blocked), not go dark behind a failure.
     home_compile = last_run(conn, "compile", statuses=("ok", "blocked"))
     home_alerts = [
-        (value, ", ".join(names.get(sid, sid) for sid in hit_sources.split(",")))
-        for value, hit_sources in (home_compile.home_hits if home_compile else ())
+        (hit.value, ", ".join(names.get(sid, sid) for sid in hit.source_ids))
+        for hit in (home_compile.home_hits if home_compile else ())
     ]
     history = compile_history(conn, since=ts(now - timedelta(days=30)))
     stats = history[-1].compile_stats if history else None

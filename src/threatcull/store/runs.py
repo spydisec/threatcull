@@ -157,6 +157,19 @@ class CompileStats:
         )
 
 
+# The ``home_hits`` column holds a JSON list of [value, Source ids] pairs, the ids
+# joined with this separator.
+_SOURCE_ID_SEPARATOR = ","
+
+
+@dataclass(frozen=True, slots=True)
+class HomeHit:
+    """An entry on the operator's own network that a Compile found in its Sources."""
+
+    value: str
+    source_ids: tuple[str, ...]  # the Sources that list it
+
+
 @dataclass(frozen=True, slots=True)
 class Run:
     id: int
@@ -169,8 +182,8 @@ class Run:
     # counts_json(); only this module looks at the raw keys.
     _counts: dict[str, int]
     error: str | None
-    # A Compile's hits on the operator's own network: (value, comma-joined Source ids), capped.
-    home_hits: tuple[tuple[str, str], ...] = ()
+    # A Compile's hits on the operator's own network, capped (compiling.HOME_HITS_CAP).
+    home_hits: tuple[HomeHit, ...] = ()
     # What an ok or blocked Compile cleaned up; None for every other Run and for
     # Compiles recorded before Compile Stats existed.
     compile_stats: CompileStats | None = None
@@ -255,7 +268,10 @@ def finish_run(
 ) -> None:
     """Record how Run ``run_id`` ended.
 
-    ``timings`` holds seconds per stage; a Run that timed nothing passes ``None``.
+    ``home_hits`` pairs each own-network value with the comma-joined ids of the Sources
+    that list it, as ``outputs.stream.home_hits`` returns them; Run.home_hits reads
+    them back as HomeHit. ``timings`` holds seconds per stage; a Run that timed nothing
+    passes ``None``.
     """
     conn.execute(
         "UPDATE runs SET finished_at = ?, status = ?, counts = ?, error = ?, home_hits = ?, "
@@ -346,7 +362,10 @@ def _to_run(row: sqlite3.Row) -> Run:
         status=row["status"],
         _counts=json.loads(row["counts"]),
         error=row["error"],
-        home_hits=tuple((value, sources) for value, sources in json.loads(row["home_hits"])),
+        home_hits=tuple(
+            HomeHit(value, tuple(sources.split(_SOURCE_ID_SEPARATOR)))
+            for value, sources in json.loads(row["home_hits"])
+        ),
         # A Compile recorded before Compile Stats existed has no "listed" key.
         compile_stats=CompileStats.from_json(stats) if "listed" in stats else None,
         timings=stats.get(_TIMINGS, {}),
