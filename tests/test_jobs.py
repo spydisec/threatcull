@@ -115,6 +115,18 @@ def test_a_crashing_run_releases_the_lock_and_records_failure(
     assert not runner.is_running()
 
 
+def test_an_exception_escaping_a_run_still_releases_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path)
+    runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
+    monkeypatch.setattr(runner, "_run_locked", _explode)
+    with pytest.raises(RuntimeError, match="database gone"):
+        runner.compile_only()
+    assert not runner.is_running()
+    assert runner.active is None
+
+
 def test_background_crash_is_caught(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _seed(tmp_path)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)

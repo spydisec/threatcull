@@ -3,8 +3,8 @@
 
 The ``store.sources`` functions take ``category``/``format``/``kind`` as plain
 ``Literal`` types with no runtime check of their own. These models enforce the
-allowed values for custom Sources, for both the HTML form handlers in
-``routes/pages.py`` and the JSON API in ``routes/api.py``.
+allowed values for custom Sources, for both the HTML form handlers in the
+page modules under ``routes/`` and the JSON API in ``routes/api.py``.
 """
 
 from __future__ import annotations

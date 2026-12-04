@@ -27,7 +27,19 @@ from threatcull.web.middleware import (
     unhandled_exception_response,
 )
 from threatcull.web.proxies import ForwardedHeadersMiddleware, parse_trusted_proxies
-from threatcull.web.routes import api, auth, feeds, health, pages
+from threatcull.web.routes import (
+    allowlist,
+    api,
+    auth,
+    dashboard,
+    feeds,
+    health,
+    lookup,
+    outputs,
+    runs,
+    settings,
+    sources,
+)
 from threatcull.web.scheduler import Scheduler
 from threatcull.web.services import WebServices, app_services, install_services
 from threatcull.web.session import load_or_create_secret
@@ -141,7 +153,13 @@ def create_app(
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(health.router)
     app.include_router(auth.router)
-    app.include_router(pages.router)
+    app.include_router(dashboard.router)
+    app.include_router(sources.router)
+    app.include_router(outputs.router)
+    app.include_router(runs.router)
+    app.include_router(lookup.router)
+    app.include_router(allowlist.router)
+    app.include_router(settings.router)
     app.include_router(api.router)
     app.include_router(feeds.router)
     return app

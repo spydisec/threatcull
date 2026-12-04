@@ -170,6 +170,15 @@ class HomeHit:
     source_ids: tuple[str, ...]  # the Sources that list it
 
 
+def _encode_home_hit(hit: HomeHit) -> list[str]:
+    return [hit.value, _SOURCE_ID_SEPARATOR.join(hit.source_ids)]
+
+
+def _decode_home_hit(pair: Sequence[str]) -> HomeHit:
+    value, sources = pair
+    return HomeHit(value, tuple(sources.split(_SOURCE_ID_SEPARATOR)))
+
+
 @dataclass(frozen=True, slots=True)
 class Run:
     id: int
@@ -262,15 +271,14 @@ def finish_run(
     now: datetime,
     counts: FetchCounts | CompileCounts | None = None,
     error: str | None = None,
-    home_hits: Sequence[tuple[str, str]] = (),
+    home_hits: Sequence[HomeHit] = (),
     compile_stats: CompileStats | None = None,
     timings: Mapping[str, float] | None = None,
 ) -> None:
     """Record how Run ``run_id`` ended.
 
-    ``home_hits`` pairs each own-network value with the comma-joined ids of the Sources
-    that list it, as ``outputs.stream.home_hits`` returns them; Run.home_hits reads
-    them back as HomeHit. ``timings`` holds seconds per stage; a Run that timed nothing
+    ``home_hits`` are the own-network values the Compile found in its Sources;
+    Run.home_hits reads them back. ``timings`` holds seconds per stage; a Run that timed nothing
     passes ``None``.
     """
     conn.execute(
@@ -281,7 +289,7 @@ def finish_run(
             status,
             json.dumps(counts.to_json() if counts is not None else {}),
             error,
-            json.dumps([list(hit) for hit in home_hits]),
+            json.dumps([_encode_home_hit(hit) for hit in home_hits]),
             json.dumps(_stats_json(compile_stats, timings)),
             run_id,
         ),
@@ -309,7 +317,7 @@ class RecordedRun:
         *,
         counts: FetchCounts | CompileCounts | None = None,
         error: str | None = None,
-        home_hits: Sequence[tuple[str, str]] = (),
+        home_hits: Sequence[HomeHit] = (),
         compile_stats: CompileStats | None = None,
     ) -> None:
         """Record the Run's outcome, with the stage timings of :attr:`timer`."""
@@ -362,10 +370,7 @@ def _to_run(row: sqlite3.Row) -> Run:
         status=row["status"],
         _counts=json.loads(row["counts"]),
         error=row["error"],
-        home_hits=tuple(
-            HomeHit(value, tuple(sources.split(_SOURCE_ID_SEPARATOR)))
-            for value, sources in json.loads(row["home_hits"])
-        ),
+        home_hits=tuple(_decode_home_hit(pair) for pair in json.loads(row["home_hits"])),
         # A Compile recorded before Compile Stats existed has no "listed" key.
         compile_stats=CompileStats.from_json(stats) if "listed" in stats else None,
         timings=stats.get(_TIMINGS, {}),

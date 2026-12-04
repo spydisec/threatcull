@@ -214,7 +214,7 @@ def test_no_token_route_exists_under_the_api(client: TestClient, logged_in: str)
 def test_create_and_revoke_are_logged_without_the_token(
     client: TestClient, logged_in: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.INFO, logger="threatcull.web.routes.pages"):
+    with caplog.at_level(logging.INFO, logger="threatcull.web.routes.settings"):
         token = _create(client, logged_in, "script")
         client.post(
             "/settings/api-tokens/revoke",
