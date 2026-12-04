@@ -20,7 +20,8 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-KEY_FILE_NAME = "secret.key"
+from threatcull.datadir import secret_key_path
+
 SECRET_LENGTH = 32
 
 # Homelab / air-gapped first: no Host/Origin/Referer checks, plain HTTP by
@@ -162,14 +163,14 @@ def load_or_create_secret(data_dir: Path) -> bytes:
     caller already published one. No reader can ever observe a file that
     exists but is only partially written.
     """
-    path = data_dir / KEY_FILE_NAME
+    path = secret_key_path(data_dir)
     existing = _read_key(path)
     if existing is not None:
         return existing
 
     data_dir.mkdir(parents=True, exist_ok=True)
     secret = secrets.token_bytes(SECRET_LENGTH)
-    tmp_path = data_dir / f".{KEY_FILE_NAME}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
     fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.write(fd, secret)

@@ -20,11 +20,11 @@ from typing import Literal
 import httpx
 
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
+from threatcull.datadir import catalog_path
 from threatcull.fetcher import DEFAULT_TIMEOUT, USER_AGENT, Fetcher, HttpFetcher
 from threatcull.store.db import transaction
 from threatcull.store.sources import sync_catalog
 
-CATALOG_FILE = "catalog.yaml"
 DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/spydisec/threatcull/main/src/threatcull/catalog.yaml"
 )
@@ -130,7 +130,7 @@ def _download(fetcher: Fetcher, url: str) -> str:
 
 
 def _saved_catalog(data_dir: Path) -> Catalog | None:
-    path = data_dir / CATALOG_FILE
+    path = catalog_path(data_dir)
     try:
         return parse_catalog(path.read_text(encoding="utf-8"), allow_file_urls=False)
     except FileNotFoundError:
@@ -146,7 +146,7 @@ def _save(data_dir: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             out.write(text)
-        Path(tmp).replace(data_dir / CATALOG_FILE)
+        Path(tmp).replace(catalog_path(data_dir))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

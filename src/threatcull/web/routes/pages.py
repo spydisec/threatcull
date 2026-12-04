@@ -18,7 +18,7 @@ from threatcull.catalog import CatalogError
 from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_update
 from threatcull.clock import ts, utcnow
 from threatcull.compiling import frozen_source_ids, stale_source_ids
-from threatcull.datadir import storage_bytes
+from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
 from threatcull.home_detect import public_ip_candidate
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
@@ -875,7 +875,7 @@ def import_settings(
             now=utcnow(),
             url_check=lambda url: web_file_url_error(url, data_dir),
             restore_tokens=restore_tokens,
-            outputs_dir=data_dir / "outputs",
+            outputs_dir=outputs_dir(data_dir),
         )
     except ValueError as exc:  # ConfigError, or no file chosen
         context = _settings_context(request, conn, import_error=str(exc))

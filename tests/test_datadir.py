@@ -14,12 +14,12 @@ import pytest
 from threatcull import cli
 from threatcull.backup import restore_backup
 from threatcull.datadir import (
-    LOCK_NAME,
     DataDirError,
     DataDirLocked,
     data_dir_lock,
     database_lock,
     ensure_data_dir,
+    lock_path,
 )
 from threatcull.web.app import create_app
 
@@ -154,14 +154,14 @@ def test_lock_is_exclusive_across_processes(tmp_path: Path) -> None:
 
 
 def test_leftover_lock_file_does_not_block(tmp_path: Path) -> None:
-    (tmp_path / LOCK_NAME).write_text("")
+    lock_path(tmp_path).write_text("")
     with data_dir_lock(tmp_path):
         pass
 
 
 def test_lock_file_is_private(tmp_path: Path) -> None:
     with data_dir_lock(tmp_path):
-        assert _mode(tmp_path / LOCK_NAME) == 0o600
+        assert _mode(lock_path(tmp_path)) == 0o600
 
 
 def test_an_unopenable_lock_file_is_a_clean_error(
@@ -170,14 +170,14 @@ def test_an_unopenable_lock_file_is_a_clean_error(
     real_open = os.open
 
     def deny_lock(path: Any, *args: Any, **kwargs: Any) -> int:
-        if str(path).endswith(LOCK_NAME):
+        if str(path).endswith(lock_path(tmp_path).name):
             raise PermissionError(13, "Permission denied", str(path))
         return real_open(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", deny_lock)
     assert cli.main(["--data-dir", str(tmp_path), "run"]) == cli.EXIT_ERROR
     err = capsys.readouterr().err
-    assert err == f"error: cannot open the lock file {tmp_path / LOCK_NAME}: Permission denied\n"
+    assert err == f"error: cannot open the lock file {lock_path(tmp_path)}: Permission denied\n"
 
 
 def test_run_refuses_while_another_process_holds_the_lock(

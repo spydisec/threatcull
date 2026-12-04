@@ -21,6 +21,7 @@ from typing import Literal
 
 from threatcull.clock import ts, utcnow
 from threatcull.compiling import compile_outputs, stale_source_ids
+from threatcull.datadir import outputs_dir
 from threatcull.fetcher import Fetcher, HttpFetcher
 from threatcull.fetching import fetch_all, fetch_source
 from threatcull.store.errors import NotFoundError
@@ -29,8 +30,6 @@ from threatcull.store.settings import load_settings
 from threatcull.store.sightings import record_fetch_failure
 from threatcull.store.sources import get_source
 from threatcull.web.deps import open_db
-
-OUTPUTS_DIR = "outputs"
 
 log = logging.getLogger(__name__)
 
@@ -271,7 +270,7 @@ class PipelineRunner:
                     failed = tuple(o.source_id for o in outcomes if o.status == "failed")
                 # Compile even after failed Fetches: those Sources keep their Sightings.
                 report = compile_outputs(
-                    conn, self._data_dir / OUTPUTS_DIR, now=utcnow(), force=force
+                    conn, outputs_dir(self._data_dir), now=utcnow(), force=force
                 )
             finally:
                 conn.close()

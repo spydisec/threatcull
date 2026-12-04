@@ -9,7 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import threatcull
-from threatcull.web.app import DB_NAME, create_app, open_db
+from threatcull.datadir import database_path
+from threatcull.web.app import create_app, open_db
 from threatcull.web.deps import get_conn
 from threatcull.web.security import load_or_create_secret
 
@@ -101,7 +102,7 @@ def test_load_or_create_secret_rejects_a_truncated_existing_file(tmp_path: Path)
 def test_open_db_migrates_but_does_not_seed_catalog_or_outputs(tmp_path: Path) -> None:
     conn = open_db(tmp_path)
     try:
-        assert (tmp_path / DB_NAME).exists()
+        assert database_path(tmp_path).exists()
         assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM outputs").fetchone()[0] == 0
     finally:

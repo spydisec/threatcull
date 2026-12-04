@@ -14,10 +14,10 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import JSONResponse, Response
 
 from threatcull.catalog_update import download_catalog
-from threatcull.datadir import ensure_data_dir
+from threatcull.datadir import ensure_data_dir, imports_dir
 from threatcull.home_detect import detect_candidates, public_ip_fetcher
 from threatcull.store.users import warm_up as warm_up_password_checks
-from threatcull.web.deps import DB_NAME, IMPORTS_DIR, open_db
+from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 from threatcull.web.routes import api, auth, feeds, health, pages
 from threatcull.web.scheduler import Scheduler
@@ -35,7 +35,7 @@ from threatcull.web.security import (
 )
 from threatcull.web.templating import STATIC_DIR, render
 
-__all__ = ["DB_NAME", "SESSION_COOKIE", "SESSION_MAX_AGE", "create_app", "open_db"]
+__all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app", "open_db"]
 
 SESSION_COOKIE = "threatcull_session"
 SESSION_MAX_AGE = 12 * 60 * 60  # seconds
@@ -102,7 +102,7 @@ def create_app(
     ensure_data_dir(data_dir)
     app.state.data_dir = data_dir
     # Where web-added file:// Sources read from (air-gap: drop feed files here).
-    (data_dir / IMPORTS_DIR).mkdir(parents=True, exist_ok=True)
+    imports_dir(data_dir).mkdir(parents=True, exist_ok=True)
     app.state.start_scheduler = start_scheduler
     app.state.scheduler = None
     app.state.secret_key = load_or_create_secret(data_dir)

@@ -36,13 +36,14 @@ from threatcull.catalog_update import (
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
 from threatcull.compiling import compile_outputs, is_frozen
 from threatcull.datadir import (
-    LOCK_NAME,
-    OUTPUTS_DIRNAME,
     DataDirError,
     DataDirLocked,
     data_dir_lock,
     database_lock,
+    database_path,
     ensure_data_dir,
+    lock_path,
+    outputs_dir,
     storage_bytes,
 )
 from threatcull.fetcher import FetchError, HttpFetcher
@@ -78,7 +79,6 @@ from threatcull.web.app import create_app
 from threatcull.web.routes.feeds import install_feed_token_redaction
 from threatcull.web.security import parse_trusted_proxies
 
-DB_NAME = "threatcull.db"
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.
 LOCKING_COMMANDS = frozenset({"serve", "run", "db"})
@@ -325,14 +325,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_ERROR
         except OSError as exc:
             # e.g. a lock file left behind by root with mode 0600.
-            lock_file = exc.filename or args.data_dir / LOCK_NAME
+            lock_file = exc.filename or lock_path(args.data_dir)
             print(f"error: cannot open the lock file {lock_file}: {exc.strerror}", file=sys.stderr)
             return EXIT_ERROR
         return _main_locked(args)
 
 
 def _main_locked(args: argparse.Namespace) -> int:
-    conn = connect(args.data_dir / DB_NAME)
+    conn = connect(database_path(args.data_dir))
     try:
         entries = (
             load_catalog(args.catalog)
@@ -385,10 +385,10 @@ def _backup_create(args: argparse.Namespace) -> int:
         dest = default_backup_path(args.data_dir, now=utcnow())
         if dest.exists():
             raise BackupError(f"{dest} already exists; choose another name with --output")
-        if (args.data_dir / DB_NAME).is_file():
+        if database_path(args.data_dir).is_file():
             ensure_backups_dir(args.data_dir)
     with database_lock(args.data_dir, exclusive=False):  # never copy mid-restore
-        print(create_backup(args.data_dir / DB_NAME, dest))
+        print(create_backup(database_path(args.data_dir), dest))
     return EXIT_OK
 
 
@@ -558,7 +558,7 @@ def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    report = compile_outputs(conn, args.data_dir / "outputs", now=utcnow(), force=args.force)
+    report = compile_outputs(conn, outputs_dir(args.data_dir), now=utcnow(), force=args.force)
     for name, count in report.counts.items():
         print(f"{name}: {count}")
     print(f"allowlisted: {report.allowlisted}")
@@ -726,7 +726,7 @@ def _config_import(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         now=utcnow(),
         restore_tokens=args.restore_tokens,
         restore_api_tokens=args.restore_tokens,
-        outputs_dir=args.data_dir / OUTPUTS_DIRNAME,
+        outputs_dir=outputs_dir(args.data_dir),
     )
     for line in [*result.applied, *result.restored, *result.skipped]:
         print(line)

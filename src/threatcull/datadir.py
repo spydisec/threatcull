@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The data directory: holds the database, the session secret and the Outputs."""
+"""The data directory: its layout, its permissions and the locks that guard it.
+
+Only this module knows what the files and folders inside the data directory are
+called. Everything else asks for a path (``database_path(data_dir)``), so moving
+or renaming one is a change here alone.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +19,55 @@ log = logging.getLogger(__name__)
 
 PRIVATE_MODE = 0o700
 _OTHERS_BITS = 0o077
+
+_DATABASE = "threatcull.db"
+# SQLite keeps its write-ahead log and shared-memory index next to the database.
+_DATABASE_SIDECARS = (f"{_DATABASE}-wal", f"{_DATABASE}-shm")
+
+
+def database_path(data_dir: Path) -> Path:
+    """The SQLite database."""
+    return data_dir / _DATABASE
+
+
+def database_sidecars(data_dir: Path) -> tuple[Path, ...]:
+    """The files SQLite keeps beside the database in WAL mode; they belong to it."""
+    return tuple(data_dir / name for name in _DATABASE_SIDECARS)
+
+
+def outputs_dir(data_dir: Path) -> Path:
+    """Where a Compile publishes the Output files that the feed routes serve."""
+    return data_dir / "outputs"
+
+
+def imports_dir(data_dir: Path) -> Path:
+    """Where ``file://`` Sources added from the web UI must live (the CLI may read any path)."""
+    return data_dir / "imports"
+
+
+def backups_dir(data_dir: Path) -> Path:
+    """Where ``backup create`` and a restore's safety copy write by default."""
+    return data_dir / "backups"
+
+
+def catalog_path(data_dir: Path) -> Path:
+    """A downloaded Catalog, used instead of the shipped one while it is newer."""
+    return data_dir / "catalog.yaml"
+
+
+def secret_key_path(data_dir: Path) -> Path:
+    """The key that signs web sessions."""
+    return data_dir / "secret.key"
+
+
+def lock_path(data_dir: Path) -> Path:
+    """The lock file ``serve``, ``run`` and ``db`` hold (see :func:`data_dir_lock`)."""
+    return data_dir / "threatcull.lock"
+
+
+def database_lock_path(data_dir: Path) -> Path:
+    """The lock file every database user holds (see :func:`database_lock`)."""
+    return data_dir / "threatcull.db.lock"
 
 
 class DataDirError(Exception):
@@ -59,16 +113,13 @@ def ensure_data_dir(path: Path) -> None:
         )
 
 
-LOCK_NAME = "threatcull.lock"
-
-
 class DataDirLocked(Exception):  # noqa: N818 (name fixed by the restore interface)
     """Another ThreatCull process (serve or run) holds the data directory."""
 
 
 @contextlib.contextmanager
 def _locked(path: Path) -> Iterator[None]:
-    fd = os.open(path / LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(lock_path(path), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -90,12 +141,9 @@ def data_dir_lock(path: Path) -> contextlib.AbstractContextManager[None]:
     return _locked(path)
 
 
-DB_LOCK_NAME = "threatcull.db.lock"
-
-
 @contextlib.contextmanager
 def _db_locked(path: Path, *, exclusive: bool) -> Iterator[None]:
-    fd = os.open(path / DB_LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(database_lock_path(path), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
             fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
@@ -125,15 +173,11 @@ def database_lock(path: Path, *, exclusive: bool) -> contextlib.AbstractContextM
     return _db_locked(path, exclusive=exclusive)
 
 
-DATABASE_FILES = ("threatcull.db", "threatcull.db-wal", "threatcull.db-shm")
-OUTPUTS_DIRNAME = "outputs"
-
-
 def storage_bytes(path: Path) -> tuple[int, int]:
     """Disk used by the database (with its WAL files) and by the published Outputs."""
-    database = sum(_size(path / name) for name in DATABASE_FILES)
-    outputs_dir = path / OUTPUTS_DIRNAME
-    outputs = sum(_size(entry) for entry in outputs_dir.iterdir()) if outputs_dir.is_dir() else 0
+    database = sum(_size(file) for file in (database_path(path), *database_sidecars(path)))
+    published = outputs_dir(path)
+    outputs = sum(_size(entry) for entry in published.iterdir()) if published.is_dir() else 0
     return database, outputs
 
 
