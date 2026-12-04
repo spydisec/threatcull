@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from threatcull.indicators import Indicator
 from threatcull.policy.stats import CompileStats, SourceShare
 from threatcull.store.outputs import OutputSpec
 from threatcull.store.runs import Run, compile_history
+from threatcull.store.settings import load_settings, save_settings
 from threatcull.store.sightings import record_fetch_success
 from threatcull.web.dashboard import (
     FUNNEL_WIDTH,
@@ -150,6 +152,22 @@ def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
     assert "Source A" in page
     assert 'data-chart="tiers"' in page
     assert 'id="chart-data"' in page
+
+
+def test_the_tier_legend_follows_the_tier_settings(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_db(tmp_path)
+    try:
+        _setup(conn, utcnow())
+        save_settings(conn, replace(load_settings(conn), tier_high=4, tier_medium=2))
+        compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+    finally:
+        conn.close()
+    page = client.get("/").text
+    assert "High: 4 or more independent Sources list it" in page
+    assert "Medium: 2 or more" in page
+    assert "three or more" not in page
 
 
 def test_dashboard_fragment_is_only_the_dashboard_body(client: TestClient, logged_in: str) -> None:

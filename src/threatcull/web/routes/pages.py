@@ -35,14 +35,13 @@ from threatcull.store.allowlist import (
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import FEEDS_EMPTY_NOTE, apply_config, dump_config, parse_config
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
 from threatcull.store.runs import compile_history, last_run, recent_fetches, recent_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     Source,
     add_custom_source,
-    get_source,
     list_sources,
     new_custom_id,
 )
@@ -158,6 +157,8 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
                 "funnel_width": FUNNEL_WIDTH,
                 "source_rows": source_rows(stats, names),
                 "chart_data": chart_data(stats, history, now=now),
+                "tier_high": settings.tier_high,
+                "tier_medium": settings.tier_medium,
             }
         )
     return context
@@ -326,9 +327,8 @@ def create_output_page(
         return _create_output_error(request, conn, str(exc))
     try:
         token = create_output(conn, spec)
-    except sqlite3.IntegrityError:
-        message = f"an Output named {payload.name!r} already exists"
-        return _create_output_error(request, conn, message)
+    except AlreadyExistsError as exc:
+        return _create_output_error(request, conn, str(exc))
     context = _outputs_context(request, conn)
     context.update(
         {"revealed_name": payload.name, "revealed_token": token, "revealed_rotated": False}
@@ -719,13 +719,6 @@ def add_custom_source_page(
             status_code=400,
         )
     source_id = payload.id or new_custom_id(conn, payload.name)
-    if payload.id and _source_exists(conn, source_id):
-        return _render_sources(
-            request,
-            conn,
-            {"custom_error": f"{source_id} is already taken"},
-            status_code=400,
-        )
     try:
         with transaction(conn):
             add_custom_source(
@@ -757,14 +750,6 @@ def add_custom_source_page(
         "ThreatCull fetches it at the next scheduled run, or click Run now.",
     )
     return RedirectResponse("/sources", status_code=303)
-
-
-def _source_exists(conn: sqlite3.Connection, source_id: str) -> bool:
-    try:
-        get_source(conn, source_id)
-    except NotFoundError:
-        return False
-    return True
 
 
 @router.get("/settings")

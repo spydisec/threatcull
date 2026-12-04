@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 from threatcull.clock import ts
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     DEFAULT_OUTPUTS,
     TOKEN_HASH,
@@ -127,3 +127,12 @@ def test_update_output_changes_definition_keeps_hash_resets_publish_state(
     assert verify_token(conn, "demo", token)
     with pytest.raises(NotFoundError):
         update_output(conn, OutputSpec("nope", "ip", frozenset({"c2"}), "low", None, "plain"))
+
+
+def test_creating_an_output_with_a_taken_name_raises_already_exists(
+    conn: sqlite3.Connection,
+) -> None:
+    spec = OutputSpec("demo", "ip", frozenset({"malicious"}), "high", None, "plain")
+    create_output(conn, spec)
+    with pytest.raises(AlreadyExistsError, match="an Output named 'demo' already exists"):
+        create_output(conn, spec)

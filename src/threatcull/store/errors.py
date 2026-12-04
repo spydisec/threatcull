@@ -3,7 +3,14 @@
 
 
 class NotFoundError(LookupError):
-    """A requested Source, Output or Allowlist entry does not exist."""
+    """A requested Source, Output, Allowlist entry, user or API token does not exist."""
+
+
+class AlreadyExistsError(ValueError):
+    """A Source, Output, user or API token with that id or name already exists.
+
+    A ValueError, so callers that report invalid input already report this too.
+    """
 
 
 class PolicyError(Exception):

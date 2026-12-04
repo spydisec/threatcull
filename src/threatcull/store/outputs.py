@@ -17,7 +17,7 @@ from typing import Literal, overload
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind, SourceKind
 from threatcull.policy.scoring import Tier
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 OutputFormat = Literal["plain", "hosts", "adguard", "rpz", "csv", "json"]
 DOMAIN_ONLY_FORMATS: frozenset[str] = frozenset({"hosts", "adguard", "rpz"})
@@ -83,6 +83,8 @@ def _hash(token: str) -> str:
 
 
 def _insert_output(conn: sqlite3.Connection, spec: OutputSpec, token_hash: str) -> None:
+    if conn.execute("SELECT 1 FROM outputs WHERE name = ?", (spec.name,)).fetchone():
+        raise AlreadyExistsError(f"an Output named {spec.name!r} already exists")
     conn.execute(
         """
         INSERT INTO outputs (name, kind, categories, min_tier, max_entries, format, feed_token_hash)

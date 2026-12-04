@@ -29,7 +29,7 @@ from threatcull.policy.scoring import Tier
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     TOKEN_HASH,
     OutputFormat,
@@ -462,11 +462,10 @@ def _apply_api_tokens(conn: sqlite3.Connection, doc: ConfigDocument, result: Imp
             import_api_token(conn, record)
         except NotFoundError:
             result.skipped.append(label + f"user {item.user} doesn't exist")
+        except AlreadyExistsError:
+            result.skipped.append(label + "a token with this name already exists")
         except ValueError as exc:
-            if "already exists" in str(exc):
-                result.skipped.append(label + "a token with this name already exists")
-            else:
-                result.skipped.append(label + str(exc))
+            result.skipped.append(label + str(exc))
         else:
             result.restored.append(f"restored API token {item.name} for user {item.user}")
 

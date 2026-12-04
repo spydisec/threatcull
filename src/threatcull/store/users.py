@@ -13,7 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from threatcull.clock import ts
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 MIN_PASSWORD_LENGTH = 12
 _USERNAME = re.compile(r"[a-z0-9_.-]{3,32}")
@@ -66,7 +66,7 @@ def create_user(conn: sqlite3.Connection, username: str, password: str, *, now: 
             (username, _HASHER.hash(password), ts(now)),
         )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"user {username!r} already exists") from exc
+        raise AlreadyExistsError(f"user {username!r} already exists") from exc
 
 
 def verify_user(conn: sqlite3.Connection, username: str, password: str) -> bool:

@@ -61,6 +61,7 @@ def login(
     if not limiter.try_begin(ip):
         return _login_refused(request, LOGIN_BLOCKED, username, int(limiter.window_seconds))
     if not slots.acquire(timeout=VERIFY_WAIT_SECONDS):
+        limiter.release(ip)
         return _login_refused(request, LOGIN_BUSY, username, math.ceil(VERIFY_WAIT_SECONDS))
     try:
         ok = verify_user(conn, username, password)

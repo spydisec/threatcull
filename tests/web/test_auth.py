@@ -298,6 +298,21 @@ def test_rate_limit_lifts_after_the_window(client: TestClient, admin: str) -> No
     assert _post_login(client, ADMIN_PASSWORD) == 303
 
 
+def test_a_login_refused_as_busy_does_not_use_up_an_attempt(
+    client: TestClient, admin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+    slots = threading.BoundedSemaphore(1)
+    app.state.login_verify_slots = slots
+    monkeypatch.setattr(auth, "VERIFY_WAIT_SECONDS", 0.01)
+    assert slots.acquire()  # every password check slot is taken
+    for _ in range(6):
+        assert _post_login(client, ADMIN_PASSWORD) == 429
+    slots.release()
+    assert _post_login(client, ADMIN_PASSWORD) == 303
+
+
 def test_successful_login_resets_the_counter(client: TestClient, admin: str) -> None:
     for _ in range(4):
         assert _post_login(client, "wrong password!!") == 401

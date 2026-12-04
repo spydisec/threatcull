@@ -6,8 +6,9 @@ import pytest
 from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
+from threatcull.parsers import SourceFormat
 from threatcull.store.allowlist import builtin_entries
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import (
     REMOVED_FROM_CATALOG_REASON,
@@ -17,6 +18,7 @@ from threatcull.store.sources import (
     new_custom_id,
     set_enabled,
     sync_catalog,
+    update_custom_source,
 )
 
 ALLOWED = make_entry(id="allowed-list", default_enabled=True)
@@ -52,6 +54,14 @@ def test_sources_dropped_from_catalog_are_disabled_with_reason(conn: sqlite3.Con
     assert (source.enabled, source.disabled_reason) == (False, REMOVED_FROM_CATALOG_REASON)
 
 
+def test_a_source_back_in_the_catalog_loses_the_removed_reason(conn: sqlite3.Connection) -> None:
+    sync_catalog(conn, [ALLOWED])
+    sync_catalog(conn, [])
+    sync_catalog(conn, [ALLOWED])
+    source = get_source(conn, "allowed-list")
+    assert (source.enabled, source.disabled_reason) == (False, None)  # the operator re-enables it
+
+
 @pytest.mark.parametrize("name", ["Evil\n# injected", "Tab\tname", "CR\rname", "Nul\x00", "\x1f"])
 def test_custom_source_names_reject_control_characters(conn: sqlite3.Connection, name: str) -> None:
     with pytest.raises(ValueError, match="control characters"):
@@ -78,6 +88,23 @@ def test_custom_sources(conn: sqlite3.Connection) -> None:
     )
     assert (source.custom, source.enabled) == (True, False)
     assert set_enabled(conn, "custom-honeypot", True).enabled
+
+
+def test_custom_source_with_a_taken_id_raises_already_exists(conn: sqlite3.Connection) -> None:
+    def add() -> None:
+        add_custom_source(
+            conn,
+            source_id="custom-ours",
+            name="Ours",
+            url="https://example.com/x",
+            fmt="plain",
+            kind="ip",
+            category="malicious",
+        )
+
+    add()
+    with pytest.raises(AlreadyExistsError, match="custom-ours is already taken"):
+        add()
 
 
 @pytest.mark.parametrize(
@@ -173,3 +200,34 @@ def test_custom_source_urls_must_parse(conn: sqlite3.Connection, url: str) -> No
             kind="ip",
             category="malicious",
         )
+
+
+def test_changing_how_a_custom_source_parses_drops_its_http_validators(
+    conn: sqlite3.Connection,
+) -> None:
+    def define(name: str, fmt: SourceFormat) -> None:
+        update_custom_source(
+            conn,
+            source_id="custom-ours",
+            name=name,
+            url="https://example.com/x",
+            fmt=fmt,
+            kind="ip",
+            category="malicious",
+        )
+
+    add_custom_source(
+        conn,
+        source_id="custom-ours",
+        name="Ours",
+        url="https://example.com/x",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+    )
+    record_fetch_success(conn, "custom-ours", [], now=utcnow(), etag='"v1"', last_modified="Mon")
+    define("Renamed", "plain")
+    assert get_source(conn, "custom-ours").etag == '"v1"'  # a new name parses the same
+    define("Renamed", "csv")
+    source = get_source(conn, "custom-ours")
+    assert (source.etag, source.last_modified) == (None, None)

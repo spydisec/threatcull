@@ -303,3 +303,13 @@ def test_config_import_restore_tokens_flag(
         assert verify_token(conn, "ip-high", raw)
     finally:
         conn.close()
+
+
+def test_add_custom_with_a_taken_id_is_an_error_not_a_traceback(
+    cli: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [*cli, "sources", "add-custom", "--id", "custom-x", "--name", "X"]
+    args += ["--url", "https://example.com/x.txt", "--kind", "ip"]
+    assert main(args) == 0
+    assert main(args) == 1
+    assert "error: custom-x is already taken" in capsys.readouterr().err
