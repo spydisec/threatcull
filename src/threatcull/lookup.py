@@ -11,6 +11,7 @@ from threatcull.indicators import IndicatorKind, normalize
 from threatcull.outputs.select import select
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import Tier, scored_indicators
+from threatcull.store import sightings as sightings_sql
 from threatcull.store.allowlist import (
     AllowlistEntry,
     builtin_entries,
@@ -42,6 +43,18 @@ class LookupResult:
     eligible_outputs: tuple[str, ...]
 
 
+# Every Sighting of one Indicator, with its Source. Built once from the store.sightings
+# fragments; the Indicator value is the only parameter.
+_SIGHTINGS_OF = f"""
+    SELECT src.id, src.name, src.enabled, {sightings_sql.CURRENT} AS current,
+        {sightings_sql.FIRST_SEEN} AS first_seen, {sightings_sql.LAST_SEEN} AS last_seen
+    FROM indicators i
+    JOIN sightings sg ON sg.indicator_id = i.id
+    {sightings_sql.JOIN_SOURCES}
+    WHERE i.value = ? ORDER BY src.name
+"""  # noqa: S608 (only module constants are interpolated)
+
+
 def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult | None:
     """Explain one IP, CIDR or domain.
 
@@ -51,20 +64,7 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
     indicator = normalize(raw, "ip") or normalize(raw, "domain")
     if indicator is None:
         return None
-    rows = conn.execute(
-        """
-        SELECT s.id, s.name, s.enabled, sg.last_seen IS NULL AS current,
-            strftime('%Y-%m-%dT%H:%M:%S+00:00', sg.first_seen, 'unixepoch') AS first_seen,
-            COALESCE(
-                strftime('%Y-%m-%dT%H:%M:%S+00:00', sg.last_seen, 'unixepoch'), s.last_success_at
-            ) AS last_seen
-        FROM indicators i
-        JOIN sightings sg ON sg.indicator_id = i.id
-        JOIN sources s ON s.num = sg.source_num
-        WHERE i.value = ? ORDER BY s.name
-        """,
-        (indicator.value,),
-    )
+    rows = conn.execute(_SIGHTINGS_OF, (indicator.value,))
     sightings = tuple(
         SightingView(
             r["id"],

@@ -12,6 +12,66 @@ from threatcull.indicators import Indicator
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError
 
+# How the sightings table encodes a Sighting (ADR 0013), for queries elsewhere that join it.
+#
+# This module owns the encoding; other modules build their SQL from the fragments below
+# instead of spelling it out. Every fragment assumes the query names the sightings table
+# ``sg`` and the sources table ``src``, as JOIN_SOURCES does. Each one is plain SQL text
+# with no parameters, so a caller can paste it into a query string.
+#
+# A Sighting the Source still lists is current. It has no last-seen time of its own: it
+# counts as seen at its Source's last successful Fetch, so one write to the Source
+# refreshes all of them. Times are stored as whole seconds since 1970 and come out of
+# the fragments as the ISO 8601 text the rest of ThreatCull uses.
+
+JOIN_SOURCES = "JOIN sources src ON src.num = sg.source_num"
+"""Join clause that pairs each Sighting ``sg`` with its Source ``src``."""
+
+CURRENT = "sg.last_seen IS NULL"
+"""Condition: the Source still lists the Indicator of Sighting ``sg``."""
+
+CURRENT_LAST_SEEN = "src.last_success_at"
+"""Text time a current Sighting was last seen: its Source's last successful Fetch.
+
+Use it only on rows that already pass CURRENT. It reads one column of ``src``, so
+filters and aggregates over it cost the same as over the column itself.
+"""
+
+
+def as_text(expr: str) -> str:
+    """SQL that turns ``expr``, a time as stored in the sightings table, into ISO 8601 text.
+
+    ``expr`` may be a column or an aggregate over one, such as ``MIN(sg.first_seen)``.
+    The result is NULL when ``expr`` is NULL.
+    """
+    return f"strftime('%Y-%m-%dT%H:%M:%S+00:00', {expr}, 'unixepoch')"
+
+
+FIRST_SEEN = as_text("sg.first_seen")
+"""Text time the Source of Sighting ``sg`` first listed its Indicator."""
+
+EARLIEST_FIRST_SEEN = as_text("MIN(sg.first_seen)")
+"""Aggregate: text time of the earliest FIRST_SEEN in the group."""
+
+LAST_SEEN = f"COALESCE({as_text('sg.last_seen')}, {CURRENT_LAST_SEEN})"
+"""Text time Sighting ``sg`` was last seen, current or not."""
+
+
+def current_count(conn: sqlite3.Connection, source_id: str) -> int:
+    """How many Indicators the Source currently lists; 0 for an unknown Source."""
+    count: int = conn.execute(
+        "SELECT COUNT(*) FROM sightings WHERE last_seen IS NULL AND source_num = "
+        "(SELECT num FROM sources WHERE id = ?)",
+        (source_id,),
+    ).fetchone()[0]
+    return count
+
+
+def count_all(conn: sqlite3.Connection) -> int:
+    """Rows in the sightings table: current and past Sightings of every Source."""
+    count: int = conn.execute("SELECT COUNT(*) FROM sightings").fetchone()[0]
+    return count
+
 
 def stage_fetched(conn: sqlite3.Connection, indicators: Iterable[Indicator]) -> int:
     """Stream ``indicators`` into the TEMP table ``fetched``; returns how many distinct ones.

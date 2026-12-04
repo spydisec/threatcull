@@ -25,6 +25,7 @@ from threatcull.store.errors import PolicyError
 from threatcull.store.runs import finish_run, start_run
 from threatcull.store.sightings import (
     apply_fetched,
+    current_count,
     record_fetch_failure,
     record_not_modified,
     same_content,
@@ -247,13 +248,7 @@ def _count_rejection(
     if not valid:
         # A 200 with an HTML error page or an empty body must not wipe the Source's Sightings.
         return f"no valid indicators in response ({parsed} lines unparseable)"
-    current = int(
-        conn.execute(
-            "SELECT COUNT(*) FROM sightings WHERE last_seen IS NULL AND source_num = "
-            "(SELECT num FROM sources WHERE id = ?)",
-            (source_id,),
-        ).fetchone()[0]
-    )
+    current = current_count(conn, source_id)
     if current >= COLLAPSE_MIN_CURRENT and valid < current * COLLAPSE_RATIO:
         return (
             f"only {valid} valid indicators against {current} current Sightings "

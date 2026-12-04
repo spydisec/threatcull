@@ -15,6 +15,7 @@ from datetime import datetime
 from threatcull.clock import ts
 from threatcull.indicators import Indicator, IndicatorKind, normalize
 from threatcull.listfile import ImportReport, ListLine, apply_lines
+from threatcull.store import sightings
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError
 
@@ -114,16 +115,19 @@ def mine_entries(conn: sqlite3.Connection) -> list[AllowlistEntry]:
     ]
 
 
+# The current Sightings of enabled allowlist Sources. Built once from the store.sightings
+# fragments; it takes no parameters.
+_BUILTIN_ENTRIES = f"""
+    SELECT i.value, i.kind, src.id, src.name FROM sightings sg
+    {sightings.JOIN_SOURCES}
+    JOIN indicators i ON i.id = sg.indicator_id
+    WHERE src.role = 'allowlist' AND src.enabled = 1 AND {sightings.CURRENT}
+    ORDER BY i.value
+"""  # noqa: S608 (only module constants are interpolated)
+
+
 def builtin_entries(conn: sqlite3.Connection) -> list[AllowlistEntry]:
-    rows = conn.execute(
-        """
-        SELECT i.value, i.kind, s.id, s.name FROM sightings sg
-        JOIN sources s ON s.num = sg.source_num
-        JOIN indicators i ON i.id = sg.indicator_id
-        WHERE s.role = 'allowlist' AND s.enabled = 1 AND sg.last_seen IS NULL
-        ORDER BY i.value
-        """
-    )
+    rows = conn.execute(_BUILTIN_ENTRIES)
     return [
         AllowlistEntry(r["value"], r["kind"], f"Built-in Allowlist: {r['name']}", r["id"])
         for r in rows
