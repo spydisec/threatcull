@@ -21,13 +21,13 @@ from threatcull.outputs.files import missing_directories, sync_directory
 from threatcull.outputs.stream import StagedOutput, home_hits, mark_allowlisted, stage_output
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import create_scored_table, drop_scored_table
-from threatcull.policy.stats import CompileStats, compile_stats
+from threatcull.policy.stats import compile_stats
 from threatcull.shrink_guard import feeding_sources, rebaselined_outputs, shrink_reasons
 from threatcull.store.allowlist import builtin_entries, mine_entries, operator_entries
 from threatcull.store.db import transaction
 from threatcull.store.maintenance import optimize_database, trim_write_ahead_log
 from threatcull.store.outputs import list_outputs, record_published
-from threatcull.store.runs import CompileCounts, recorded_run
+from threatcull.store.runs import CompileCounts, CompileStats, recorded_run
 from threatcull.store.settings import load_settings
 from threatcull.store.sightings import prune
 from threatcull.store.sources import list_sources
@@ -69,7 +69,7 @@ def compile_outputs(
             counts=CompileCounts(outputs=report.counts, home_hits=report.home_hit_count),
             error="; ".join(report.reasons) or None,
             home_hits=report.home_hits,
-            stats=report.stats.to_json() if report.stats else None,
+            compile_stats=report.stats,
         )
     optimize_database(conn)
     trim_write_ahead_log(conn)

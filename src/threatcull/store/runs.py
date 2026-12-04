@@ -21,8 +21,8 @@ RunStatus = Literal["running", "ok", "not_modified", "failed", "blocked"]
 
 # The ``counts`` column holds one JSON object of integers per Run. This module owns its
 # keys: writers build it with FetchCounts or CompileCounts, and readers go through
-# Run.fetch_counts and Run.compile_counts. A Run that counted nothing (``not_modified``,
-# ``failed``, or one still ``running``) stores ``{}``.
+# Run.fetch_counts, Run.compile_counts and Run.counts_json(). A Run that counted
+# nothing (``not_modified``, ``failed``, or one still ``running``) stores ``{}``.
 #
 # fetch:    parsed, valid, invalid (lines in the downloaded file) and added, removed
 #           (Sightings). Only an ``ok`` Fetch writes them.
@@ -31,6 +31,11 @@ RunStatus = Literal["running", "ok", "not_modified", "failed", "blocked"]
 #           never contain ``_`` (store.outputs.NAME_PATTERN), so ``home_hits`` cannot
 #           clash with one. ``ok`` and ``blocked`` Compiles write them.
 _HOME_HITS = "home_hits"
+
+# The ``stats`` column holds one JSON object per Run. An ok or blocked Compile stores
+# CompileStats.to_json() there; every Run since 2.4 adds ``timings``, seconds per stage.
+# A Run that recorded neither stores ``{}``. Only this module reads or writes the column.
+_TIMINGS = "timings"
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +88,89 @@ class CompileCounts:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceShare:
+    entries: int  # Indicators this Source lists in this Compile
+    unique: int  # of those, how many no other Source lists
+
+
+@dataclass(frozen=True, slots=True)
+class CompileStats:
+    """How much a Compile cleaned up; ``policy.stats.compile_stats`` counts it."""
+
+    listed: int  # entries across all fresh, enabled blocklist Sources
+    unique: int  # distinct Indicators among them
+    rejected: int  # lines the newest Fetch of each Source refused as invalid
+    allowlisted: int
+    home: int
+    ranges: int = 0  # CIDR ranges left out of every Output
+    tiers: dict[str, int] = field(default_factory=dict)
+    sources: dict[str, SourceShare] = field(default_factory=dict)
+    # Kept Indicators per kind and Tier, and per kind and category
+    # (an Indicator in two categories counts in both). Empty for older Runs.
+    kinds: dict[str, dict[str, int]] = field(default_factory=dict)
+    categories: dict[str, dict[str, int]] = field(default_factory=dict)
+    # Rows in the sightings table, disabled and Stale Sources included. Counted here, once
+    # per Compile, so the Settings page never scans the table. None for older Runs.
+    sightings: int | None = None
+
+    @property
+    def duplicates(self) -> int:
+        return self.listed - self.unique
+
+    @property
+    def published(self) -> int:
+        """Distinct Indicators left with a Tier after the Allowlist (own network included)."""
+        return sum(self.tiers.values())
+
+    def kept(self, kind: str) -> int:
+        return sum(self.kinds.get(kind, {}).values())
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "listed": self.listed,
+            "unique": self.unique,
+            "rejected": self.rejected,
+            "allowlisted": self.allowlisted,
+            "home": self.home,
+            "ranges": self.ranges,
+            "tiers": dict(self.tiers),
+            "sources": {sid: [s.entries, s.unique] for sid, s in self.sources.items()},
+            "kinds": self.kinds,
+            "categories": self.categories,
+            "sightings": self.sightings,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> CompileStats:
+        return cls(
+            listed=data["listed"],
+            unique=data["unique"],
+            rejected=data["rejected"],
+            allowlisted=data["allowlisted"],
+            home=data["home"],
+            ranges=data.get("ranges", 0),
+            tiers=dict(data["tiers"]),
+            sources={sid: SourceShare(*pair) for sid, pair in data["sources"].items()},
+            kinds={kind: dict(tiers) for kind, tiers in data.get("kinds", {}).items()},
+            categories={kind: dict(c) for kind, c in data.get("categories", {}).items()},
+            sightings=data.get("sightings"),
+        )
+
+
+# The ``home_hits`` column holds a JSON list of [value, Source ids] pairs, the ids
+# joined with this separator.
+_SOURCE_ID_SEPARATOR = ","
+
+
+@dataclass(frozen=True, slots=True)
+class HomeHit:
+    """An entry on the operator's own network that a Compile found in its Sources."""
+
+    value: str
+    source_ids: tuple[str, ...]  # the Sources that list it
+
+
+@dataclass(frozen=True, slots=True)
 class Run:
     id: int
     type: RunType
@@ -90,14 +178,18 @@ class Run:
     started_at: str
     finished_at: str | None
     status: RunStatus
-    # The stored ``counts`` JSON as written; read it through fetch_counts or compile_counts.
-    counts: dict[str, int]
+    # The stored ``counts`` JSON. Read it through fetch_counts, compile_counts or
+    # counts_json(); only this module looks at the raw keys.
+    _counts: dict[str, int]
     error: str | None
-    # A Compile's hits on the operator's own network: (value, comma-joined Source ids), capped.
-    home_hits: tuple[tuple[str, str], ...] = ()
-    # A Compile's cleanup numbers (``policy.stats.CompileStats.to_json``) and, for every
-    # Run since 2.4, ``timings``: seconds per stage (``timing.StageTimer``).
-    stats: dict[str, Any] = field(default_factory=dict)
+    # A Compile's hits on the operator's own network, capped (compiling.HOME_HITS_CAP).
+    home_hits: tuple[HomeHit, ...] = ()
+    # What an ok or blocked Compile cleaned up; None for every other Run and for
+    # Compiles recorded before Compile Stats existed.
+    compile_stats: CompileStats | None = None
+    # Seconds per stage, in the order the stages ran (``timing.StageTimer``); {} for
+    # Runs recorded before 2.4.
+    timings: dict[str, float] = field(default_factory=dict)
 
     @property
     def duration_seconds(self) -> int | None:
@@ -110,18 +202,20 @@ class Run:
     @property
     def fetch_counts(self) -> FetchCounts:
         """The counts of a Fetch Run; all zero for a Run that recorded none."""
-        return FetchCounts.from_json(self.counts)
+        return FetchCounts.from_json(self._counts)
 
     @property
     def compile_counts(self) -> CompileCounts:
         """The counts of a Compile Run; empty for a Run that recorded none."""
-        return CompileCounts.from_json(self.counts)
+        return CompileCounts.from_json(self._counts)
 
-    @property
-    def timings(self) -> dict[str, float]:
-        """Seconds per stage, in the order the stages ran; {} for older Runs."""
-        timings: dict[str, float] = self.stats.get("timings", {})
-        return timings
+    def counts_json(self) -> dict[str, int]:
+        """The counts as the API and the runs page show them; {} for a Run that counted
+        nothing. The keys are those FetchCounts or CompileCounts write, by Run type."""
+        if not self._counts:
+            return {}
+        counts = self.fetch_counts if self.type == "fetch" else self.compile_counts
+        return counts.to_json()
 
 
 # Fetch and Compile pass one logical ``now`` to both start_run and finish_run, so
@@ -169,8 +263,16 @@ def finish_run(
     counts: FetchCounts | CompileCounts | None = None,
     error: str | None = None,
     home_hits: Sequence[tuple[str, str]] = (),
-    stats: Mapping[str, Any] | None = None,
+    compile_stats: CompileStats | None = None,
+    timings: Mapping[str, float] | None = None,
 ) -> None:
+    """Record how Run ``run_id`` ended.
+
+    ``home_hits`` pairs each own-network value with the comma-joined ids of the Sources
+    that list it, as ``outputs.stream.home_hits`` returns them; Run.home_hits reads
+    them back as HomeHit. ``timings`` holds seconds per stage; a Run that timed nothing
+    passes ``None``.
+    """
     conn.execute(
         "UPDATE runs SET finished_at = ?, status = ?, counts = ?, error = ?, home_hits = ?, "
         "stats = ? WHERE id = ?",
@@ -180,7 +282,7 @@ def finish_run(
             json.dumps(counts.to_json() if counts is not None else {}),
             error,
             json.dumps([list(hit) for hit in home_hits]),
-            json.dumps(dict(stats or {})),
+            json.dumps(_stats_json(compile_stats, timings)),
             run_id,
         ),
     )
@@ -208,9 +310,9 @@ class RecordedRun:
         counts: FetchCounts | CompileCounts | None = None,
         error: str | None = None,
         home_hits: Sequence[tuple[str, str]] = (),
-        stats: Mapping[str, Any] | None = None,
+        compile_stats: CompileStats | None = None,
     ) -> None:
-        """Record the Run's outcome; ``stats`` gains the ``timings`` of :attr:`timer`."""
+        """Record the Run's outcome, with the stage timings of :attr:`timer`."""
         finish_run(
             self._conn,
             self.id,
@@ -219,7 +321,8 @@ class RecordedRun:
             counts=counts,
             error=error,
             home_hits=home_hits,
-            stats={**(stats or {}), "timings": self.timer.to_json()},
+            compile_stats=compile_stats,
+            timings=self.timer.to_json(),
         )
         self.finished = True
 
@@ -249,6 +352,7 @@ def recorded_run(
 
 
 def _to_run(row: sqlite3.Row) -> Run:
+    stats = json.loads(row["stats"])
     return Run(
         id=row["id"],
         type=row["type"],
@@ -256,11 +360,25 @@ def _to_run(row: sqlite3.Row) -> Run:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         status=row["status"],
-        counts=json.loads(row["counts"]),
+        _counts=json.loads(row["counts"]),
         error=row["error"],
-        home_hits=tuple((value, sources) for value, sources in json.loads(row["home_hits"])),
-        stats=json.loads(row["stats"]),
+        home_hits=tuple(
+            HomeHit(value, tuple(sources.split(_SOURCE_ID_SEPARATOR)))
+            for value, sources in json.loads(row["home_hits"])
+        ),
+        # A Compile recorded before Compile Stats existed has no "listed" key.
+        compile_stats=CompileStats.from_json(stats) if "listed" in stats else None,
+        timings=stats.get(_TIMINGS, {}),
     )
+
+
+def _stats_json(
+    compile_stats: CompileStats | None, timings: Mapping[str, float] | None
+) -> dict[str, Any]:
+    stats = compile_stats.to_json() if compile_stats is not None else {}
+    if timings is not None:
+        stats[_TIMINGS] = dict(timings)
+    return stats
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[Run]:
@@ -339,8 +457,11 @@ def fail_interrupted_runs(conn: sqlite3.Connection, *, now: datetime) -> int:
 def compile_history(
     conn: sqlite3.Connection, *, since: str | None = None, limit: int = 2000
 ) -> list[Run]:
-    """Finished Compiles that recorded Compile Stats, oldest first: the newest ``limit``,
-    or only those started at or after ``since``."""
+    """Finished Compiles that recorded Compile Stats or timings, oldest first: the newest
+    ``limit``, or only those started at or after ``since``.
+
+    A Compile recorded before Compile Stats existed has ``compile_stats`` None.
+    """
     rows = conn.execute(
         "SELECT * FROM runs WHERE type = 'compile' AND status IN ('ok', 'blocked') "
         "AND stats != '{}' AND started_at >= ? ORDER BY started_at DESC, id DESC LIMIT ?",

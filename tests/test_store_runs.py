@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import json
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -8,7 +9,10 @@ from threatcull.clock import ts
 from threatcull.store import runs
 from threatcull.store.runs import (
     CompileCounts,
+    CompileStats,
     FetchCounts,
+    RunType,
+    SourceShare,
     fail_interrupted_runs,
     fail_unfinished_runs,
     finish_run,
@@ -28,7 +32,7 @@ def test_fetch_counts_round_trip_through_the_counts_column(
     counts = FetchCounts(parsed=12, valid=10, invalid=2, added=4, removed=1)
     finish_run(conn, run_id, "ok", now=now, counts=counts)
     (run,) = recent_runs(conn)
-    assert run.counts == {"parsed": 12, "valid": 10, "invalid": 2, "added": 4, "removed": 1}
+    assert run.counts_json() == {"parsed": 12, "valid": 10, "invalid": 2, "added": 4, "removed": 1}
     assert run.fetch_counts == counts
 
 
@@ -39,7 +43,7 @@ def test_compile_counts_keep_home_hits_apart_from_the_outputs(
     counts = CompileCounts(outputs={"ip-high": 5, "domains": 7}, home_hits=2)
     finish_run(conn, run_id, "ok", now=now, counts=counts)
     (run,) = recent_runs(conn)
-    assert run.counts == {"ip-high": 5, "domains": 7, "home_hits": 2}
+    assert run.counts_json() == {"ip-high": 5, "domains": 7, "home_hits": 2}
     assert run.compile_counts == counts
 
 
@@ -49,15 +53,31 @@ def test_compile_counts_store_no_home_hits_key_when_there_are_none(
     run_id = start_run(conn, "compile", now=now)
     finish_run(conn, run_id, "ok", now=now, counts=CompileCounts(outputs={"ip-high": 5}))
     (run,) = recent_runs(conn)
-    assert run.counts == {"ip-high": 5}
+    assert run.counts_json() == {"ip-high": 5}
+    assert json.loads(conn.execute("SELECT counts FROM runs").fetchone()[0]) == {"ip-high": 5}
     assert run.compile_counts.home_hits == 0
+
+
+def test_counts_json_shows_the_stored_keys_in_the_stored_order(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    cases: tuple[tuple[RunType, FetchCounts | CompileCounts], ...] = (
+        ("fetch", FetchCounts(parsed=3, valid=2, invalid=1, added=2)),
+        ("compile", CompileCounts(outputs={"b": 1, "a": 2}, home_hits=4)),
+    )
+    for run_type, counts in cases:
+        run_id = start_run(conn, run_type, now=now, source_id="s" if run_type == "fetch" else None)
+        finish_run(conn, run_id, "ok", now=now, counts=counts)
+        stored = conn.execute("SELECT counts FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
+        (run,) = [r for r in recent_runs(conn) if r.id == run_id]
+        assert json.dumps(run.counts_json()) == stored
 
 
 def test_a_run_without_counts_reads_as_zero(conn: sqlite3.Connection, now: datetime) -> None:
     run_id = start_run(conn, "fetch", now=now, source_id="a")
     finish_run(conn, run_id, "not_modified", now=now)
     (run,) = recent_runs(conn)
-    assert run.counts == {}
+    assert run.counts_json() == {}
     assert run.fetch_counts == FetchCounts()
     assert run.compile_counts == CompileCounts()
 
@@ -105,7 +125,7 @@ def test_run_lifecycle(conn: sqlite3.Connection, now: datetime) -> None:
         error="shrink",
     )
     (run,) = recent_runs(conn)
-    assert (run.type, run.status, run.counts, run.error) == (
+    assert (run.type, run.status, run.counts_json(), run.error) == (
         "compile",
         "blocked",
         {"ip-high": 10},
@@ -208,11 +228,52 @@ def test_finish_without_a_tracked_start_uses_now(conn: sqlite3.Connection, now: 
 def test_duration_and_timings_of_a_run(conn: sqlite3.Connection, now: datetime) -> None:
     run_id = start_run(conn, "compile", now=now)
     assert recent_runs(conn)[0].duration_seconds is None  # still running
-    finish_run(
-        conn, run_id, "ok", now=now + timedelta(seconds=75), stats={"timings": {"prune": 1.5}}
-    )
+    finish_run(conn, run_id, "ok", now=now + timedelta(seconds=75), timings={"prune": 1.5})
     run = recent_runs(conn)[0]
     assert (run.duration_seconds, run.timings) == (75, {"prune": 1.5})
+    assert run.compile_stats is None
+
+
+_STATS = CompileStats(
+    listed=3,
+    unique=2,
+    rejected=1,
+    allowlisted=0,
+    home=0,
+    tiers={"high": 0, "medium": 1, "low": 1},
+    sources={"a": SourceShare(2, 1), "b": SourceShare(1, 0)},
+)
+
+
+def test_compile_stats_and_timings_share_one_flat_stats_object(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    # The stored shape predates this API: Compile Stats keys, then "timings".
+    run_id = start_run(conn, "compile", now=now)
+    finish_run(conn, run_id, "ok", now=now, compile_stats=_STATS, timings={"prune": 0.5})
+    stored = json.loads(conn.execute("SELECT stats FROM runs").fetchone()[0])
+    assert stored == {**_STATS.to_json(), "timings": {"prune": 0.5}}
+    assert list(stored)[-1] == "timings"
+    run = recent_runs(conn)[0]
+    assert (run.compile_stats, run.timings) == (_STATS, {"prune": 0.5})
+
+
+def test_a_run_that_recorded_neither_stores_an_empty_object(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    run_id = start_run(conn, "fetch", now=now, source_id="s")
+    finish_run(conn, run_id, "failed", now=now, error="boom")
+    assert conn.execute("SELECT stats FROM runs").fetchone()[0] == "{}"
+
+
+def test_a_compile_from_before_compile_stats_reads_back_without_them(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    run_id = start_run(conn, "compile", now=now)
+    finish_run(conn, run_id, "ok", now=now)
+    conn.execute("UPDATE runs SET stats = ? WHERE id = ?", ('{"timings": {"score": 2.0}}', run_id))
+    run = recent_runs(conn)[0]
+    assert (run.compile_stats, run.timings) == (None, {"score": 2.0})
 
 
 def test_a_run_from_before_timings_has_none(conn: sqlite3.Connection, now: datetime) -> None:
@@ -230,18 +291,21 @@ def test_recorded_run_records_the_outcome_and_the_stage_timings(
         run.finish("ok", counts=FetchCounts(parsed=2, valid=2, invalid=0, added=2, removed=0))
     (row,) = recent_runs(conn)
     assert (row.id, row.type, row.source_id, row.status) == (run.id, "fetch", "a", "ok")
-    assert row.stats == {"timings": {"download": 0.0}}
+    assert row.timings == {"download": 0.0}
+    assert row.compile_stats is None
     assert row.fetch_counts.valid == 2
 
 
-def test_recorded_run_keeps_the_callers_stats_before_the_timings(
+def test_recorded_run_stores_the_compile_stats_with_the_timings(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
+    stats = CompileStats(listed=5, unique=4, rejected=0, allowlisted=1, home=0)
     with recorded_run(conn, "compile", now=now) as run:
-        run.finish("blocked", error="shrank", stats={"scored": 5})
+        run.finish("blocked", error="shrank", compile_stats=stats)
     (row,) = recent_runs(conn)
     assert (row.status, row.error) == ("blocked", "shrank")
-    assert list(row.stats) == ["scored", "timings"]
+    assert row.compile_stats == stats
+    assert row.timings == {}
 
 
 def test_recorded_run_fails_the_run_when_the_block_raises(
@@ -252,7 +316,7 @@ def test_recorded_run_fails_the_run_when_the_block_raises(
     (row,) = recent_runs(conn)
     assert (row.status, row.error) == ("failed", "OSError: disk full")
     assert row.finished_at is not None
-    assert row.stats == {"timings": {}}
+    assert (row.compile_stats, row.timings) == (None, {})
 
 
 def test_recorded_run_keeps_an_outcome_recorded_before_the_block_raised(

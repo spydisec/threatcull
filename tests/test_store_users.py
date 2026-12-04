@@ -9,7 +9,13 @@ from argon2 import PasswordHasher
 
 from threatcull.store import db, users
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
-from threatcull.store.users import count_users, create_user, set_password, verify_user
+from threatcull.store.users import (
+    count_users,
+    create_user,
+    set_password,
+    user_exists,
+    verify_user,
+)
 
 NOW = datetime(2026, 9, 24, 12, 0, tzinfo=UTC)
 PASSWORD = "correct horse battery"  # noqa: S105 - test-only credential
@@ -137,3 +143,10 @@ def test_list_users_is_sorted_and_hash_free(conn: sqlite3.Connection) -> None:
         ("amy", "2026-09-24T12:00:00+00:00"),
         ("zed", "2026-09-24T12:00:00+00:00"),
     ]
+
+
+def test_user_exists_only_for_a_created_user(conn: sqlite3.Connection) -> None:
+    assert not user_exists(conn, "admin")
+    create_user(conn, "admin", PASSWORD, now=NOW)
+    assert user_exists(conn, "admin")
+    assert not user_exists(conn, "Admin")

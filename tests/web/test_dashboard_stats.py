@@ -15,9 +15,8 @@ from tests.test_compiling import _setup
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
-from threatcull.policy.stats import CompileStats, SourceShare
 from threatcull.store.outputs import OutputSpec
-from threatcull.store.runs import Run, compile_history
+from threatcull.store.runs import CompileStats, Run, SourceShare, compile_history
 from threatcull.store.settings import load_settings, save_settings
 from threatcull.web.dashboard import (
     FUNNEL_WIDTH,
@@ -43,7 +42,7 @@ STATS = CompileStats(
 
 
 def _run(stamp: str, stats: CompileStats) -> Run:
-    return Run(1, "compile", None, stamp, stamp, "ok", {}, None, (), stats.to_json())
+    return Run(1, "compile", None, stamp, stamp, "ok", {}, None, (), stats)
 
 
 def test_funnel_scales_every_step_against_what_was_received() -> None:

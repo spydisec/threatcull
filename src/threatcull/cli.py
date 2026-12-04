@@ -66,6 +66,7 @@ from threatcull.store.config import (
 )
 from threatcull.store.db import SCHEMA_VERSION, connect
 from threatcull.store.errors import NotFoundError, PolicyError
+from threatcull.store.maintenance import compact
 from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotate_token
 from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
@@ -423,9 +424,9 @@ def _megabytes(size: int) -> str:
 def _db_compact(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     """Rewrite the database file without the space deleted rows left behind.
 
-    SQLite builds the compacted copy next to the database before it replaces it, so
-    the disk needs room for a second copy. ``main`` holds the data-directory lock for
-    this command: it refuses to start while ``serve`` or ``run`` uses the database.
+    Compacting needs room for a second copy of the database (``maintenance.compact``),
+    so this checks the free space first. ``main`` holds the data-directory lock for this
+    command: it refuses to start while ``serve`` or ``run`` uses the database.
     """
     database, _outputs = storage_bytes(args.data_dir)
     free = shutil.disk_usage(args.data_dir).free
@@ -434,8 +435,7 @@ def _db_compact(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             f"compacting needs about {_megabytes(database)} of free disk space next to the "
             f"database, and {_megabytes(free)} is free"
         )
-    conn.execute("VACUUM")
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    compact(conn)
     after, _outputs = storage_bytes(args.data_dir)
     print(f"Compacted the database: {_megabytes(database)} before, {_megabytes(after)} now.")
     return EXIT_OK

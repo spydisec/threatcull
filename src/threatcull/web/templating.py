@@ -20,8 +20,8 @@ from threatcull.indicators import SourceKind
 from threatcull.lookup import LOOKUP_MAX_LENGTH
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
 from threatcull.source_urls import feed_label
+from threatcull.tiers import TIERS
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
 from threatcull.web.feed_urls import feed_url
@@ -151,7 +151,7 @@ def literal_options(
 # Form options, from the Literal types that own each set of values.
 _env.globals["categories"] = get_args(Category)
 _env.globals["category_options"] = literal_options(Category, CATEGORY_LABELS)
-_env.globals["tiers"] = get_args(Tier)
+_env.globals["tiers"] = TIERS
 _env.globals["output_formats"] = get_args(OutputFormat)
 _env.globals["source_kinds"] = get_args(SourceKind)
 _env.globals["source_role_options"] = literal_options(

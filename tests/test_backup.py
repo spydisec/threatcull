@@ -215,6 +215,27 @@ def test_integrity_failure_is_refused(tmp_path: Path, monkeypatch: pytest.Monkey
 # --- restore -------------------------------------------------------------------------
 
 
+def test_restore_names_the_sidecars_when_no_safety_copy_can_be_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    _live_db(data_dir, "old")
+    source = _backup_of(tmp_path, "new")
+
+    def refuse(db_path: Path, dest: Path) -> Path:
+        raise BackupError("disk full")
+
+    monkeypatch.setattr(backup, "create_backup", refuse)
+    with pytest.raises(BackupError) as caught:
+        restore_backup(data_dir, source, now=NOW)
+    assert str(caught.value) == (
+        "cannot make a safety copy of the current database (disk full); nothing was "
+        f"changed. To restore anyway, move {data_dir / DB} and its -wal and -shm files "
+        f"out of {data_dir} first"
+    )
+    assert _marker(data_dir / DB) == "old"
+
+
 def test_restore_replaces_data_and_removes_sidecars(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     _live_db(data_dir, "old")

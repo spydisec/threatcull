@@ -9,7 +9,6 @@ from threatcull.clock import ts
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     DEFAULT_OUTPUTS,
-    TOKEN_HASH,
     OutputSpec,
     create_output,
     ensure_default_outputs,
@@ -22,6 +21,7 @@ from threatcull.store.outputs import (
     update_output,
     verify_token,
 )
+from threatcull.store.token_hashes import is_token_hash
 
 
 def test_default_outputs_are_created_once(conn: sqlite3.Connection) -> None:
@@ -89,7 +89,7 @@ def test_create_output_with_a_given_hash_keeps_it(conn: sqlite3.Connection) -> N
     assert create_output(conn, spec, token_hash=digest) is None
     assert verify_token(conn, "demo", "raw-token")
     assert feed_token_hashes(conn) == {"demo": digest}
-    assert TOKEN_HASH.fullmatch(digest)
+    assert is_token_hash(digest)
     other = OutputSpec("other", "ip", frozenset({"c2"}), "low", None, "plain")
     with pytest.raises(ValueError, match="hex"):
         create_output(conn, other, token_hash="XYZ")  # noqa: S106
