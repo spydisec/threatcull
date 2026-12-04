@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Thread
@@ -106,23 +107,14 @@ class PipelineRunner:
 
     def run(self, *, force: bool = False) -> RunResult:
         """Fetch every enabled Source, then Compile; ``already_running`` if busy."""
-        if not self._lock.acquire(blocking=False):
-            return ALREADY_RUNNING
-        self._begin("run_now", fetch=True)
-        try:
-            return self._run_locked(fetch=True, force=force)
-        finally:
-            self._release()
+        with self._held("run_now", fetch=True) as held:
+            return self._run_locked(fetch=True, force=force) if held else ALREADY_RUNNING
 
     def compile_only(self, *, force: bool = False) -> RunResult:
         """Compile without fetching (``force`` overrides a blocked Shrink Guard)."""
-        if not self._lock.acquire(blocking=False):
-            return ALREADY_RUNNING
-        self._begin("force_compile" if force else "scheduled_compile", fetch=False)
-        try:
-            return self._run_locked(fetch=False, force=force)
-        finally:
-            self._release()
+        trigger: Trigger = "force_compile" if force else "scheduled_compile"
+        with self._held(trigger, fetch=False) as held:
+            return self._run_locked(fetch=False, force=force) if held else ALREADY_RUNNING
 
     def run_source(self, source_id: str) -> RunResult:
         """Fetch one Source (the scheduler's per-Source job); no Compile.
@@ -133,13 +125,8 @@ class PipelineRunner:
         failed Fetch Run. Does not touch :attr:`last_result`, which is the
         last whole pipeline run.
         """
-        if not self._lock.acquire(blocking=False):
-            return ALREADY_RUNNING
-        self._begin("scheduled_fetch", fetch=True, source_id=source_id)
-        try:
-            return self._fetch_one_locked(source_id)
-        finally:
-            self._release()
+        with self._held("scheduled_fetch", fetch=True, source_id=source_id) as held:
+            return self._fetch_one_locked(source_id) if held else ALREADY_RUNNING
 
     def start_background(self, force: bool = False, *, fetch: bool = True) -> bool:
         """Start :meth:`run` in a daemon thread; ``False`` if a run is in progress.
@@ -149,9 +136,8 @@ class PipelineRunner:
         before the thread starts, so a second call straight after this one
         already sees the run as in progress.
         """
-        if not self._lock.acquire(blocking=False):
+        if not self._claim("run_now" if fetch else "force_compile", fetch=fetch):
             return False
-        self._begin("run_now" if fetch else "force_compile", fetch=fetch)
         try:
             thread = Thread(
                 target=self._background, args=(force, fetch), name="threatcull-run", daemon=True
@@ -170,6 +156,32 @@ class PipelineRunner:
         """
         with self._idle:
             return self._idle.wait_for(lambda: not self._lock.locked(), timeout)
+
+    def _claim(self, trigger: Trigger, *, fetch: bool, source_id: str | None = None) -> bool:
+        """Take the lock without waiting and record the run; ``False`` if a run holds it.
+
+        A caller that gets ``True`` owns the lock and must call :meth:`_release`.
+        """
+        if not self._lock.acquire(blocking=False):
+            return False
+        self._begin(trigger, fetch=fetch, source_id=source_id)
+        return True
+
+    @contextmanager
+    def _held(
+        self, trigger: Trigger, *, fetch: bool, source_id: str | None = None
+    ) -> Iterator[bool]:
+        """:meth:`_claim` for the block: yields whether this run got the lock.
+
+        The lock is released when the block ends, also when it raises.
+        """
+        if not self._claim(trigger, fetch=fetch, source_id=source_id):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            self._release()
 
     def _begin(self, trigger: Trigger, *, fetch: bool, source_id: str | None = None) -> None:
         """Record the run that just took the lock (best effort: only the status line reads it)."""
