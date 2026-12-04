@@ -8,14 +8,13 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.compiling import HOME_HITS_CAP, compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.lookup import lookup
 from threatcull.store.allowlist import add_entry
 from threatcull.store.outputs import OutputFormat, OutputSpec, create_output
 from threatcull.store.runs import last_run
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import sync_catalog
 
 IPS = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
@@ -41,8 +40,8 @@ def _setup(conn: sqlite3.Connection, now: datetime) -> None:
     create_output(conn, OutputSpec("ips", "ip", malicious, "low", None, "plain"))
     create_output(conn, OutputSpec("ips-csv", "ip", malicious, "low", None, "csv"))
     create_output(conn, OutputSpec("doms", "domain", malicious, "low", None, "plain"))
-    record_fetch_success(conn, "a", IPS, now=now, etag=None, last_modified=None)
-    record_fetch_success(
+    apply_listing(conn, "a", IPS, now=now, etag=None, last_modified=None)
+    apply_listing(
         conn,
         "b",
         {Indicator("45.9.20.3", "ip"), Indicator("45.9.0.0/16", "cidr")},
@@ -50,7 +49,7 @@ def _setup(conn: sqlite3.Connection, now: datetime) -> None:
         etag=None,
         last_modified=None,
     )
-    record_fetch_success(conn, "d", DOMAINS, now=now, etag=None, last_modified=None)
+    apply_listing(conn, "d", DOMAINS, now=now, etag=None, last_modified=None)
 
 
 def _published(out: Path) -> set[str]:
@@ -117,7 +116,7 @@ def test_allowlist_exclusions_are_not_home_hits(
 def test_home_hits_are_capped(conn: sqlite3.Connection, now: datetime, tmp_path: Path) -> None:
     _setup(conn, now)
     many = {Indicator(f"45.9.{i // 200}.{i % 200 + 1}", "ip") for i in range(150)}
-    record_fetch_success(conn, "a", many, now=now, etag=None, last_modified=None)
+    apply_listing(conn, "a", many, now=now, etag=None, last_modified=None)
     add_entry(conn, "45.9.0.0/16", mine=True, now=now)
     report = compile_outputs(conn, tmp_path / "out", now=now)
     assert report.home_hit_count == 152  # 150 IPs, the /16 itself and 45.9.20.3 from b

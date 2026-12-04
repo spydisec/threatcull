@@ -109,8 +109,9 @@ def create_app(
     app.state.trusted_proxies = parse_trusted_proxies(trusted_proxies)
     app.state.login_limiter = LoginRateLimiter()
     app.state.login_verify_slots = auth.new_verify_slots()
-    # Called after any Source enable/disable, custom-Source add or Business
-    # Mode change; the lifespan points it at the running scheduler's rescan.
+    # Called after the web app changes the Source list (enable or disable, a custom
+    # Source added, a Catalog update or upload, a settings import); the lifespan
+    # points it at the running scheduler's rescan.
     app.state.on_sources_changed = _no_op
     # One runner per app: "Run now", force Compile and the scheduler share its
     # lock, so only one pipeline run happens at a time.

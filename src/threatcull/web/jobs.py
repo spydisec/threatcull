@@ -80,7 +80,7 @@ SKIPPED = RunResult("skipped")
 
 
 class PipelineRunner:
-    """Runs the Plan 1 pipeline for the web app, never two at once."""
+    """Runs Fetches and Compiles for the web app and the scheduler, never two at once."""
 
     def __init__(
         self, data_dir: Path, *, fetcher_factory: Callable[[], Fetcher] = spooling_fetcher

@@ -7,7 +7,14 @@ import pytest
 from pydantic import ValidationError
 
 from tests.factories import make_entry
-from threatcull.catalog import CatalogError, feed_label, load_catalog, shipped_catalog
+from threatcull.catalog import (
+    CatalogError,
+    _version_tuple,
+    feed_label,
+    load_catalog,
+    parse_catalog,
+    shipped_catalog,
+)
 
 
 def test_shipped_catalog_loads_with_unique_ids_and_https_urls() -> None:
@@ -128,3 +135,28 @@ def test_feed_label_names_the_publisher(url: str, label: str) -> None:
 
 def test_feed_label_survives_malformed_urls() -> None:
     assert feed_label("https://[broken/list.txt") == "https://[broken/list.txt"
+
+
+@pytest.mark.parametrize(
+    ("value", "parsed"),
+    [
+        ("1.3.0", (1, 3, 0)),
+        ("1.3", (1, 3, 0)),
+        ("v1.3", (1, 3, 0)),
+        ("V2.0.1", (2, 0, 1)),
+        (" v1.3.0 ", (1, 3, 0)),
+        ("1.4.0rc1", (1, 4, 0)),
+        ("latest", (0, 0, 0)),
+        ("", (0, 0, 0)),
+    ],
+)
+def test_version_tuple_reads_a_leading_v_and_two_part_versions(
+    value: str, parsed: tuple[int, ...]
+) -> None:
+    assert _version_tuple(value) == parsed
+
+
+def test_a_catalog_requiring_a_newer_v_prefixed_version_is_refused() -> None:
+    text = "requires: v99.0\nsources: []\n"
+    with pytest.raises(CatalogError, match=r"needs ThreatCull v99\.0 or newer"):
+        parse_catalog(text)

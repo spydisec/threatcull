@@ -20,6 +20,7 @@ from typing import Literal
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import Fetcher, HttpFetcher, make_client
+from threatcull.outputs.files import sync_directory
 from threatcull.store.db import transaction
 from threatcull.store.sources import sync_catalog
 
@@ -137,12 +138,20 @@ def _saved_catalog(data_dir: Path) -> Catalog | None:
 
 
 def _save(data_dir: Path, text: str) -> None:
-    """Write ``catalog.yaml`` atomically: a crash leaves the old file or the new one."""
-    fd, tmp = tempfile.mkstemp(dir=data_dir, prefix=".catalog.", suffix=".tmp")
+    """Write ``catalog.yaml`` atomically: a crash or power cut leaves the old file or the new one.
+
+    The new file's bytes reach the disk before the rename, and the directory is
+    synced after it, so the rename can never land ahead of the contents.
+    """
+    target = catalog_path(data_dir)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".catalog.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             out.write(text)
-        Path(tmp).replace(catalog_path(data_dir))
+            out.flush()
+            os.fsync(out.fileno())
+        Path(tmp).replace(target)
+        sync_directory(target.parent)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

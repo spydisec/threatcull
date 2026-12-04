@@ -17,6 +17,68 @@ from threatcull.clock import ts
 RunType = Literal["fetch", "compile"]
 RunStatus = Literal["running", "ok", "not_modified", "failed", "blocked"]
 
+# The ``counts`` column holds one JSON object of integers per Run. This module owns its
+# keys: writers build it with FetchCounts or CompileCounts, and readers go through
+# Run.fetch_counts and Run.compile_counts. A Run that counted nothing (``not_modified``,
+# ``failed``, or one still ``running``) stores ``{}``.
+#
+# fetch:    parsed, valid, invalid (lines in the downloaded file) and added, removed
+#           (Sightings). Only an ``ok`` Fetch writes them.
+# compile:  one key per Output name with the Indicators it holds, plus ``home_hits``
+#           when the Compile found entries on the operator's own network. Output names
+#           never contain ``_`` (store.outputs.NAME_PATTERN), so ``home_hits`` cannot
+#           clash with one. ``ok`` and ``blocked`` Compiles write them.
+_HOME_HITS = "home_hits"
+
+
+@dataclass(frozen=True, slots=True)
+class FetchCounts:
+    """What an ``ok`` Fetch counted. A field reads 0 when the Run recorded none."""
+
+    parsed: int = 0
+    valid: int = 0
+    invalid: int = 0
+    added: int = 0
+    removed: int = 0
+
+    def to_json(self) -> dict[str, int]:
+        return {
+            "parsed": self.parsed,
+            "valid": self.valid,
+            "invalid": self.invalid,
+            "added": self.added,
+            "removed": self.removed,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, int]) -> FetchCounts:
+        return cls(
+            parsed=raw.get("parsed", 0),
+            valid=raw.get("valid", 0),
+            invalid=raw.get("invalid", 0),
+            added=raw.get("added", 0),
+            removed=raw.get("removed", 0),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CompileCounts:
+    """What a Compile counted: Indicators per Output name, and own-network hits."""
+
+    outputs: Mapping[str, int] = field(default_factory=dict)
+    home_hits: int = 0
+
+    def to_json(self) -> dict[str, int]:
+        counts = dict(self.outputs)
+        if self.home_hits:
+            counts[_HOME_HITS] = self.home_hits
+        return counts
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, int]) -> CompileCounts:
+        outputs = {name: count for name, count in raw.items() if name != _HOME_HITS}
+        return cls(outputs=outputs, home_hits=raw.get(_HOME_HITS, 0))
+
 
 @dataclass(frozen=True, slots=True)
 class Run:
@@ -26,6 +88,7 @@ class Run:
     started_at: str
     finished_at: str | None
     status: RunStatus
+    # The stored ``counts`` JSON as written; read it through fetch_counts or compile_counts.
     counts: dict[str, int]
     error: str | None
     # A Compile's hits on the operator's own network: (value, comma-joined Source ids), capped.
@@ -41,6 +104,16 @@ class Run:
             return None
         took = datetime.fromisoformat(self.finished_at) - datetime.fromisoformat(self.started_at)
         return max(0, int(took.total_seconds()))
+
+    @property
+    def fetch_counts(self) -> FetchCounts:
+        """The counts of a Fetch Run; all zero for a Run that recorded none."""
+        return FetchCounts.from_json(self.counts)
+
+    @property
+    def compile_counts(self) -> CompileCounts:
+        """The counts of a Compile Run; empty for a Run that recorded none."""
+        return CompileCounts.from_json(self.counts)
 
     @property
     def timings(self) -> dict[str, float]:
@@ -91,7 +164,7 @@ def finish_run(
     status: RunStatus,
     *,
     now: datetime,
-    counts: Mapping[str, int] | None = None,
+    counts: FetchCounts | CompileCounts | None = None,
     error: str | None = None,
     home_hits: Sequence[tuple[str, str]] = (),
     stats: Mapping[str, Any] | None = None,
@@ -102,7 +175,7 @@ def finish_run(
         (
             ts(_finished_at(conn, run_id, now)),
             status,
-            json.dumps(dict(counts or {})),
+            json.dumps(counts.to_json() if counts is not None else {}),
             error,
             json.dumps([list(hit) for hit in home_hits]),
             json.dumps(dict(stats or {})),
@@ -219,6 +292,27 @@ def recent_fetches(conn: sqlite3.Connection, limit: int = 500) -> list[Run]:
         (limit,),
     )
     return [_to_run(row) for row in rows]
+
+
+def newest_invalid_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Invalid lines per Source in its newest ``ok`` Fetch that counted them.
+
+    Fetches recorded before ThreatCull counted invalid lines have no ``invalid``
+    key; the lookup skips them and falls back to an older Fetch of that Source.
+    """
+    rows = conn.execute(
+        "SELECT source_id, counts FROM runs WHERE type = 'fetch' AND status = 'ok' "
+        "ORDER BY started_at DESC, id DESC"
+    )
+    newest: dict[str, int] = {}
+    for row in rows:
+        source_id = row["source_id"]
+        if source_id is None or source_id in newest:
+            continue
+        counts = json.loads(row["counts"])
+        if "invalid" in counts:
+            newest[source_id] = counts["invalid"]
+    return newest
 
 
 def running_run(conn: sqlite3.Connection, *, after_id: int = 0) -> Run | None:

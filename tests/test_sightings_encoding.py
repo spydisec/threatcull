@@ -6,11 +6,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.clock import ts
 from threatcull.indicators import Indicator
 from threatcull.store import sightings
-from threatcull.store.sightings import count_all, current_count, record_fetch_success
+from threatcull.store.sightings import count_all, current_count
 from threatcull.store.sources import sync_catalog
 
 A = Indicator("1.2.3.4", "ip")
@@ -26,7 +26,7 @@ def _sources(conn: sqlite3.Connection) -> None:
 
 
 def _fetch(conn: sqlite3.Connection, source_id: str, found: set[Indicator], at: datetime) -> None:
-    record_fetch_success(conn, source_id, found, now=at, etag=None, last_modified=None)
+    apply_listing(conn, source_id, found, now=at)
 
 
 def _rows(

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull import compiling
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
@@ -26,7 +26,6 @@ from threatcull.store.outputs import (
 )
 from threatcull.store.runs import recent_runs
 from threatcull.store.settings import Settings
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import get_source, list_sources, set_enabled, sync_catalog
 
 IPS = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
@@ -49,10 +48,8 @@ def _setup(conn: sqlite3.Connection, now: datetime) -> None:
     create_output(
         conn, OutputSpec("ips-two", "ip", frozenset({"malicious"}), "medium", None, "csv")
     )
-    record_fetch_success(conn, "a", IPS, now=now, etag=None, last_modified=None)
-    record_fetch_success(
-        conn, "b", {Indicator("45.9.20.1", "ip")}, now=now, etag=None, last_modified=None
-    )
+    apply_listing(conn, "a", IPS, now=now, etag=None, last_modified=None)
+    apply_listing(conn, "b", {Indicator("45.9.20.1", "ip")}, now=now, etag=None, last_modified=None)
 
 
 def _lines(path: Path) -> list[str]:
@@ -100,7 +97,7 @@ def test_parent_of_an_allowlisted_domain_is_in_no_output(
         ],
     )
     domains = {Indicator(v, "domain") for v in ("example.com", "other.example.com")}
-    record_fetch_success(conn, "d", domains, now=now, etag=None, last_modified=None)
+    apply_listing(conn, "d", domains, now=now, etag=None, last_modified=None)
     formats: tuple[OutputFormat, ...] = ("plain", "hosts", "adguard", "rpz", "csv", "json")
     for fmt in formats:
         create_output(
@@ -123,7 +120,7 @@ def test_shrink_guard_blocks_and_keeps_previous_files(
     compile_outputs(conn, tmp_path, now=now)
     before = (tmp_path / "ips.txt").read_text()
     later = now + timedelta(hours=1)
-    record_fetch_success(
+    apply_listing(
         conn, "a", {Indicator("45.9.20.1", "ip")}, now=later, etag=None, last_modified=None
     )
     report = compile_outputs(conn, tmp_path, now=later)
@@ -138,7 +135,7 @@ def test_force_overrides_the_guard(conn: sqlite3.Connection, now: datetime, tmp_
     _setup(conn, now)
     compile_outputs(conn, tmp_path, now=now)
     later = now + timedelta(hours=1)
-    record_fetch_success(
+    apply_listing(
         conn, "a", {Indicator("45.9.20.1", "ip")}, now=later, etag=None, last_modified=None
     )
     assert compile_outputs(conn, tmp_path, now=later, force=True).status == "ok"
@@ -223,7 +220,7 @@ def test_an_upstream_collapse_with_the_same_sources_is_still_blocked(
     _setup(conn, now)
     assert compile_outputs(conn, tmp_path, now=now).status == "ok"
     later = now + timedelta(minutes=1)
-    record_fetch_success(
+    apply_listing(
         conn, "a", {Indicator("45.9.20.1", "ip")}, now=later, etag=None, last_modified=None
     )
 
@@ -306,7 +303,7 @@ def test_a_compile_records_its_stage_timings(
 
 def _changed_ago(conn: sqlite3.Connection, now: datetime, days: int, **entry: object) -> None:
     sync_catalog(conn, [make_entry(id="old", default_enabled=True, **entry)])
-    record_fetch_success(
+    apply_listing(
         conn, "old", {Indicator("45.9.20.1", "ip")}, now=now, etag=None, last_modified=None
     )
     conn.execute(

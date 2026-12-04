@@ -5,19 +5,19 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from tests.factories import apply_listing
 from tests.test_compiling import _setup
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.policy.stats import CompileStats, SourceShare
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import SCHEMA_VERSION
-from threatcull.store.runs import finish_run, last_run, start_run
-from threatcull.store.sightings import record_fetch_success
+from threatcull.store.runs import FetchCounts, finish_run, last_run, start_run
 
 
 def _fetch_run(conn: sqlite3.Connection, source_id: str, invalid: int, now: datetime) -> None:
     run_id = start_run(conn, "fetch", now=now, source_id=source_id)
-    finish_run(conn, run_id, "ok", now=now, counts={"parsed": 99, "invalid": invalid})
+    finish_run(conn, run_id, "ok", now=now, counts=FetchCounts(parsed=99, invalid=invalid))
 
 
 def test_compile_records_the_cleanup_funnel(
@@ -92,7 +92,7 @@ def test_blocklisted_ranges_are_counted_and_left_out_of_every_output(
     conn: sqlite3.Connection, now: datetime, tmp_path: Path
 ) -> None:
     _setup(conn, now)
-    record_fetch_success(
+    apply_listing(
         conn,
         "b",
         {Indicator("45.9.20.1", "ip"), Indicator("45.9.21.0/24", "cidr")},

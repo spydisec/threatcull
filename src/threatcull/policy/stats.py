@@ -7,7 +7,6 @@ numbers describe exactly the Indicators this Compile scored.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections import Counter
 from collections.abc import Mapping
@@ -16,6 +15,7 @@ from typing import Any, get_args
 
 from threatcull.indicators import SourceKind
 from threatcull.policy.scoring import HOME_NETWORK, Tier, tier_for
+from threatcull.store.runs import newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
@@ -148,15 +148,5 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
 def _rejected(conn: sqlite3.Connection) -> int:
     """Invalid lines in the newest Fetch (that counted lines) of each enabled blocklist."""
     enabled = {s.id for s in list_sources(conn, enabled_only=True, role="blocklist")}
-    newest: dict[str, int] = {}
-    rows = conn.execute(
-        "SELECT source_id, counts FROM runs WHERE type = 'fetch' AND status = 'ok' "
-        "ORDER BY started_at DESC, id DESC"
-    )
-    for row in rows:
-        source_id = row["source_id"]
-        if source_id in enabled and source_id not in newest:
-            counts = json.loads(row["counts"])
-            if "invalid" in counts:
-                newest[source_id] = counts["invalid"]
-    return sum(newest.values())
+    invalid = newest_invalid_counts(conn)
+    return sum(count for source_id, count in invalid.items() if source_id in enabled)

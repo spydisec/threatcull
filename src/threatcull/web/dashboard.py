@@ -128,12 +128,9 @@ def source_changes(fetches: Sequence[Run], names: Mapping[str, str]) -> list[Sou
     for run in fetches:
         source_id = run.source_id
         if source_id is not None and source_id in names and source_id not in newest:
+            counts = run.fetch_counts
             newest[source_id] = SourceChange(
-                names[source_id],
-                run.status,
-                run.counts.get("added", 0),
-                run.counts.get("removed", 0),
-                run.finished_at,
+                names[source_id], run.status, counts.added, counts.removed, run.finished_at
             )
     return sorted(newest.values(), key=lambda c: (-(c.added + c.removed), c.name))
 
@@ -147,8 +144,8 @@ class OutputChange:
 
 def output_changes(outputs: Sequence[OutputSpec], compiles: Sequence[Run]) -> list[OutputChange]:
     """``compiles``: finished Compiles, oldest first."""
-    now = compiles[-1].counts if compiles else {}
-    before = compiles[-2].counts if len(compiles) > 1 else {}
+    now = compiles[-1].compile_counts.outputs if compiles else {}
+    before = compiles[-2].compile_counts.outputs if len(compiles) > 1 else {}
     rows = []
     for spec in outputs:
         count = now.get(spec.name, spec.last_count)

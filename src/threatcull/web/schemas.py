@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Pydantic request bodies for Sources/Settings write endpoints.
 
-Plan 1's ``store.sources`` functions take ``category``/``format``/``kind`` as
-plain ``Literal`` types with no runtime check of their own (the Plan 1 final
-review flagged this for custom Sources); these models are what actually
-enforces the allow-listed values, for both the HTML form handlers in
+The ``store.sources`` functions take ``category``/``format``/``kind`` as plain
+``Literal`` types with no runtime check of their own. These models enforce the
+allowed values for custom Sources, for both the HTML form handlers in
 ``routes/pages.py`` and the JSON API in ``routes/api.py``.
 """
 
@@ -76,7 +75,7 @@ class AllowlistEntryIn(BaseModel):
 class OutputCreateIn(BaseModel):
     """An Output as submitted through the Outputs page create form.
 
-    Only enforces the fields Plan 1's ``OutputSpec`` dataclass does not check
+    Only enforces the fields the ``OutputSpec`` dataclass does not check
     at runtime (``kind``/``format``/``min_tier`` are plain ``Literal`` types,
     and ``categories`` items aren't checked against the Catalog's ``Category``
     at all): a bogus value for any of those gets a ``422``-shaped ``400`` here
