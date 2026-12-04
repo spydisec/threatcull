@@ -40,7 +40,7 @@ from threatcull.store.outputs import (
     set_feed_token_hash,
     update_output,
 )
-from threatcull.store.settings import load_settings, save_settings
+from threatcull.store.settings import INT_BOUNDS, load_settings, save_settings
 from threatcull.store.sources import (
     add_custom_source,
     list_sources,
@@ -135,17 +135,29 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class _SettingsIn(_Strict):
-    """Any subset of the Settings fields; the rest keep their current values."""
+def _bounded(name: str) -> Any:
+    """An optional whole-number field limited to the Settings bounds for ``name``."""
+    low, high = INT_BOUNDS[name]
+    return Field(default=None, ge=low, le=high)
 
-    active_window_days: int | None = Field(default=None, ge=1, le=365)
-    retention_days: int | None = Field(default=None, ge=1, le=3650)
-    stale_after_hours: int | None = Field(default=None, ge=1, le=8760)
-    tier_high: int | None = Field(default=None, ge=1, le=100)
-    tier_medium: int | None = Field(default=None, ge=1, le=100)
+
+class _SettingsIn(_Strict):
+    """Any subset of the Settings fields; the rest keep their current values.
+
+    Settings owns every bound. The whole-number fields take their limits from
+    ``INT_BOUNDS`` so a file gets a message naming the field, and ``apply_config``
+    builds a Settings from the merged values, which checks the ratios and the rules
+    that link two fields.
+    """
+
+    active_window_days: int | None = _bounded("active_window_days")
+    retention_days: int | None = _bounded("retention_days")
+    stale_after_hours: int | None = _bounded("stale_after_hours")
+    tier_high: int | None = _bounded("tier_high")
+    tier_medium: int | None = _bounded("tier_medium")
     max_shrink: float | None = None
     max_stale_ratio: float | None = None
-    frozen_after_days: int | None = Field(default=None, ge=1, le=3650)
+    frozen_after_days: int | None = _bounded("frozen_after_days")
 
 
 class _CustomSourceIn(_Strict):
@@ -228,7 +240,7 @@ class _NoAliasLoader(yaml.SafeLoader):
 def parse_config(data: bytes) -> ConfigDocument:
     """Validate a configuration file; raises ``ConfigError`` for a file ThreatCull refuses."""
     if len(data) > MAX_CONFIG_BYTES:
-        raise ConfigError("the file is larger than 1 MiB")
+        raise ConfigError(f"the file is larger than {MAX_CONFIG_BYTES // (1024 * 1024)} MiB")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:

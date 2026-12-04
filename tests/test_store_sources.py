@@ -201,6 +201,23 @@ def test_custom_source_urls_must_parse(conn: sqlite3.Connection, url: str) -> No
         )
 
 
+def test_custom_sources_refuse_a_negative_csv_column(conn: sqlite3.Connection) -> None:
+    definition = {
+        "source_id": "custom-csv",
+        "name": "Csv",
+        "url": "https://example.com/x.csv",
+        "fmt": "csv",
+        "kind": "ip",
+        "category": "malicious",
+    }
+    with pytest.raises(ValueError, match="CSV column"):
+        add_custom_source(conn, **definition, csv_column=-1)  # type: ignore[arg-type]
+    add_custom_source(conn, **definition, csv_column=2)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="CSV column"):
+        update_custom_source(conn, **definition, csv_column=-1)  # type: ignore[arg-type]
+    assert get_source(conn, "custom-csv").csv_column == 2
+
+
 def test_changing_how_a_custom_source_parses_drops_its_http_validators(
     conn: sqlite3.Connection,
 ) -> None:
