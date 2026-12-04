@@ -20,6 +20,7 @@ from threatcull.store.runs import previous_duration, running_run, runs_after
 from threatcull.store.sources import get_source, list_sources
 from threatcull.web.jobs import TRIGGER_LABELS, PipelineRunner, Trigger
 from threatcull.web.scheduler import Scheduler
+from threatcull.web.services import WebServices
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,15 @@ class StatusView:
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def run_status_context(conn: sqlite3.Connection, services: WebServices) -> dict[str, Any]:
+    """What ``_status.html`` reads: ``running``, the runner's ``last_result`` and ``status``.
+
+    The dashboard and the Runs page merge this into their own context.
+    """
+    status = build_status(conn, services.runner, services.scheduler)
+    return {"running": status.running, "last_result": services.runner.last_result, "status": status}
 
 
 def build_status(

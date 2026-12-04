@@ -7,7 +7,6 @@ import logging
 import sqlite3
 from collections import Counter
 from collections.abc import Sequence
-from datetime import timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -19,7 +18,7 @@ from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_u
 from threatcull.clock import ts, utcnow
 from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
-from threatcull.health import frozen_source_ids, source_state, stale_source_ids
+from threatcull.health import frozen_source_ids, source_state
 from threatcull.home_detect import public_ip_candidate
 from threatcull.indicators import not_an_indicator
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
@@ -42,7 +41,7 @@ from threatcull.store.config import (
 )
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
-from threatcull.store.runs import compile_history, last_run, recent_fetches, recent_runs
+from threatcull.store.runs import compile_history, last_run, recent_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     Source,
@@ -51,15 +50,7 @@ from threatcull.store.sources import (
     web_file_url_error,
 )
 from threatcull.store.sources import set_enabled as store_set_enabled
-from threatcull.web.dashboard import (
-    FUNNEL_WIDTH,
-    chart_data,
-    funnel,
-    health,
-    output_changes,
-    source_changes,
-    source_rows,
-)
+from threatcull.web.dashboard import build_dashboard
 from threatcull.web.deps import (
     check_csrf,
     current_user,
@@ -69,7 +60,7 @@ from threatcull.web.deps import (
 from threatcull.web.schemas import AllowlistEntryIn, CustomSourceIn, OutputCreateIn
 from threatcull.web.services import web_services
 from threatcull.web.session import flash
-from threatcull.web.status import build_status
+from threatcull.web.status import run_status_context
 from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
@@ -82,75 +73,10 @@ API_TOKEN_REVOKED = "API token revoked."  # noqa: S105 - a flash message, not a 
 FORCED_COMPILE_STARTED = "Forced Compile started. The status below shows when it finishes."
 
 
-def _run_status(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    services = web_services(request)
-    runner = services.runner
-    status = build_status(conn, runner, services.scheduler)
-    return {"running": status.running, "last_result": runner.last_result, "status": status}
-
-
 def _validation_message(exc: ValidationError) -> str:
     return "; ".join(
         f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
     )
-
-
-def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    now = utcnow()
-    settings = load_settings(conn)
-    sources = list_sources(conn)
-    names = {source.id: source.name for source in sources}
-    blocklists = [s for s in sources if s.enabled and s.role == "blocklist"]
-    stale_ids = stale_source_ids(blocklists, now=now, settings=settings)
-    frozen_ids = frozen_source_ids(blocklists, now=now, settings=settings)
-    states = Counter(source_state(s, now=now, settings=settings) for s in blocklists)
-    scheduler = web_services(request).scheduler
-    next_run = scheduler.next_compile_at() if scheduler is not None else None
-    last_compile = last_run(conn, "compile")
-    # A failed Compile records no own-network hits; the alert must show the last
-    # Compile that actually finished (ok or blocked), not go dark behind a failure.
-    home_compile = last_run(conn, "compile", statuses=("ok", "blocked"))
-    home_alerts = [
-        (hit.value, ", ".join(names.get(sid, sid) for sid in hit.source_ids))
-        for hit in (home_compile.home_hits if home_compile else ())
-    ]
-    history = compile_history(conn, since=ts(now - timedelta(days=30)))
-    stats = history[-1].compile_stats if history else None
-    outputs = list_outputs(conn)
-    context: dict[str, Any] = {
-        "enabled_blocklist_count": len(blocklists),
-        "failing_count": states["failed"],
-        "stale_count": len(stale_ids),
-        "frozen_count": len(frozen_ids),
-        "waiting_count": states["never fetched"],
-        "allowlist_count": sum(1 for s in sources if s.role == "allowlist"),
-        "last_compile": last_compile,
-        "health": health(last_compile, states["failed"], len(stale_ids), frozen=len(frozen_ids)),
-        "home_alerts": home_alerts,
-        "home_hit_count": home_compile.compile_counts.home_hits if home_compile else 0,
-        "outputs": outputs,
-        "output_changes": output_changes(outputs, history),
-        "source_changes": source_changes(recent_fetches(conn), {s.id: s.name for s in blocklists}),
-        "scheduler_on": scheduler is not None,
-        "next_compile_at": ts(next_run) if next_run is not None else None,
-        "refreshed_at": ts(now),
-        "storage": storage_bytes(web_services(request).data_dir),
-        "stats": stats,
-        **_run_status(request, conn),
-    }
-    if stats is not None:
-        context.update(
-            {
-                "stats_at": history[-1].finished_at,
-                "funnel": funnel(stats),
-                "funnel_width": FUNNEL_WIDTH,
-                "source_rows": source_rows(stats, names),
-                "chart_data": chart_data(stats, history, now=now),
-                "tier_high": settings.tier_high,
-                "tier_medium": settings.tier_medium,
-            }
-        )
-    return context
 
 
 @router.get("/partials/dashboard")
@@ -159,7 +85,9 @@ def dashboard_fragment(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_user)],
 ) -> Response:
-    return render_fragment(request, "_dashboard_body.html", _dashboard_context(request, conn))
+    return render_fragment(
+        request, "_dashboard_body.html", build_dashboard(conn, web_services(request), utcnow())
+    )
 
 
 @router.get("/")
@@ -168,7 +96,7 @@ def dashboard(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_user)],
 ) -> Response:
-    return render(request, "dashboard.html", _dashboard_context(request, conn))
+    return render(request, "dashboard.html", build_dashboard(conn, web_services(request), utcnow()))
 
 
 # htmx stops polling when a response has this status (and still swaps the body).
@@ -187,7 +115,7 @@ def status_fragment(
     """
     if current_user(request, conn) is None:
         return render_fragment(request, "_session_expired.html", status_code=HTMX_STOP_POLLING)
-    return render_fragment(request, "_status.html", _run_status(request, conn))
+    return render_fragment(request, "_status.html", run_status_context(conn, web_services(request)))
 
 
 @router.get("/sources")
@@ -343,7 +271,7 @@ def _runs_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
     return {
         "runs": recent_runs(conn, RUNS_PAGE_LIMIT),
         "last_compile_status": last_compile.status if last_compile else None,
-        **_run_status(request, conn),
+        **run_status_context(conn, web_services(request)),
     }
 
 
