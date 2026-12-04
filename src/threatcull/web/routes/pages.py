@@ -19,7 +19,7 @@ from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_u
 from threatcull.clock import ts, utcnow
 from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
-from threatcull.health import frozen_source_ids, stale_source_ids
+from threatcull.health import frozen_source_ids, source_state, stale_source_ids
 from threatcull.home_detect import public_ip_candidate
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
 from threatcull.lookup import LOOKUP_MAX_LENGTH, lookup, output_labels
@@ -119,6 +119,7 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
     blocklists = [s for s in sources if s.enabled and s.role == "blocklist"]
     stale_ids = stale_source_ids(blocklists, now=now, settings=settings)
     frozen_ids = frozen_source_ids(blocklists, now=now, settings=settings)
+    states = Counter(source_state(s, now=now, settings=settings) for s in blocklists)
     scheduler: Scheduler | None = getattr(request.app.state, "scheduler", None)
     next_run = scheduler.next_compile_at() if scheduler is not None else None
     last_compile = last_run(conn, "compile")
@@ -134,15 +135,13 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
     outputs = list_outputs(conn)
     context: dict[str, Any] = {
         "enabled_blocklist_count": len(blocklists),
-        "failing_count": sum(1 for s in blocklists if s.last_error),
+        "failing_count": states["failed"],
         "stale_count": len(stale_ids),
         "frozen_count": len(frozen_ids),
-        "waiting_count": sum(
-            1 for s in blocklists if s.last_success_at is None and not s.last_error
-        ),
+        "waiting_count": states["never fetched"],
         "allowlist_count": sum(1 for s in sources if s.role == "allowlist"),
         "last_compile": last_compile,
-        "health": health(last_compile, blocklists, len(stale_ids), frozen=len(frozen_ids)),
+        "health": health(last_compile, states["failed"], len(stale_ids), frozen=len(frozen_ids)),
         "home_alerts": home_alerts,
         "home_hit_count": home_compile.compile_counts.home_hits if home_compile else 0,
         "outputs": outputs,
@@ -226,9 +225,13 @@ def _next_fetches(request: Request) -> dict[str, str]:
     return {source_id: ts(at) for source_id, at in scheduler.next_fetch_times().items()}
 
 
-def _frozen_ids(conn: sqlite3.Connection, sources: Sequence[Source]) -> frozenset[str]:
-    """Ids of the Frozen Sources among ``sources``, for the Sources page rows."""
-    return frozenset(frozen_source_ids(sources, now=utcnow(), settings=load_settings(conn)))
+def _source_row_context(conn: sqlite3.Connection, sources: Sequence[Source]) -> dict[str, Any]:
+    """What ``_source_row.html`` needs besides the Source: each one's state and Frozen flag."""
+    settings, now = load_settings(conn), utcnow()
+    return {
+        "source_states": {s.id: source_state(s, now=now, settings=settings) for s in sources},
+        "frozen_ids": frozenset(frozen_source_ids(sources, now=now, settings=settings)),
+    }
 
 
 def _render_sources(
@@ -244,7 +247,7 @@ def _render_sources(
         "sources": sources,
         "catalog": active_catalog(request.app.state.data_dir),
         "next_fetches": _next_fetches(request),
-        "frozen_ids": _frozen_ids(conn, sources),
+        **_source_row_context(conn, sources),
     }
     page.update(context)
     return render(request, "sources.html", page, status_code=status_code)
@@ -602,7 +605,7 @@ def _apply_enabled_change(
             {
                 "source": source,
                 "next_fetches": _next_fetches(request),
-                "frozen_ids": _frozen_ids(conn, [source]),
+                **_source_row_context(conn, [source]),
             },
         )
     return RedirectResponse("/sources", status_code=303)

@@ -18,7 +18,6 @@ from threatcull.clock import local
 from threatcull.policy.stats import TIERS, CompileStats
 from threatcull.store.outputs import OutputSpec
 from threatcull.store.runs import Run
-from threatcull.store.sources import Source
 
 FUNNEL_WIDTH = 1000
 
@@ -88,10 +87,12 @@ class Health:
     label: str
 
 
-def health(
-    last_compile: Run | None, blocklists: Sequence[Source], stale: int, frozen: int = 0
-) -> Health:
-    failing = sum(1 for source in blocklists if source.last_error)
+def health(last_compile: Run | None, failing: int, stale: int, frozen: int = 0) -> Health:
+    """The pipeline health badge: the last Compile first, then Sources needing attention.
+
+    ``failing``, ``stale`` and ``frozen`` count enabled blocklists in those states;
+    the caller takes them from ``threatcull.health``.
+    """
     if last_compile is None:
         return Health("off", "No Compile yet")
     if last_compile.status == "failed":

@@ -114,11 +114,12 @@ def test_chart_labels_and_days_follow_tz(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_health_reports_the_worst_problem_first() -> None:
     ok = _run("2026-09-25T09:00:00+00:00", STATS)
-    assert health(None, [], 0).label == "No Compile yet"
-    assert health(ok, [], 0) == Health("ok", "Pipeline healthy")
-    assert health(ok, [], 2).tone == "warn"
+    assert health(None, 0, 0).label == "No Compile yet"
+    assert health(ok, 0, 0) == Health("ok", "Pipeline healthy")
+    assert health(ok, 0, 2).tone == "warn"
+    assert health(ok, 1, 0).label == "Sources need attention: 1 failing"
     blocked = Run(2, "compile", None, "t", "t", "blocked", {}, None)
-    assert health(blocked, [], 0).label == "Compile blocked by the Shrink Guard"
+    assert health(blocked, 0, 0).label == "Compile blocked by the Shrink Guard"
 
 
 def test_output_changes_compare_the_last_two_compiles() -> None:
@@ -226,7 +227,7 @@ def test_one_compile_already_draws_the_trend_charts(
 
 def test_health_warns_about_frozen_sources() -> None:
     ok = _run("2026-09-25T09:00:00+00:00", STATS)
-    assert health(ok, [], 0, frozen=2) == Health("warn", "Sources need attention: 2 frozen")
+    assert health(ok, 0, 0, frozen=2) == Health("warn", "Sources need attention: 2 frozen")
 
 
 def test_dashboard_counts_frozen_sources(

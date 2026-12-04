@@ -1,18 +1,51 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Source health: which Sources are Stale and which are Frozen.
+"""Source health: each Source's status, and which Sources are Stale or Frozen.
 
-The Compile counts Stale Sources for the Shrink Guard; the dashboard, the API and
-the CLI show both states. They all ask this module so the rules live in one place.
+The Compile counts Stale Sources for the Shrink Guard; the dashboard, the Sources
+page, the API and the CLI show the status and both states. They all ask this module
+so the rules live in one place.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import Literal
 
 from threatcull.clock import ts
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
+
+FetchState = Literal["failed", "ok", "never fetched"]
+SourceState = Literal["disabled", "failed", "frozen", "ok", "never fetched"]
+
+
+def fetch_state(source: Source) -> FetchState:
+    """The outcome of ``source``'s Fetches, whether or not it is enabled.
+
+    ``failed`` while the last Fetch left an error, else ``ok`` once a Fetch has
+    succeeded, else ``never fetched``. The CLI lists this for disabled Sources too.
+    """
+    if source.last_error:
+        return "failed"
+    return "ok" if source.last_success_at else "never fetched"
+
+
+def source_state(source: Source, *, now: datetime, settings: Settings) -> SourceState:
+    """The one status the Sources page and the dashboard show for ``source``.
+
+    The first match wins: ``disabled`` (the operator turned it off), ``failed``
+    (the last Fetch left an error), ``frozen`` (a Frozen Source with a successful
+    Fetch, see ``is_frozen``), ``ok`` (a Fetch has succeeded) and ``never
+    fetched``. A disabled Source never shows its Fetch outcome here; ask
+    ``fetch_state`` for that.
+    """
+    if not source.enabled:
+        return "disabled"
+    state = fetch_state(source)
+    if state == "ok" and is_frozen(source, now=now, settings=settings):
+        return "frozen"
+    return state
 
 
 def stale_source_ids(
