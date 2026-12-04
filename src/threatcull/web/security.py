@@ -424,6 +424,20 @@ class LoginRateLimiter:
                 self._attempts.popitem(last=False)
             return True
 
+    def release(self, ip: str) -> None:
+        """Give back the attempt the last ``try_begin`` reserved for ``ip``.
+
+        For a login refused before any password was checked, so a busy server
+        doesn't lock out a client that never guessed.
+        """
+        ip = rate_limit_key(ip)
+        with self._lock:
+            stamps = self._attempts.get(ip)
+            if stamps:
+                stamps.pop()
+                if not stamps:
+                    del self._attempts[ip]
+
     def succeeded(self, ip: str) -> None:
         """A login from ``ip`` worked: forget its attempts (its whole /64 for IPv6)."""
         ip = rate_limit_key(ip)
