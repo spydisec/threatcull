@@ -117,7 +117,7 @@ def test_outputs_page_shows_the_url_pattern_using_the_request_host(
     _seed(tmp_path)
     response = client.get("/outputs")
     assert response.status_code == 200
-    assert f"http://testserver/o/{OUTPUT_SPEC.name}?token=" in response.text
+    assert f"http://testserver/o/{OUTPUT_SPEC.name}?token=&lt;feed-token&gt;" in response.text
     assert "Rotate its token" in response.text
 
 

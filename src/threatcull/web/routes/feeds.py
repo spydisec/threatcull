@@ -31,6 +31,7 @@ from threatcull.store.outputs import (
     verify_token,
 )
 from threatcull.web.deps import get_conn, require_user
+from threatcull.web.feed_urls import FEED_PREFIX, PATH_TOKEN_ROUTE, QUERY_TOKEN_ROUTE
 
 router = APIRouter()
 
@@ -183,7 +184,7 @@ def _serve_file(
     return StreamingResponse(_read_chunks(handle), headers=headers)
 
 
-@router.api_route("/o/{name}", methods=["GET", "HEAD"])
+@router.api_route(QUERY_TOKEN_ROUTE, methods=["GET", "HEAD"])
 def serve_by_query_token(
     request: Request,
     name: str,
@@ -193,7 +194,7 @@ def serve_by_query_token(
     return _serve(request, conn, name, token)
 
 
-@router.api_route("/o/{name}/{token}", methods=["GET", "HEAD"])
+@router.api_route(PATH_TOKEN_ROUTE, methods=["GET", "HEAD"])
 def serve_by_path_token(
     request: Request,
     name: str,
@@ -207,11 +208,9 @@ def serve_by_path_token(
 
 # uvicorn logs each request via the "uvicorn.access" logger as
 # '%s - "%s %s HTTP/%s" %d' with args (client_addr, method, path, http_version,
-# status); `path` is where a Feed Token appears, in either URL style:
-#   /o/<name>?token=<token>   (query string)
-#   /o/<name>/<token>         (path segment)
+# status); `path` is where a Feed Token appears, in either style web.feed_urls describes.
 _QUERY_TOKEN = re.compile(r"([?&]token=)[^&\s]*")
-_PATH_TOKEN = re.compile(r"^(/o/[^/?\s]+/)[^/?\s]+")
+_PATH_TOKEN = re.compile(rf"^({re.escape(FEED_PREFIX)}/[^/?\s]+/)[^/?\s]+")
 # uvicorn's access args tuple is (client_addr, method, path, http_version, status).
 _ACCESS_PATH_ARG_INDEX = 2
 _MIN_ACCESS_ARGS = 3
@@ -235,7 +234,7 @@ class FeedTokenAccessFilter(logging.Filter):
         if not isinstance(args, tuple) or len(args) < _MIN_ACCESS_ARGS:
             return True
         path = args[_ACCESS_PATH_ARG_INDEX]
-        if isinstance(path, str) and path.startswith("/o/"):
+        if isinstance(path, str) and path.startswith(f"{FEED_PREFIX}/"):
             redacted = _redact_feed_token(path)
             record.args = (
                 *args[:_ACCESS_PATH_ARG_INDEX],
