@@ -199,6 +199,21 @@ def test_download_returns_the_body() -> None:
     assert urls == ["https://feeds.example/c.yaml"]
 
 
+def test_download_closes_the_result() -> None:
+    closed: list[bool] = []
+
+    class Result(FetchResult):
+        def close(self) -> None:
+            closed.append(True)
+
+    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+        return Result("not_modified", "")
+
+    with pytest.raises(CatalogError, match="returned no Catalog"):
+        download_catalog("https://feeds.example/c.yaml", fetcher=fetch)
+    assert closed == [True]
+
+
 def test_a_catalog_file_is_read_without_its_byte_order_mark() -> None:
     assert read_catalog_file(io.BytesIO(b"\xef\xbb\xbfrevision: 9\n")) == "revision: 9\n"
 

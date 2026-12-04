@@ -135,9 +135,12 @@ def download_catalog(url: str = DEFAULT_CATALOG_URL, *, fetcher: Fetcher | None 
 
 def _download(fetcher: Fetcher, url: str) -> str:
     result = fetcher(url, etag=None, last_modified=None)
-    if result.status != "ok":
-        raise CatalogError(f"{url} returned no Catalog")
-    return result.read_text()
+    try:
+        if result.status != "ok":
+            raise CatalogError(f"{url} returned no Catalog")
+        return result.read_text()
+    finally:
+        result.close()
 
 
 def _saved_catalog(data_dir: Path) -> Catalog | None:
