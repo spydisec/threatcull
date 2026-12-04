@@ -101,7 +101,7 @@
       {% for t in ["high", "medium", "low"] %}
       <span>{{ t | capitalize }} ({{ chart_data.tiers.kind }}): {{ "{:,}".format(chart_data.tiers["values"][loop.index0]) }} ({{ "{:.1%}".format(chart_data.tiers["values"][loop.index0] / chart_data.tiers.total) if chart_data.tiers.total else "0%" }})</span>
       {% endfor %}
-      <span>High: three or more independent Sources list it · Low: one Source.</span>
+      <span>High: {{ tier_high }} or more independent Sources list it · Medium: {{ tier_medium }} or more · Low: fewer.</span>
     </div>
   </section>
   <section class="card">

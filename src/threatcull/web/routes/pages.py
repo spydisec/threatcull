@@ -157,6 +157,8 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
                 "funnel_width": FUNNEL_WIDTH,
                 "source_rows": source_rows(stats, names),
                 "chart_data": chart_data(stats, history, now=now),
+                "tier_high": settings.tier_high,
+                "tier_medium": settings.tier_medium,
             }
         )
     return context
