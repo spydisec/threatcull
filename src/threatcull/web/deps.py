@@ -31,6 +31,15 @@ from threatcull.web.services import web_services
 SESSION_USER_KEY = "user"
 SESSION_FINGERPRINT_KEY = "pwfp"
 _FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
+_API_PREFIX = "/api/"
+
+
+def is_api_path(path: str) -> bool:
+    """Whether ``path`` belongs to the JSON API, which answers errors as JSON.
+
+    Every API route lives under ``/api/``; the rest of the app serves HTML.
+    """
+    return path.startswith(_API_PREFIX)
 
 
 def web_file_url_error(url: str, data_dir: Path) -> str | None:
@@ -134,7 +143,7 @@ def _bearer_auth(request: Request, conn: sqlite3.Connection) -> _BearerAuth:
     none sent. The result is cached on the request, so ``check_csrf`` and
     ``require_api_user`` share one verification (and one ``last_used_at``).
     """
-    if not request.url.path.startswith("/api/"):
+    if not is_api_path(request.url.path):
         return _BearerAuth(sent=False, user=None)
     cached = getattr(request.state, _BEARER_STATE, None)
     if isinstance(cached, _BearerAuth):
@@ -178,7 +187,7 @@ async def check_csrf(
     request gets a rendered HTML page (``CsrfError``, handled in ``app.py``) —
     a form opened in another session shouldn't show the raw API error body.
     """
-    is_api = request.url.path.startswith("/api/")
+    is_api = is_api_path(request.url.path)
     # The checks below read (and may write) SQLite, which can wait up to the
     # busy timeout: run them in the threadpool, never on the event loop.
     bearer = await run_in_threadpool(_bearer_auth, request, conn)

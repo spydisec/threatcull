@@ -17,6 +17,7 @@ from threatcull.catalog_update import download_catalog
 from threatcull.datadir import ensure_data_dir, imports_dir
 from threatcull.home_detect import detect_candidates, public_ip_fetcher
 from threatcull.store.users import warm_up as warm_up_password_checks
+from threatcull.web.deps import is_api_path
 from threatcull.web.jobs import PipelineRunner
 from threatcull.web.routes import api, auth, feeds, health, pages
 from threatcull.web.scheduler import Scheduler
@@ -52,7 +53,7 @@ async def _database_busy_response(request: Request, exc: Exception) -> Response:
     if not isinstance(exc, sqlite3.OperationalError) or "locked" not in str(exc):
         return await unhandled_exception_response(request, exc)
     headers = {"Retry-After": str(BUSY_RETRY_AFTER)}
-    if request.url.path.startswith("/api/"):
+    if is_api_path(request.url.path):
         return JSONResponse(
             {"detail": "database busy; try again shortly"}, status_code=503, headers=headers
         )
