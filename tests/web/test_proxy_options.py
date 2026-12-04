@@ -3,7 +3,6 @@
 
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,10 +13,16 @@ from starlette.requests import Request
 
 from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login
 from threatcull import cli
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.web.app import create_app
-from threatcull.web.deps import open_db
-from threatcull.web.security import ForwardedHeadersMiddleware, client_ip, parse_trusted_proxies
+from threatcull.web.proxies import (
+    ForwardedHeadersMiddleware,
+    client_ip,
+    parse_ip,
+    parse_trusted_proxies,
+)
+from threatcull.web.services import app_services
 
 # Documentation ranges (RFC 5737), never real hosts.
 CLIENT_A = "203.0.113.7"
@@ -54,66 +59,62 @@ def _post_login(client: TestClient, password: str, xff: str | None = None) -> in
 # --- client_ip() ----------------------------------------------------------------
 
 
-def _request(peer: str | None, xff: Sequence[str] = (), trusted: Sequence[str] = ()) -> Request:
-    app = SimpleNamespace(state=SimpleNamespace(trusted_proxies=parse_trusted_proxies(trusted)))
+def _client_ip(peer: str | None, xff: Sequence[str] = (), trusted: Sequence[str] = ()) -> str:
+    """``client_ip`` for a request from ``peer`` with these X-Forwarded-For headers."""
     scope: dict[str, Any] = {
         "type": "http",
         "headers": [(b"x-forwarded-for", value.encode()) for value in xff],
-        "app": app,
         "client": (peer, 1234) if peer is not None else None,
     }
-    return Request(scope)
+    return client_ip(Request(scope), parse_trusted_proxies(trusted))
 
 
 def test_client_ip_ignores_forwarded_for_by_default() -> None:
-    assert client_ip(_request("127.0.0.1", [CLIENT_A])) == "127.0.0.1"
+    assert _client_ip("127.0.0.1", [CLIENT_A]) == "127.0.0.1"
 
 
 def test_client_ip_ignores_forwarded_for_from_an_untrusted_peer() -> None:
-    assert client_ip(_request(CLIENT_B, [CLIENT_A], trusted=["127.0.0.1"])) == CLIENT_B
+    assert _client_ip(CLIENT_B, [CLIENT_A], trusted=["127.0.0.1"]) == CLIENT_B
 
 
 def test_client_ip_uses_forwarded_for_from_a_trusted_peer() -> None:
-    assert client_ip(_request("127.0.0.1", [CLIENT_A], trusted=["127.0.0.1"])) == CLIENT_A
+    assert _client_ip("127.0.0.1", [CLIENT_A], trusted=["127.0.0.1"]) == CLIENT_A
 
 
 def test_client_ip_takes_the_right_most_untrusted_address() -> None:
     # The client forged the left-most entry; the proxy appended the real peer.
-    request = _request("127.0.0.1", [f"1.1.1.1, {CLIENT_A}"], trusted=["127.0.0.1"])
-    assert client_ip(request) == CLIENT_A
+    assert _client_ip("127.0.0.1", [f"1.1.1.1, {CLIENT_A}"], trusted=["127.0.0.1"]) == CLIENT_A
 
 
 def test_client_ip_skips_trusted_hops_given_as_a_cidr() -> None:
-    request = _request("10.1.2.3", [f"1.1.1.1, {CLIENT_A}, 10.9.9.9"], trusted=["10.0.0.0/8"])
-    assert client_ip(request) == CLIENT_A
+    assert (
+        _client_ip("10.1.2.3", [f"1.1.1.1, {CLIENT_A}, 10.9.9.9"], trusted=["10.0.0.0/8"])
+        == CLIENT_A
+    )
 
 
 def test_client_ip_joins_repeated_forwarded_for_headers() -> None:
-    request = _request("127.0.0.1", ["1.1.1.1", CLIENT_A], trusted=["127.0.0.1"])
-    assert client_ip(request) == CLIENT_A
+    assert _client_ip("127.0.0.1", ["1.1.1.1", CLIENT_A], trusted=["127.0.0.1"]) == CLIENT_A
 
 
 def test_client_ip_handles_ipv6() -> None:
-    request = _request("::1", ["2001:db8::5"], trusted=["::1"])
-    assert client_ip(request) == "2001:db8::5"
+    assert _client_ip("::1", ["2001:db8::5"], trusted=["::1"]) == "2001:db8::5"
 
 
 def test_client_ip_falls_back_to_the_peer_on_a_garbage_hop() -> None:
-    request = _request("127.0.0.1", [f"{CLIENT_A}, not-an-ip"], trusted=["127.0.0.1"])
-    assert client_ip(request) == "127.0.0.1"
+    assert _client_ip("127.0.0.1", [f"{CLIENT_A}, not-an-ip"], trusted=["127.0.0.1"]) == "127.0.0.1"
 
 
 def test_client_ip_trusted_peer_without_header_is_the_peer() -> None:
-    assert client_ip(_request("127.0.0.1", trusted=["127.0.0.1"])) == "127.0.0.1"
+    assert _client_ip("127.0.0.1", trusted=["127.0.0.1"]) == "127.0.0.1"
 
 
 def test_client_ip_with_every_hop_trusted_is_the_left_most() -> None:
-    request = _request("10.0.0.1", ["10.0.0.3, 10.0.0.2"], trusted=["10.0.0.0/8"])
-    assert client_ip(request) == "10.0.0.3"
+    assert _client_ip("10.0.0.1", ["10.0.0.3, 10.0.0.2"], trusted=["10.0.0.0/8"]) == "10.0.0.3"
 
 
 def test_client_ip_without_a_peer_is_unknown() -> None:
-    assert client_ip(_request(None, [CLIENT_A], trusted=["127.0.0.1"])) == "unknown"
+    assert _client_ip(None, [CLIENT_A], trusted=["127.0.0.1"]) == "unknown"
 
 
 @pytest.mark.parametrize("bad", ["", "nope", "10.0.0.0/33", "300.1.1.1"])
@@ -217,7 +218,7 @@ def test_serve_defaults_to_plain_http_cookies_and_no_trusted_proxy(
     assert cli.main(["--data-dir", str(tmp_path), "serve"]) == cli.EXIT_OK
     app = captured_run["app"]
     assert _session_https_only(app) is False
-    assert app.state.trusted_proxies == ()
+    assert app_services(app).trusted_proxies == ()
     # uvicorn's own X-Forwarded-For handling would bypass client_ip(); keep it off.
     assert captured_run["proxy_headers"] is False
 
@@ -238,7 +239,7 @@ def test_serve_passes_secure_cookies_and_trusted_proxies(
     assert cli.main(argv) == cli.EXIT_OK
     app = captured_run["app"]
     assert _session_https_only(app) is True
-    assert [str(n) for n in app.state.trusted_proxies] == ["127.0.0.1/32", "10.0.0.0/8"]
+    assert [str(n) for n in app_services(app).trusted_proxies] == ["127.0.0.1/32", "10.0.0.0/8"]
     assert captured_run["proxy_headers"] is False
 
 
@@ -257,7 +258,7 @@ def test_serve_rejects_a_bad_trusted_proxy(
 
 @pytest.fixture(params=["http://192.168.1.10:6969", "http://10.0.0.5"])
 def lan_client(request: pytest.FixtureRequest, tmp_path: Path, admin: str) -> Iterator[TestClient]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         ensure_default_outputs(conn)
     finally:
@@ -282,8 +283,7 @@ def test_bare_ip_host_works_end_to_end(lan_client: TestClient, tmp_path: Path) -
 
 
 def test_client_ip_trailing_comma_leaves_an_empty_hop_so_the_peer_is_used() -> None:
-    request = _request("127.0.0.1", [f"{CLIENT_A},"], trusted=["127.0.0.1"])
-    assert client_ip(request) == "127.0.0.1"
+    assert _client_ip("127.0.0.1", [f"{CLIENT_A},"], trusted=["127.0.0.1"]) == "127.0.0.1"
 
 
 @pytest.mark.parametrize(
@@ -298,22 +298,21 @@ def test_client_ip_trailing_comma_leaves_an_empty_hop_so_the_peer_is_used() -> N
     ],
 )
 def test_client_ip_reads_hops_with_ports(hop: str, expected: str) -> None:
-    assert client_ip(_request("127.0.0.1", [hop], trusted=["127.0.0.1"])) == expected
+    assert _client_ip("127.0.0.1", [hop], trusted=["127.0.0.1"]) == expected
 
 
 def test_client_ip_long_chain_still_finds_the_right_most_untrusted_hop() -> None:
     hops = ", ".join(["1.1.1.1"] * 10_000 + [CLIENT_A])
-    assert client_ip(_request("127.0.0.1", [hops], trusted=["127.0.0.1"])) == CLIENT_A
+    assert _client_ip("127.0.0.1", [hops], trusted=["127.0.0.1"]) == CLIENT_A
 
 
 def test_client_ip_too_many_trusted_hops_falls_back_to_the_peer() -> None:
     hops = ", ".join([CLIENT_A] + ["10.0.0.2"] * 25)
-    assert client_ip(_request("10.0.0.1", [hops], trusted=["10.0.0.0/8"])) == "10.0.0.1"
+    assert _client_ip("10.0.0.1", [hops], trusted=["10.0.0.0/8"]) == "10.0.0.1"
 
 
 def test_client_ip_normalises_ipv4_mapped_ipv6() -> None:
-    request = _request("::ffff:127.0.0.1", [f"::ffff:{CLIENT_A}"], trusted=["127.0.0.1"])
-    assert client_ip(request) == CLIENT_A
+    assert _client_ip("::ffff:127.0.0.1", [f"::ffff:{CLIENT_A}"], trusted=["127.0.0.1"]) == CLIENT_A
 
 
 @pytest.mark.parametrize("wide", ["0.0.0.0/0", "::/0", "10.0.0.0/7", "fc00::/15"])
@@ -341,7 +340,7 @@ def test_serve_rejects_a_too_wide_trusted_proxy(
 
 @pytest.fixture
 def outputs_ready(tmp_path: Path, admin: str) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         ensure_default_outputs(conn)
     finally:
@@ -420,3 +419,21 @@ def test_untrusted_peer_forwarded_host_is_ignored(tmp_path: Path, outputs_ready:
     with _client(tmp_path, peer=CLIENT_B, trusted=["127.0.0.1"]) as client:
         page = _outputs_page(client, {"X-Forwarded-Host": "evil.example"})
     assert "evil.example" not in page
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (CLIENT_A, CLIENT_A),
+        (f" {CLIENT_B} ", CLIENT_B),
+        (f"::ffff:{CLIENT_A}", CLIENT_A),
+        ("2001:db8::1", "2001:db8::1"),
+        ("unknown", None),
+        ("", None),
+    ],
+)
+def test_parse_ip_normalises_mapped_ipv4_and_refuses_non_addresses(
+    value: str, expected: str | None
+) -> None:
+    parsed = parse_ip(value)
+    assert (str(parsed) if parsed is not None else None) == expected

@@ -18,15 +18,9 @@ from threatcull.store.errors import NotFoundError
 from threatcull.store.outputs import list_outputs
 from threatcull.store.runs import previous_duration, running_run, runs_after
 from threatcull.store.sources import get_source, list_sources
-from threatcull.web.jobs import PipelineRunner
+from threatcull.web.jobs import TRIGGER_LABELS, PipelineRunner, Trigger
 from threatcull.web.scheduler import Scheduler
-
-TRIGGER_LABELS = {
-    "run_now": "Run now",
-    "force_compile": "Force Compile",
-    "scheduled_fetch": "the schedule",
-    "scheduled_compile": "the schedule",
-}
+from threatcull.web.services import WebServices
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +33,7 @@ class NextFetch:
 @dataclass(frozen=True, slots=True)
 class StatusView:
     running: bool
-    trigger: str | None = None  # run_now, force_compile, scheduled_fetch, scheduled_compile
+    trigger: Trigger | None = None
     run_started_at: str | None = None
     step: str | None = None  # "fetch" or "compile"
     step_started_at: str | None = None
@@ -57,10 +51,19 @@ class StatusView:
 
     @property
     def trigger_label(self) -> str | None:
-        return TRIGGER_LABELS.get(self.trigger or "")
+        return TRIGGER_LABELS[self.trigger] if self.trigger is not None else None
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def run_status_context(conn: sqlite3.Connection, services: WebServices) -> dict[str, Any]:
+    """What ``_status.html`` reads: ``running``, the runner's ``last_result`` and ``status``.
+
+    The dashboard and the Runs page merge this into their own context.
+    """
+    status = build_status(conn, services.runner, services.scheduler)
+    return {"running": status.running, "last_result": services.runner.last_result, "status": status}
 
 
 def build_status(
@@ -125,7 +128,7 @@ def _source_name(
 
 
 def _upcoming(scheduler: Scheduler | None, names: dict[str, str]) -> dict[str, Any]:
-    if scheduler is None or not scheduler.scheduler.running:
+    if scheduler is None or not scheduler.running:
         return {"scheduler_on": False}
     compile_at = scheduler.next_compile_at()
     fetches = scheduler.next_fetch_times()

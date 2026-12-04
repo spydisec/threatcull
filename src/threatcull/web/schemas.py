@@ -3,8 +3,8 @@
 
 The ``store.sources`` functions take ``category``/``format``/``kind`` as plain
 ``Literal`` types with no runtime check of their own. These models enforce the
-allowed values for custom Sources, for both the HTML form handlers in
-``routes/pages.py`` and the JSON API in ``routes/api.py``.
+allowed values for custom Sources, for both the HTML form handlers in the
+page modules under ``routes/`` and the JSON API in ``routes/api.py``.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from threatcull.catalog import Category, SourceRole
 from threatcull.indicators import SourceKind
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
-from threatcull.store.outputs import OutputFormat
-from threatcull.store.sources import is_custom_id
+from threatcull.store.sources import CUSTOM_ID_SHAPE, is_custom_id
+from threatcull.tiers import Tier
 
 
 class SourceEnableIn(BaseModel):
@@ -50,10 +50,7 @@ class CustomSourceIn(BaseModel):
     def _id_shape(cls, value: str) -> str:
         value = value.strip()
         if value and not is_custom_id(value):
-            raise ValueError(
-                "ids look like custom-my-feed: lowercase letters, digits and dashes. "
-                "Leave it empty to make one from the name"
-            )
+            raise ValueError(f"ids {CUSTOM_ID_SHAPE}. Leave it empty to make one from the name")
         return value
 
 

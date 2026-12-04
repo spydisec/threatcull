@@ -11,10 +11,10 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.clock import utcnow
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, record_published
 from threatcull.store.runs import CompileCounts, finish_run, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 SOURCE = make_entry(
     id="test-source",
@@ -27,7 +27,7 @@ OUTPUT_SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None
 
 
 def _seed(tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(conn, [SOURCE])
         create_output(conn, OUTPUT_SPEC)
@@ -68,7 +68,7 @@ def test_dashboard_still_shows_the_last_compile_behind_many_later_fetches(
     # Reproduces the scheduler's own Fetch cadence (Task 8): a Compile Run
     # followed by well over 100 Fetch Runs must still surface on the
     # dashboard, not fall out of a capped scan.
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         now = utcnow()
         compile_id = start_run(conn, "compile", now=now)
@@ -97,7 +97,7 @@ def test_sources_page_escapes_a_script_in_last_error(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     _seed(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute(
             "UPDATE sources SET last_error = ? WHERE id = ?",
@@ -117,7 +117,7 @@ def test_outputs_page_shows_the_url_pattern_using_the_request_host(
     _seed(tmp_path)
     response = client.get("/outputs")
     assert response.status_code == 200
-    assert f"http://testserver/o/{OUTPUT_SPEC.name}?token=" in response.text
+    assert f"http://testserver/o/{OUTPUT_SPEC.name}?token=&lt;feed-token&gt;" in response.text
     assert "Rotate its token" in response.text
 
 

@@ -7,16 +7,15 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO, cast
-from urllib.parse import urlsplit, urlunsplit
 
 from threatcull.indicators import IndicatorKind
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import LINE_FORMATS
 from threatcull.outputs.render import (
-    LINE_FORMATS,
     Attribution,
     RenderContext,
     entry,
@@ -27,30 +26,70 @@ from threatcull.outputs.render import (
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import (
     ALLOWLISTED,
+    HAS_ANY_CATEGORY,
     HOME_NETWORK,
     INDICATOR_COLUMNS,
     NOT_EXCLUDED,
     ScoredIndicator,
+    decode_source_ids,
+    encode_categories,
     min_score,
     to_scored,
 )
+from threatcull.source_urls import public_url
 from threatcull.store.outputs import OUTPUT_INDICATOR_KINDS, OutputSpec
+from threatcull.store.runs import HomeHit
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
-# Same order as ``select()``: strongest first, then most recently seen, then by value.
-# ``allowlisted = 0`` keeps the NOT_EXCLUDED rows.
-_SELECT = """
-    SELECT {columns} FROM scored
-    WHERE allowlisted = 0 AND score >= :min_score
-        AND kind IN (SELECT value FROM json_each(:kinds))
-        AND EXISTS (
-            SELECT 1 FROM json_each(:categories) AS wanted
-            WHERE instr(',' || scored.categories || ',', ',' || wanted.value || ',') > 0
-        )
+# The rule an Indicator must meet to qualify for an Output: one of the Output's Indicator
+# kinds, a Confidence Score at the Output's Tier floor or above, and one of its categories.
+# ``_params`` binds the Output's side. Compile and lookup both test this one predicate.
+_QUALIFIES = f"""
+    score >= :min_score
+    AND kind IN (SELECT value FROM json_each(:kinds))
+    AND {HAS_ANY_CATEGORY}
+"""  # noqa: S608 (only module constants are interpolated)
+
+# An Output's entries: strongest first, then most recently seen, then by value, cut at the
+# Output's cap. ``:not_excluded`` binds NOT_EXCLUDED, so the Allowlist and own-network rows
+# drop out.
+_SELECT = f"""
+    SELECT {{columns}} FROM scored
+    WHERE allowlisted = :not_excluded AND {_QUALIFIES}
     ORDER BY score DESC, last_seen DESC, value ASC
     LIMIT :limit
-"""
+"""  # noqa: S608 (only module constants are interpolated)
+
+# Tests one scored Indicator against ``_QUALIFIES``: a one-row ``scored`` stands in for the
+# Compile's table, so this works on any connection.
+_QUALIFIES_ONE = f"""
+    WITH scored(kind, score, categories) AS (VALUES (:item_kind, :item_score, :item_categories))
+    SELECT EXISTS (SELECT 1 FROM scored WHERE {_QUALIFIES})
+"""  # noqa: S608 (only module constants are interpolated)
+
+
+def qualifying_outputs(
+    conn: sqlite3.Connection,
+    item: ScoredIndicator,
+    specs: Iterable[OutputSpec],
+    settings: Settings,
+) -> tuple[str, ...]:
+    """Names of the Outputs in ``specs`` that ``item`` qualifies for, in ``specs`` order.
+
+    It applies the rule a Compile selects by, minus the Allowlist and the ``max_entries``
+    cap: an Output with a cap may still leave ``item`` out.
+    """
+    row = {
+        "item_kind": item.kind,
+        "item_score": item.score,
+        "item_categories": encode_categories(item.categories),
+    }
+    return tuple(
+        spec.name
+        for spec in specs
+        if conn.execute(_QUALIFIES_ONE, {**_params(spec, settings), **row}).fetchone()[0]
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,16 +124,17 @@ def mark_allowlisted(
     try:
         return conn.execute(
             "UPDATE scored SET allowlisted = threatcull_allowlisted(value, kind) "
-            "WHERE threatcull_allowlisted(value, kind) > 0"
+            "WHERE threatcull_allowlisted(value, kind) != ?",
+            (NOT_EXCLUDED,),
         ).rowcount
     finally:
         conn.create_function("threatcull_allowlisted", 2, None)
 
 
-def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[tuple[str, str], ...]]:
+def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[HomeHit, ...]]:
     """How many ``scored`` rows own-network entries excluded, and the first ``limit`` of them.
 
-    Each hit is ``(value, comma-joined sorted Source ids)``, ordered by value.
+    The hits are ordered by value, each with its Source ids sorted.
     """
     count: int = conn.execute(
         "SELECT COUNT(*) FROM scored WHERE allowlisted = ?", (HOME_NETWORK,)
@@ -103,9 +143,7 @@ def home_hits(conn: sqlite3.Connection, limit: int) -> tuple[int, tuple[tuple[st
         "SELECT value, source_ids FROM scored WHERE allowlisted = ? ORDER BY value LIMIT ?",
         (HOME_NETWORK, limit),
     )
-    hits = tuple(
-        (row["value"], ",".join(sorted(set(row["source_ids"].split(","))))) for row in rows
-    )
+    hits = tuple(HomeHit(row["value"], decode_source_ids(row["source_ids"])) for row in rows)
     return count, hits
 
 
@@ -131,7 +169,7 @@ def stage_output(
             if spec.format in LINE_FORMATS:
                 count = _write_lines(conn, spec, settings, out, contributing)
             else:
-                for item in _selected(conn, spec, settings):
+                for item in select(conn, spec, settings):
                     out.write(entry(spec.format, item, ctx, count))
                     contributing.update(item.source_ids)
                     count += 1
@@ -154,6 +192,7 @@ def stage_output(
 
 def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
     return {
+        "not_excluded": NOT_EXCLUDED,
         "min_score": min_score(spec.min_tier, settings),
         "kinds": json.dumps(OUTPUT_INDICATOR_KINDS[spec.kind]),
         "categories": json.dumps(sorted(spec.categories)),
@@ -161,9 +200,10 @@ def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
     }
 
 
-def _selected(
+def select(
     conn: sqlite3.Connection, spec: OutputSpec, settings: Settings
 ) -> Iterator[ScoredIndicator]:
+    """The Indicators ``spec`` publishes, read from the ``scored`` table in Output order."""
     for row in conn.execute(_SELECT.format(columns=INDICATOR_COLUMNS), _params(spec, settings)):
         item = to_scored(row, settings)
         if item is not None:
@@ -190,7 +230,7 @@ def _write_lines(
         out.write("".join([line(spec.format, value) for value, _ in rows]))
         combos.update([source_ids for _, source_ids in rows])
         count += len(rows)
-    contributing.update(source_id for combo in combos for source_id in combo.split(","))
+    contributing.update(source_id for combo in combos for source_id in decode_source_ids(combo))
     return count
 
 
@@ -198,23 +238,4 @@ def _attributions(
     source_ids: Collection[str], sources: Mapping[str, Source]
 ) -> tuple[Attribution, ...]:
     ordered = sorted(source_ids, key=lambda source_id: sources[source_id].name)
-    return tuple(Attribution(sources[sid].name, _public_url(sources[sid].url)) for sid in ordered)
-
-
-def _public_url(url: str) -> str:
-    """A feed URL safe to publish in an Output header: never a path on the ThreatCull
-    host, and never credentials or query strings (they often carry API keys)."""
-    if url.startswith("file://"):
-        return "local file"
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        port = parts.port
-    except ValueError:
-        return "(feed URL hidden)"
-    if not host:
-        return "(feed URL hidden)"
-    netloc = f"[{host}]" if ":" in host else host
-    if port is not None:
-        netloc += f":{port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    return tuple(Attribution(sources[sid].name, public_url(sources[sid].url)) for sid in ordered)

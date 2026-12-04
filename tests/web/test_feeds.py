@@ -14,8 +14,8 @@ from fastapi.testclient import TestClient
 from threatcull.clock import utcnow
 from threatcull.outputs.files import output_path
 from threatcull.store import outputs as store_outputs
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, record_published
-from threatcull.web.deps import open_db
 from threatcull.web.routes import feeds
 
 PLAIN_SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
@@ -26,7 +26,7 @@ HOSTS_SPEC = OutputSpec("dom-hosts", "domain", frozenset({"malicious"}), "high",
 
 def _seed(tmp_path: Path, spec: OutputSpec, body: str) -> str:
     """Create ``spec``, write and "publish" its file; return its Feed Token."""
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         token = create_output(conn, spec)
         out_dir = tmp_path / "outputs"
@@ -41,7 +41,7 @@ def _seed(tmp_path: Path, spec: OutputSpec, body: str) -> str:
 
 def _create_unpublished(tmp_path: Path, spec: OutputSpec) -> str:
     """Create ``spec`` (a Feed Token exists) but never write/publish its file."""
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return create_output(conn, spec)
     finally:

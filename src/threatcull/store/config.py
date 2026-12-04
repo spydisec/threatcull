@@ -9,11 +9,10 @@ restore keeps feed URLs and API tokens working; the import adopts them only on r
 
 from __future__ import annotations
 
-import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,18 +20,16 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from threatcull.catalog import LEGACY_FIELDS, Category, SourceRole
-from threatcull.clock import ts
+from threatcull.clock import is_ts, ts
 from threatcull.indicators import SourceKind
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
-    TOKEN_HASH,
-    OutputFormat,
     OutputSpec,
     create_output,
     feed_token_hashes,
@@ -40,16 +37,17 @@ from threatcull.store.outputs import (
     set_feed_token_hash,
     update_output,
 )
-from threatcull.store.settings import load_settings, save_settings
+from threatcull.store.settings import INT_BOUNDS, load_settings, save_settings
 from threatcull.store.sources import (
     add_custom_source,
     list_sources,
     set_enabled,
     update_custom_source,
 )
+from threatcull.store.token_hashes import is_token_hash
+from threatcull.tiers import Tier
 
 CONFIG_VERSION = 1
-_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00")
 MAX_CONFIG_BYTES = 1024 * 1024
 API_TOKEN_RESTORE_COMMAND = "threatcull config import --restore-tokens"  # noqa: S105 (a command)
 FEEDS_EMPTY_NOTE = (
@@ -135,17 +133,29 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class _SettingsIn(_Strict):
-    """Any subset of the Settings fields; the rest keep their current values."""
+def _bounded(name: str) -> Any:
+    """An optional whole-number field limited to the Settings bounds for ``name``."""
+    low, high = INT_BOUNDS[name]
+    return Field(default=None, ge=low, le=high)
 
-    active_window_days: int | None = Field(default=None, ge=1, le=365)
-    retention_days: int | None = Field(default=None, ge=1, le=3650)
-    stale_after_hours: int | None = Field(default=None, ge=1, le=8760)
-    tier_high: int | None = Field(default=None, ge=1, le=100)
-    tier_medium: int | None = Field(default=None, ge=1, le=100)
+
+class _SettingsIn(_Strict):
+    """Any subset of the Settings fields; the rest keep their current values.
+
+    Settings owns every bound. The whole-number fields take their limits from
+    ``INT_BOUNDS`` so a file gets a message naming the field, and ``apply_config``
+    builds a Settings from the merged values, which checks the ratios and the rules
+    that link two fields.
+    """
+
+    active_window_days: int | None = _bounded("active_window_days")
+    retention_days: int | None = _bounded("retention_days")
+    stale_after_hours: int | None = _bounded("stale_after_hours")
+    tier_high: int | None = _bounded("tier_high")
+    tier_medium: int | None = _bounded("tier_medium")
     max_shrink: float | None = None
     max_stale_ratio: float | None = None
-    frozen_after_days: int | None = Field(default=None, ge=1, le=3650)
+    frozen_after_days: int | None = _bounded("frozen_after_days")
 
 
 class _CustomSourceIn(_Strict):
@@ -228,7 +238,7 @@ class _NoAliasLoader(yaml.SafeLoader):
 def parse_config(data: bytes) -> ConfigDocument:
     """Validate a configuration file; raises ``ConfigError`` for a file ThreatCull refuses."""
     if len(data) > MAX_CONFIG_BYTES:
-        raise ConfigError("the file is larger than 1 MiB")
+        raise ConfigError(f"the file is larger than {MAX_CONFIG_BYTES // (1024 * 1024)} MiB")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -269,7 +279,7 @@ def apply_config(
     restore_api_tokens: bool = False,
     outputs_dir: Path | None = None,
 ) -> ImportResult:
-    """Merge ``doc`` into the database in one transaction; never deletes anything.
+    """Merge ``doc`` into the database in one transaction; no Source, Output or entry is deleted.
 
     ``url_check`` returns why a custom Source URL is refused (the web UI confines
     ``file://`` URLs to the imports directory); the CLI passes none. ``restore_tokens``
@@ -416,7 +426,7 @@ def _apply_outputs(
             result.skipped.append(f"skipped Output {item.name}: {exc}")
             continue
         token_hash = item.feed_token_hash if restore_tokens else None
-        if token_hash is not None and not TOKEN_HASH.fullmatch(token_hash):
+        if token_hash is not None and not is_token_hash(token_hash):
             result.skipped.append(
                 f"skipped Feed Token for Output {spec.name}: the hash must be 64 lowercase "
                 "hex characters"
@@ -452,7 +462,7 @@ def _apply_outputs(
 def _apply_api_tokens(conn: sqlite3.Connection, doc: ConfigDocument, result: ImportResult) -> None:
     for item in doc.api_tokens:
         label = f"skipped API token {item.name}: "
-        if not _is_timestamp(item.created_at):
+        if not is_ts(item.created_at):
             result.skipped.append(
                 label + "created_at must be a UTC timestamp like 2026-01-31T12:00:00+00:00"
             )
@@ -468,17 +478,6 @@ def _apply_api_tokens(conn: sqlite3.Connection, doc: ConfigDocument, result: Imp
             result.skipped.append(label + str(exc))
         else:
             result.restored.append(f"restored API token {item.name} for user {item.user}")
-
-
-def _is_timestamp(value: str) -> bool:
-    """True for exactly what ``ts()`` writes: UTC, ISO-8601, second precision."""
-    if not _TIMESTAMP.fullmatch(value):
-        return False
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    return parsed.utcoffset() is not None and ts(parsed.astimezone(UTC)) == value
 
 
 def _yaml_problem(exc: yaml.YAMLError) -> str:

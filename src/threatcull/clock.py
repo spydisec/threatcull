@@ -5,10 +5,20 @@ Stored times stay UTC. Only the web UI converts them, to the zone in ``TZ``.
 """
 
 import os
+import re
 from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo
 
 TZ_ENV_VAR = "TZ"
+
+TS_FORMAT = "%Y-%m-%dT%H:%M:%S+00:00"
+"""The text form of every stored timestamp, as a strftime format.
+
+Python and SQLite both read it, so SQL that turns a stored epoch into text writes the
+same form as :func:`ts`.
+"""
+
+_TS_SHAPE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00")
 
 
 def utcnow() -> datetime:
@@ -16,9 +26,22 @@ def utcnow() -> datetime:
 
 
 def ts(dt: datetime) -> str:
+    """``dt`` as stored text in the form ``TS_FORMAT`` names."""
     if dt.tzinfo is None:
         raise ValueError("timestamps need a timezone")
+    # isoformat writes TS_FORMAT for a UTC time, and pads the year to four digits.
     return dt.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def is_ts(value: str) -> bool:
+    """True for exactly the text :func:`ts` writes: a real UTC time, second precision."""
+    if not _TS_SHAPE.fullmatch(value):
+        return False
+    try:
+        datetime.strptime(value, TS_FORMAT)  # noqa: DTZ007 - the format fixes UTC
+    except ValueError:
+        return False
+    return True
 
 
 def epoch(dt: datetime) -> int:

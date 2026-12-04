@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import re
@@ -12,15 +11,15 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, overload
+from typing import overload
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind, SourceKind
-from threatcull.policy.scoring import Tier
+from threatcull.outputs.formats import FORMATS, OutputFormat
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
+from threatcull.store.token_hashes import hash_token, is_token_hash
+from threatcull.tiers import Tier
 
-OutputFormat = Literal["plain", "hosts", "adguard", "rpz", "csv", "json"]
-DOMAIN_ONLY_FORMATS: frozenset[str] = frozenset({"hosts", "adguard", "rpz"})
 # Indicator kinds each Output kind publishes. Blocklisted CIDR ranges are left out:
 # one listed /16 would block 65,536 addresses, most of them innocent. Allowlist
 # ranges still apply to every address inside them.
@@ -32,8 +31,6 @@ OUTPUT_INDICATOR_KINDS: dict[str, tuple[IndicatorKind, ...]] = {
 # (e.g. the web layer's /o/{name} route, before it ever touches the
 # database) can reuse this exact pattern instead of duplicating it.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-# A stored Feed Token hash: lowercase hex SHA-256.
-TOKEN_HASH = re.compile(r"[0-9a-f]{64}")
 _IP_CATEGORIES = frozenset({"malicious", "c2", "scanner"})
 
 
@@ -54,7 +51,7 @@ class OutputSpec:
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
             raise ValueError(f"Output name {self.name!r} must be lowercase letters, digits, dashes")
-        if self.kind == "ip" and self.format in DOMAIN_ONLY_FORMATS:
+        if self.kind == "ip" and FORMATS[self.format].domain_only:
             raise ValueError(f"Output format {self.format} only suits domain Outputs")
         if not self.categories:
             raise ValueError("an Output needs at least one category")
@@ -76,10 +73,6 @@ DEFAULT_OUTPUTS: tuple[OutputSpec, ...] = (
     OutputSpec("domains-spam", "domain", frozenset({"spam"}), "low", None, "plain"),
     OutputSpec("domains-ads", "domain", frozenset({"ads_tracking"}), "low", None, "plain"),
 )
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _insert_output(conn: sqlite3.Connection, spec: OutputSpec, token_hash: str) -> None:
@@ -104,7 +97,7 @@ def _insert_output(conn: sqlite3.Connection, spec: OutputSpec, token_hash: str) 
 
 def _create_with_new_token(conn: sqlite3.Connection, spec: OutputSpec) -> str:
     token = secrets.token_urlsafe(24)
-    _insert_output(conn, spec, _hash(token))
+    _insert_output(conn, spec, hash_token(token))
     return token
 
 
@@ -123,7 +116,7 @@ def create_output(
     """
     if token_hash is None:
         return _create_with_new_token(conn, spec)
-    if not TOKEN_HASH.fullmatch(token_hash):
+    if not is_token_hash(token_hash):
         raise ValueError("a Feed Token hash must be 64 lowercase hex characters")
     _insert_output(conn, spec, token_hash)
     return None
@@ -168,7 +161,7 @@ def get_output(conn: sqlite3.Connection, name: str) -> OutputSpec:
 def rotate_token(conn: sqlite3.Connection, name: str) -> str:
     get_output(conn, name)
     token = secrets.token_urlsafe(24)
-    conn.execute("UPDATE outputs SET feed_token_hash = ? WHERE name = ?", (_hash(token), name))
+    conn.execute("UPDATE outputs SET feed_token_hash = ? WHERE name = ?", (hash_token(token), name))
     return token
 
 
@@ -179,7 +172,7 @@ def feed_token_hashes(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def set_feed_token_hash(conn: sqlite3.Connection, name: str, token_hash: str) -> None:
-    if not TOKEN_HASH.fullmatch(token_hash):
+    if not is_token_hash(token_hash):
         raise ValueError("a Feed Token hash must be 64 lowercase hex characters")
     get_output(conn, name)
     conn.execute("UPDATE outputs SET feed_token_hash = ? WHERE name = ?", (token_hash, name))
@@ -209,7 +202,7 @@ def update_output(conn: sqlite3.Connection, spec: OutputSpec) -> None:
 
 def verify_token(conn: sqlite3.Connection, name: str, token: str) -> bool:
     row = conn.execute("SELECT feed_token_hash FROM outputs WHERE name = ?", (name,)).fetchone()
-    return row is not None and hmac.compare_digest(row["feed_token_hash"], _hash(token))
+    return row is not None and hmac.compare_digest(row["feed_token_hash"], hash_token(token))
 
 
 def record_published(

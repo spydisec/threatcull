@@ -39,10 +39,10 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from threatcull.clock import utcnow
+from threatcull.store.db import open_database
 from threatcull.store.errors import NotFoundError
 from threatcull.store.runs import last_run
 from threatcull.store.sources import Source, get_source, list_sources
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 
 COMPILE_JOB_ID = "compile"
@@ -156,7 +156,7 @@ class Scheduler:
         """Scan the Sources, time the first Compile, then start the background thread."""
         self.rescan()
         now = utcnow()
-        conn = open_db(self.data_dir)
+        conn = open_database(self.data_dir)
         try:
             last = last_run(conn, "compile")
         finally:
@@ -181,6 +181,11 @@ class Scheduler:
         if self.scheduler.running:
             self.scheduler.shutdown(wait=False)
 
+    @property
+    def running(self) -> bool:
+        """Whether the background thread is running (between ``start`` and ``shutdown``)."""
+        return bool(self.scheduler.running)
+
     def rescan(self, *, catch_up: bool = True) -> None:
         """Add, update and remove per-Source Fetch jobs to match the enabled Sources.
 
@@ -196,7 +201,7 @@ class Scheduler:
           now, at most an hour. Enabling several Sources in a row then starts
           no Fetches; Run now fetches them all at once.
         """
-        conn = open_db(self.data_dir)
+        conn = open_database(self.data_dir)
         try:
             wanted = {fetch_job_id(s.id): s for s in list_sources(conn, enabled_only=True)}
         finally:
@@ -315,7 +320,7 @@ class Scheduler:
 
     def _source_host(self, source_id: str) -> str | None:
         """The host an http(s) Source is fetched from, else ``None``."""
-        conn = open_db(self.data_dir)
+        conn = open_database(self.data_dir)
         try:
             url = get_source(conn, source_id).url
         except NotFoundError:

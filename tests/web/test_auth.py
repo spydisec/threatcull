@@ -9,13 +9,15 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login
+from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login, replace_services
 from threatcull.store import users
+from threatcull.store.db import open_database
 from threatcull.store.users import set_password
 from threatcull.web.app import create_app
-from threatcull.web.deps import check_csrf, open_db
+from threatcull.web.deps import check_csrf
+from threatcull.web.login_limits import LoginRateLimiter, rate_limit_key
 from threatcull.web.routes import auth
-from threatcull.web.security import LoginRateLimiter
+from threatcull.web.services import app_services
 
 GENERIC_FAILURE = "Wrong username or password"
 
@@ -26,6 +28,16 @@ class FakeClock:
 
     def __call__(self) -> float:
         return self.now
+
+
+def _attempts(limiter: LoginRateLimiter, ip: str) -> int:
+    """Attempts ``limiter`` holds for ``ip``'s key (its /64 for IPv6)."""
+    return len(limiter._attempts.get(rate_limit_key(ip), ()))
+
+
+def _tracked(limiter: LoginRateLimiter) -> int:
+    """How many keys ``limiter`` tracks."""
+    return len(limiter._attempts)
 
 
 def _post_login(client: TestClient, password: str, *, username: str = ADMIN_USER) -> int:
@@ -290,7 +302,7 @@ def test_rate_limit_lifts_after_the_window(client: TestClient, admin: str) -> No
     clock = FakeClock()
     app = client.app
     assert isinstance(app, FastAPI)
-    app.state.login_limiter = LoginRateLimiter(clock=clock)
+    replace_services(app, login_limiter=LoginRateLimiter(clock=clock))
     for _ in range(5):
         assert _post_login(client, "wrong password!!") == 401
     assert _post_login(client, ADMIN_PASSWORD) == 429
@@ -304,7 +316,7 @@ def test_a_login_refused_as_busy_does_not_use_up_an_attempt(
     app = client.app
     assert isinstance(app, FastAPI)
     slots = threading.BoundedSemaphore(1)
-    app.state.login_verify_slots = slots
+    replace_services(app, login_verify_slots=slots)
     monkeypatch.setattr(auth, "VERIFY_WAIT_SECONDS", 0.01)
     assert slots.acquire()  # every password check slot is taken
     for _ in range(6):
@@ -340,7 +352,7 @@ def test_limiter_success_clears_the_ip() -> None:
     assert limiter.try_begin("10.0.0.1")
     assert not limiter.try_begin("10.0.0.1")
     limiter.succeeded("10.0.0.1")
-    assert limiter.attempts("10.0.0.1") == 0
+    assert _attempts(limiter, "10.0.0.1") == 0
     assert limiter.try_begin("10.0.0.1")
 
 
@@ -355,16 +367,16 @@ def test_limiter_admits_at_most_max_attempts_under_concurrency() -> None:
     with ThreadPoolExecutor(max_workers=32) as pool:
         admitted = sum(pool.map(attempt, range(32)))
     assert admitted == 5
-    assert limiter.attempts("10.0.0.1") == 5
+    assert _attempts(limiter, "10.0.0.1") == 5
 
 
 def test_limiter_caps_tracked_ips_evicting_the_oldest() -> None:
     limiter = LoginRateLimiter(max_tracked=3)
     for ip in ("10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"):
         assert limiter.try_begin(ip)
-    assert limiter.tracked() == 3
-    assert limiter.attempts("10.0.0.1") == 0  # evicted
-    assert limiter.attempts("10.0.0.4") == 1
+    assert _tracked(limiter) == 3
+    assert _attempts(limiter, "10.0.0.1") == 0  # evicted
+    assert _attempts(limiter, "10.0.0.4") == 1
 
 
 def test_limiter_sweeps_expired_ips_at_most_once_per_interval() -> None:
@@ -374,10 +386,10 @@ def test_limiter_sweeps_expired_ips_at_most_once_per_interval() -> None:
         assert limiter.try_begin(f"10.0.0.{i}")
     clock.now += 301  # all 100 expired, but no sweep is due yet
     assert limiter.try_begin("192.0.2.1")
-    assert limiter.tracked() == 101
+    assert _tracked(limiter) == 101
     clock.now += 300  # 601s since the last sweep: this call sweeps
     assert limiter.try_begin("192.0.2.2")
-    assert limiter.tracked() == 1
+    assert _tracked(limiter) == 1
 
 
 # --- concurrency through the app ------------------------------------------------
@@ -434,7 +446,7 @@ def test_password_verifications_never_exceed_the_concurrency_bound(
 
     monkeypatch.setattr(auth, "verify_user", slow_verify)
     app = create_app(tmp_path, start_scheduler=False)
-    app.state.login_limiter = LoginRateLimiter(max_failures=1000)
+    replace_services(app, login_limiter=LoginRateLimiter(max_failures=1000))
     clients = [TestClient(app) for _ in range(16)]
     tokens = [csrf_from(c.get("/login").text) for c in clients]
 
@@ -457,8 +469,8 @@ def test_login_is_429_when_no_verification_slot_frees_up(
     monkeypatch.setattr(auth, "VERIFY_WAIT_SECONDS", 0.01)
     app = client.app
     assert isinstance(app, FastAPI)
-    app.state.login_verify_slots = threading.BoundedSemaphore(1)
-    app.state.login_verify_slots.acquire()
+    replace_services(app, login_verify_slots=threading.BoundedSemaphore(1))
+    app_services(app).login_verify_slots.acquire()
     token = csrf_from(client.get("/login").text)
     response = client.post(
         "/login", data={"username": admin, "password": ADMIN_PASSWORD, "csrf": token}
@@ -475,7 +487,7 @@ def test_session_ends_when_the_password_changes(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     assert client.get("/api/v1/me").status_code == 200
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
     finally:
@@ -489,7 +501,7 @@ def test_session_ends_when_the_password_changes(
 def test_session_ends_when_the_user_is_deleted(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("DELETE FROM users WHERE username = ?", (ADMIN_USER,))
     finally:
@@ -499,7 +511,7 @@ def test_session_ends_when_the_user_is_deleted(
 
 
 def test_a_rejected_session_is_cleared(client: TestClient, logged_in: str, tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
         client.get("/api/v1/me")
@@ -525,7 +537,7 @@ def test_ipv6_addresses_in_one_slash_64_share_one_budget() -> None:
         assert limiter.try_begin(f"2001:db8:1:2{host}")
     # A fresh address from the same /64 (one host can pick any of 2**64) is still blocked.
     assert not limiter.try_begin("2001:db8:1:2:ffff:ffff:ffff:ffff")
-    assert limiter.attempts("2001:db8:1:2::abcd") == 3
+    assert _attempts(limiter, "2001:db8:1:2::abcd") == 3
     # Another /64 has its own budget.
     assert limiter.try_begin("2001:db8:1:3::1")
 

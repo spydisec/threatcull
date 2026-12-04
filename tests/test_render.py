@@ -6,16 +6,15 @@ from dataclasses import replace
 
 import pytest
 
+from tests.factories import render
+from threatcull.outputs.formats import LINE_FORMATS, OutputFormat
 from threatcull.outputs.render import (
-    LINE_FORMATS,
     Attribution,
     RenderContext,
     entry,
     line,
-    render,
 )
 from threatcull.policy.scoring import ScoredIndicator
-from threatcull.store.outputs import OutputFormat
 
 ITEMS = [
     ScoredIndicator(

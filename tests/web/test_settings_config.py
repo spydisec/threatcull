@@ -5,19 +5,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
+from fastapi import UploadFile
 from fastapi.testclient import TestClient
 
 from tests.test_compiling import _setup
 from threatcull.cli import main
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
+from threatcull.store import config
 from threatcull.store.api_tokens import create_api_token, verify_api_token
 from threatcull.store.config import dump_config
-from threatcull.store.db import connect
+from threatcull.store.db import connect, open_database
 from threatcull.store.outputs import rotate_token, verify_token
 from threatcull.store.users import create_user
-from threatcull.web.deps import open_db
+from threatcull.web.routes import settings as settings_routes
+from threatcull.web.routes._pages_common import read_upload
 
 
 def test_export_needs_a_login(client: TestClient) -> None:
@@ -77,6 +81,42 @@ def test_import_refuses_a_bad_file_with_a_400(client: TestClient, logged_in: str
     assert "threatcull_config" in response.text
 
 
+def test_import_reads_the_file_up_to_the_configuration_limit(
+    client: TestClient, logged_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The import reads its upload with the configuration limit, not the list-file limit.
+    limits: list[int] = []
+
+    def spy(file: UploadFile | None, limit: int) -> bytes:
+        limits.append(limit)
+        return read_upload(file, limit)
+
+    monkeypatch.setattr(settings_routes, "read_upload", spy)
+    response = client.post(
+        "/settings/import",
+        data={"csrf": logged_in},
+        files={"file": ("config.yaml", _NEW_OUTPUT, "application/yaml")},
+    )
+    assert response.status_code == 200
+    assert "created Output partner-ips" in response.text
+    assert limits == [config.MAX_CONFIG_BYTES]
+
+
+def test_import_refuses_a_file_over_the_configuration_limit(
+    client: TestClient, logged_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_routes, "MAX_CONFIG_BYTES", 64)
+    monkeypatch.setattr(config, "MAX_CONFIG_BYTES", 64)
+    response = client.post(
+        "/settings/import",
+        data={"csrf": logged_in},
+        files={"file": ("config.yaml", _NEW_OUTPUT, "application/yaml")},
+    )
+    assert response.status_code == 400
+    assert "the file is larger than" in response.text
+    assert "pay.example.com" not in client.get("/allowlist").text
+
+
 def test_import_needs_the_csrf_token(client: TestClient, logged_in: str) -> None:
     response = client.post(
         "/settings/import",
@@ -115,7 +155,7 @@ def test_settings_says_the_next_compile_counts_the_sightings(
 def test_settings_shows_the_sightings_counted_at_the_last_compile(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow())
@@ -147,7 +187,7 @@ def _backup_with_rotated_token(tmp_path: Path) -> tuple[bytes, str]:
 
 
 def _token_ok(tmp_path: Path, raw: str) -> bool:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return verify_token(conn, "ip-high", raw)
     finally:
@@ -206,7 +246,7 @@ def test_web_restore_never_restores_api_tokens(
     assert response.status_code == 200
     assert "skipped API tokens" in response.text
     assert "threatcull config import --restore-tokens" in response.text
-    web = open_db(tmp_path)
+    web = open_database(tmp_path)
     try:
         assert verify_api_token(web, raw_api, now=utcnow()) is None
     finally:

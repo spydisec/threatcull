@@ -10,7 +10,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from threatcull.catalog import CatalogEntry, feed_label, shipped_catalog
+from threatcull.catalog import CatalogEntry, shipped_catalog
+from threatcull.source_urls import feed_label
 from threatcull.web.dashboard import CATEGORY_LABELS
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "CATALOG.md"

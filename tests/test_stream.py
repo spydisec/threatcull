@@ -5,18 +5,15 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
-from tests.factories import apply_listing, make_entry
+from tests.factories import all_scored, apply_listing, make_entry, render
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.outputs.files import output_path
-from threatcull.outputs.render import Attribution, RenderContext, render
-from threatcull.outputs.select import select
-from threatcull.outputs.stream import _public_url
+from threatcull.outputs.render import Attribution, RenderContext
 from threatcull.policy.allowlist import Allowlist
-from threatcull.policy.scoring import scored_indicators
+from threatcull.policy.scoring import ScoredIndicator
+from threatcull.source_urls import public_url
 from threatcull.store.allowlist import add_entry, builtin_entries, operator_entries
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs
 from threatcull.store.settings import load_settings
@@ -127,18 +124,35 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
         create_output(conn, spec)
 
 
+_TIER_RANK = {"low": 1, "medium": 2, "high": 3}
+
+
+def _reference_select(scored: list[ScoredIndicator], spec: OutputSpec) -> list[ScoredIndicator]:
+    """The selection rule written in plain Python, independent of the SQL in outputs.stream."""
+    chosen = [
+        item
+        for item in scored
+        if item.kind == spec.kind
+        and _TIER_RANK[item.tier] >= _TIER_RANK[spec.min_tier]
+        and item.categories & spec.categories
+    ]
+    chosen.sort(key=lambda item: item.value)
+    chosen.sort(key=lambda item: (item.score, item.last_seen), reverse=True)
+    return chosen[: spec.max_entries] if spec.max_entries else chosen
+
+
 def _expected(conn: sqlite3.Connection, now: datetime, out_dir: Path) -> dict[Path, str]:
     settings = load_settings(conn)
     allowlist = Allowlist([*operator_entries(conn), *builtin_entries(conn)])
     kept = [
         item
-        for item in scored_indicators(conn, now=now, settings=settings)
+        for item in all_scored(conn, now=now, settings=settings)
         if allowlist.match(item.value, item.kind) is None
     ]
     sources = {source.id: source for source in list_sources(conn)}
     expected: dict[Path, str] = {}
     for spec in list_outputs(conn):
-        items = select(kept, spec)
+        items = _reference_select(kept, spec)
         contributing = sorted(
             {sid for item in items for sid in item.source_ids}, key=lambda s: sources[s].name
         )
@@ -146,7 +160,7 @@ def _expected(conn: sqlite3.Connection, now: datetime, out_dir: Path) -> dict[Pa
             output_name=spec.name,
             generated_at=ts(now),
             attributions=tuple(
-                Attribution(sources[s].name, _public_url(sources[s].url)) for s in contributing
+                Attribution(sources[s].name, public_url(sources[s].url)) for s in contributing
             ),
             source_names={s.id: s.name for s in sources.values()},
         )
@@ -170,19 +184,3 @@ def test_streamed_compile_matches_in_memory_render(
     assert report.counts["ip-csv"] == 4
     assert report.counts["ip-empty"] == 0
     assert sorted(p.name for p in out_dir.iterdir()) == sorted(p.name for p in expected)
-
-
-@pytest.mark.parametrize(
-    ("url", "published"),
-    [
-        (
-            "https://user:secret@feeds.example:8443/list.txt?token=abc#x",
-            "https://feeds.example:8443/list.txt",
-        ),
-        ("https://feeds.example/list.txt", "https://feeds.example/list.txt"),
-        ("file:///data/imports/x.txt", "local file"),
-        ("https://[broken/list.txt", "(feed URL hidden)"),
-    ],
-)
-def test_published_feed_urls_carry_no_secrets(url: str, published: str) -> None:
-    assert _public_url(url) == published

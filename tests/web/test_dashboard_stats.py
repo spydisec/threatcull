@@ -15,9 +15,9 @@ from tests.test_compiling import _setup
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
-from threatcull.policy.stats import CompileStats, SourceShare
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec
-from threatcull.store.runs import Run, compile_history
+from threatcull.store.runs import CompileStats, Run, SourceShare, compile_history
 from threatcull.store.settings import load_settings, save_settings
 from threatcull.web.dashboard import (
     FUNNEL_WIDTH,
@@ -29,7 +29,6 @@ from threatcull.web.dashboard import (
     output_changes,
     source_rows,
 )
-from threatcull.web.deps import open_db
 
 STATS = CompileStats(
     listed=900,
@@ -43,7 +42,7 @@ STATS = CompileStats(
 
 
 def _run(stamp: str, stats: CompileStats) -> Run:
-    return Run(1, "compile", None, stamp, stamp, "ok", {}, None, (), stats.to_json())
+    return Run(1, "compile", None, stamp, stamp, "ok", {}, None, (), stats)
 
 
 def test_funnel_scales_every_step_against_what_was_received() -> None:
@@ -114,11 +113,12 @@ def test_chart_labels_and_days_follow_tz(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_health_reports_the_worst_problem_first() -> None:
     ok = _run("2026-09-25T09:00:00+00:00", STATS)
-    assert health(None, [], 0).label == "No Compile yet"
-    assert health(ok, [], 0) == Health("ok", "Pipeline healthy")
-    assert health(ok, [], 2).tone == "warn"
+    assert health(None, 0, 0).label == "No Compile yet"
+    assert health(ok, 0, 0) == Health("ok", "Pipeline healthy")
+    assert health(ok, 0, 2).tone == "warn"
+    assert health(ok, 1, 0).label == "Sources need attention: 1 failing"
     blocked = Run(2, "compile", None, "t", "t", "blocked", {}, None)
-    assert health(blocked, [], 0).label == "Compile blocked by the Shrink Guard"
+    assert health(blocked, 0, 0).label == "Compile blocked by the Shrink Guard"
 
 
 def test_output_changes_compare_the_last_two_compiles() -> None:
@@ -138,7 +138,7 @@ def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     assert "No Compile has run yet" in client.get("/").text
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow() - timedelta(minutes=5))
@@ -157,7 +157,7 @@ def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
 def test_the_tier_legend_follows_the_tier_settings(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         save_settings(conn, replace(load_settings(conn), tier_high=4, tier_medium=2))
@@ -181,7 +181,7 @@ def test_dashboard_fragment_is_only_the_dashboard_body(client: TestClient, logge
 def test_a_blocked_compile_explains_itself_and_links_to_force_compile(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         now = utcnow()
         _setup(conn, now)
@@ -211,7 +211,7 @@ def test_a_fresh_install_offers_run_now_for_the_first_compile(
 def test_one_compile_already_draws_the_trend_charts(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow())
@@ -226,13 +226,13 @@ def test_one_compile_already_draws_the_trend_charts(
 
 def test_health_warns_about_frozen_sources() -> None:
     ok = _run("2026-09-25T09:00:00+00:00", STATS)
-    assert health(ok, [], 0, frozen=2) == Health("warn", "Sources need attention: 2 frozen")
+    assert health(ok, 0, 0, frozen=2) == Health("warn", "Sources need attention: 2 frozen")
 
 
 def test_dashboard_counts_frozen_sources(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow())

@@ -22,9 +22,9 @@
   <p><strong>Copy it now: refreshing this page won't show it again.</strong></p>
   {% endif %}
   <p class="muted">Feed URL (query string)</p>
-  {{ copy_field("reveal-query", base_url ~ "o/" ~ revealed_name ~ "?token=" ~ revealed_token, "Feed URL with the token in the query string") }}
+  {{ copy_field("reveal-query", feed_url(base_url, revealed_name, revealed_token), "Feed URL with the token in the query string") }}
   <p class="muted">Feed URL (path segment)</p>
-  {{ copy_field("reveal-path", base_url ~ "o/" ~ revealed_name ~ "/" ~ revealed_token, "Feed URL with the token in the path") }}
+  {{ copy_field("reveal-path", feed_url(base_url, revealed_name, revealed_token, "path"), "Feed URL with the token in the path") }}
 </section>
 {% endif %}
 
@@ -42,7 +42,7 @@
       {% for output in outputs %}
       <tr>
         <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }}</span>
-          <div class="sub mono feed-url">{{ base_url }}o/{{ output.name }}?token=&lt;feed-token&gt;</div></td>
+          <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div></td>
         <td data-label="Min Tier">{{ output.min_tier }}</td>
         <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
         <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "never" }}</td>
@@ -50,7 +50,7 @@
         <td class="actions">
           {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
           <form method="post" action="/outputs/{{ output.name }}/rotate">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {{ csrf_input() }}
             <button type="submit" class="btn-secondary btn-small">Rotate token</button>
           </form>
         </td>
@@ -70,7 +70,7 @@
   <p class="error">{{ create_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/outputs">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label>Name
       <input type="text" name="name" placeholder="my-output" required>
     </label>

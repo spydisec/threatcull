@@ -13,22 +13,14 @@ from typing import Literal
 
 from threatcull.catalog import CatalogEntry
 from threatcull.fetcher import Fetcher, FetchError
-from threatcull.fetching import looks_like_html
-from threatcull.indicators import SourceKind, normalize
-from threatcull.parsers import ParseError, SourceFormat, parse
+from threatcull.fetching import scan
+from threatcull.parsers import ParseError
+from threatcull.store.sources import ParseDefinition
 
 ProblemKind = Literal["download", "parse", "html", "empty"]
 
-
-@dataclass(frozen=True)
-class Feed:
-    """What probe_feed needs: enough to download and parse a list."""
-
-    url: str
-    format: SourceFormat
-    kind: SourceKind
-    csv_column: int = 0
-    json_keys: tuple[str, ...] = ()
+# What probe_feed needs: enough to download and parse a list.
+Feed = ParseDefinition
 
 
 @dataclass(frozen=True)
@@ -66,26 +58,20 @@ def probe_feed(entry: Feed | CatalogEntry, fetch: Fetcher) -> FeedProbe:
         result = fetch(entry.url, etag=None, last_modified=None)
     except FetchError as exc:
         return FeedProbe(0, 0, str(exc))
+    if isinstance(entry, CatalogEntry):
+        entry = ParseDefinition.of(entry)
     try:
-        if looks_like_html(entry.format, result):
+        listed = scan(result, entry)
+        if listed.html:
             return FeedProbe(0, 0, None, html=True)
         kept: set[str] = set()
-        valid = rejected = 0
-        for raw in parse(
-            entry.format,
-            result.text_stream(),
-            csv_column=entry.csv_column,
-            json_keys=entry.json_keys,
-        ):
-            indicator = normalize(raw, entry.kind)
-            if indicator is None:
-                rejected += 1
-            else:
-                valid += 1  # every valid line, duplicates included, as before
-                kept.add(indicator.value)
+        valid = 0
+        for indicator in listed:
+            valid += 1  # every valid line, duplicates included, as before
+            kept.add(indicator.value)
     except ParseError as exc:
         return FeedProbe(0, 0, None, parse_error=str(exc))
     finally:
         result.close()
     digest = hashlib.sha256("\n".join(sorted(kept)).encode()).hexdigest() if kept else ""
-    return FeedProbe(valid, rejected, None, set_sha256=digest)
+    return FeedProbe(valid, listed.invalid, None, set_sha256=digest)

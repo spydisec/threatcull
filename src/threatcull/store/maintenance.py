@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Database upkeep the Compile runs when it finishes.
+"""Database upkeep: the steps a Compile runs when it finishes, and ``db compact``.
 
-Both steps are best effort: a failure is logged and never fails the Compile.
+The Compile's steps are best effort: a failure is logged and never fails the Compile.
 """
 
 from __future__ import annotations
@@ -10,10 +10,12 @@ import logging
 import sqlite3
 
 # PRAGMA optimize reads at most this many rows per index when it re-analyses,
-# so its cost stays small however many Sightings there are. (A PRAGMA takes no
-# parameters, hence the literal.)
+# so its cost stays small however many Sightings there are. A PRAGMA takes no
+# parameters, so the statement is built once from the constant.
 ANALYSIS_LIMIT = 1000
-_SET_ANALYSIS_LIMIT = "PRAGMA analysis_limit = 1000"
+_SET_ANALYSIS_LIMIT = f"PRAGMA analysis_limit = {ANALYSIS_LIMIT:d}"
+# Moves the write-ahead log into the database and empties the log file.
+_EMPTY_WRITE_AHEAD_LOG = "PRAGMA wal_checkpoint(TRUNCATE)"
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +41,17 @@ def trim_write_ahead_log(conn: sqlite3.Connection) -> None:
     as busy, and the next Compile tries again.
     """
     try:
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.execute(_EMPTY_WRITE_AHEAD_LOG)
     except sqlite3.Error:
         log.warning("emptying the write-ahead log after the Compile failed", exc_info=True)
+
+
+def compact(conn: sqlite3.Connection) -> None:
+    """Rewrite the database file without the space deleted rows left, then empty the log.
+
+    SQLite builds the compacted copy next to the database before it replaces it, so the
+    disk needs room for a second copy. The caller keeps every other connection away.
+    Unlike the Compile's upkeep, a failure raises ``sqlite3.Error``.
+    """
+    conn.execute("VACUUM")
+    conn.execute(_EMPTY_WRITE_AHEAD_LOG)

@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, record_published
-from threatcull.store.runs import CompileCounts, finish_run, start_run
+from threatcull.store.runs import CompileCounts, HomeHit, finish_run, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 SOURCE = make_entry(id="test-source", name="Test Source", default_enabled=True)
 OUTPUT_SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
@@ -74,7 +74,7 @@ SETTINGS_KEYS = {
 
 
 def _seed(tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(conn, [SOURCE])
         create_output(conn, OUTPUT_SPEC)
@@ -161,6 +161,33 @@ def test_api_runs_returns_exactly_the_allow_listed_keys(
     assert set(body[0].keys()) == RUN_KEYS
 
 
+def test_api_runs_show_counts_and_own_network_hits(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        run_id = start_run(conn, "compile", now=utcnow())
+        finish_run(
+            conn,
+            run_id,
+            "ok",
+            now=utcnow(),
+            counts=CompileCounts(outputs={"ip-high": 3}, home_hits=2),
+            home_hits=[HomeHit("45.9.0.0/16", ("b",)), HomeHit("45.9.20.3", ("a", "b"))],
+        )
+        fetch_id = start_run(conn, "fetch", now=utcnow(), source_id="a")
+        finish_run(conn, fetch_id, "not_modified", now=utcnow())
+    finally:
+        conn.close()
+    compile_run, fetch_run = sorted(client.get("/api/v1/runs").json(), key=lambda r: r["id"])
+    assert compile_run["counts"] == {"ip-high": 3, "home_hits": 2}
+    assert compile_run["home_hits"] == [
+        {"value": "45.9.0.0/16", "source_ids": ["b"]},
+        {"value": "45.9.20.3", "source_ids": ["a", "b"]},
+    ]
+    assert (fetch_run["counts"], fetch_run["home_hits"]) == ({}, [])
+
+
 @pytest.mark.parametrize("limit", [0, 201, -1])
 def test_api_runs_limit_out_of_range_is_422(client: TestClient, logged_in: str, limit: int) -> None:
     response = client.get("/api/v1/runs", params={"limit": limit})
@@ -221,7 +248,7 @@ def test_api_sources_reports_a_frozen_source(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     _seed(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute(
             "UPDATE sources SET last_success_at = ?, last_changed_at = '2021-10-06T00:00:00+00:00'",

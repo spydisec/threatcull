@@ -28,13 +28,13 @@ from threatcull.backup import (
 from threatcull.catalog import Category, SourceRole, load_catalog
 from threatcull.catalog_update import (
     DEFAULT_CATALOG_URL,
-    MAX_CATALOG_BYTES,
     active_catalog,
     apply_update,
     download_catalog,
+    read_catalog_file,
 )
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
-from threatcull.compiling import compile_outputs
+from threatcull.compiling import CompileReport, compile_outputs
 from threatcull.datadir import (
     DataDirError,
     DataDirLocked,
@@ -46,14 +46,15 @@ from threatcull.datadir import (
     outputs_dir,
     storage_bytes,
 )
-from threatcull.fetcher import FetchError, HttpFetcher
-from threatcull.fetching import fetch_all
-from threatcull.health import is_frozen
+from threatcull.fetcher import FetchError, spooling_fetcher
+from threatcull.fetching import FetchOutcome, fetch_all
+from threatcull.health import fetch_state, is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
-from threatcull.indicators import SourceKind
+from threatcull.indicators import SourceKind, not_an_indicator
 from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
+from threatcull.pipeline import run_pipeline
 from threatcull.store.allowlist import add_entry, import_entries, operator_entries, remove_entry
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import (
@@ -63,23 +64,22 @@ from threatcull.store.config import (
     dump_config,
     parse_config,
 )
-from threatcull.store.db import SCHEMA_VERSION, connect
+from threatcull.store.db import SCHEMA_VERSION, open_database
 from threatcull.store.errors import NotFoundError, PolicyError
+from threatcull.store.maintenance import compact
 from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotate_token
 from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
-    add_custom_source,
-    custom_category,
+    create_custom_source,
     list_sources,
-    new_custom_id,
     set_enabled,
     sync_catalog,
 )
 from threatcull.store.users import count_users, create_user, list_users, set_password
 from threatcull.web.app import create_app
+from threatcull.web.proxies import parse_trusted_proxies
 from threatcull.web.routes.feeds import install_feed_token_redaction
-from threatcull.web.security import parse_trusted_proxies
 
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.
@@ -318,12 +318,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     if args.command == "backup":
-        # Before connect(): a restore must not migrate or open the database it replaces.
+        # Before open_database(): a restore must not migrate or open the database it replaces.
         return _backup(args)
     with contextlib.ExitStack() as stack:
         try:
             if args.command in LOCKING_COMMANDS:
-                # Taken before connect() so a locked directory is never migrated or written.
+                # Taken before open_database() so a locked directory is never migrated or written.
                 stack.enter_context(data_dir_lock(args.data_dir))
             # Every command below opens the database: hold it shared so a restore waits.
             stack.enter_context(database_lock(args.data_dir, exclusive=False))
@@ -339,7 +339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _main_locked(args: argparse.Namespace) -> int:
-    conn = connect(database_path(args.data_dir))
+    conn = open_database(args.data_dir)
     try:
         entries = (
             load_catalog(args.catalog)
@@ -422,9 +422,9 @@ def _megabytes(size: int) -> str:
 def _db_compact(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     """Rewrite the database file without the space deleted rows left behind.
 
-    SQLite builds the compacted copy next to the database before it replaces it, so
-    the disk needs room for a second copy. ``main`` holds the data-directory lock for
-    this command: it refuses to start while ``serve`` or ``run`` uses the database.
+    Compacting needs room for a second copy of the database (``maintenance.compact``),
+    so this checks the free space first. ``main`` holds the data-directory lock for this
+    command: it refuses to start while ``serve`` or ``run`` uses the database.
     """
     database, _outputs = storage_bytes(args.data_dir)
     free = shutil.disk_usage(args.data_dir).free
@@ -433,8 +433,7 @@ def _db_compact(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             f"compacting needs about {_megabytes(database)} of free disk space next to the "
             f"database, and {_megabytes(free)} is free"
         )
-    conn.execute("VACUUM")
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    compact(conn)
     after, _outputs = storage_bytes(args.data_dir)
     print(f"Compacted the database: {_megabytes(database)} before, {_megabytes(after)} now.")
     return EXIT_OK
@@ -453,9 +452,13 @@ def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     settings, now = load_settings(conn), utcnow()
     for s in list_sources(conn, enabled_only=args.enabled):
         state = "on " if s.enabled else "off"
-        health = s.last_error or (
-            f"ok {s.last_success_at}" if s.last_success_at else "never fetched"
-        )
+        # The CLI lists the Fetch outcome of disabled Sources too, so it asks
+        # fetch_state; the on/off column shows the enabled flag.
+        fetched = fetch_state(s)
+        if fetched == "failed":
+            health = s.last_error or ""
+        else:
+            health = f"ok {s.last_success_at}" if fetched == "ok" else fetched
         if s.last_changed_at:
             health += f" · changed {s.last_changed_at[:10]}"
         if is_frozen(s, now=now, settings=settings):
@@ -478,17 +481,18 @@ def _sources_disable(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     role: SourceRole = "allowlist" if args.allowlist else "blocklist"
-    source = add_custom_source(
+    source = create_custom_source(
         conn,
-        source_id=args.source_id or new_custom_id(conn, args.name),
+        source_id=args.source_id,
         name=args.name,
         url=args.url,
         fmt=args.fmt,
         kind=args.kind,
-        category=custom_category(role, args.category),
+        category=args.category,
         csv_column=args.csv_column,
         json_keys=tuple(args.json_keys),
         role=role,
+        enabled=False,  # the operator enables it with `sources enable`
     )
     print(f"added {source.id} (disabled; enable it with `threatcull sources enable {source.id}`)")
     return EXIT_OK
@@ -548,9 +552,13 @@ def _allow_detect(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    outcomes = fetch_all(conn, spooling_fetcher(), now=utcnow(), source_ids=args.source_ids or None)
+    return _print_fetches(outcomes)
+
+
+def _print_fetches(outcomes: Sequence[FetchOutcome]) -> int:
     failed = False
-    fetcher = HttpFetcher(spool=True)  # large lists go to a temporary file, not RAM
-    for outcome in fetch_all(conn, fetcher, now=utcnow(), source_ids=args.source_ids or None):
+    for outcome in outcomes:
         if outcome.status == "failed":
             failed = True
             print(f"FAIL {outcome.source_id}: {outcome.error}", file=sys.stderr)
@@ -566,11 +574,16 @@ def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     report = compile_outputs(conn, outputs_dir(args.data_dir), now=utcnow(), force=args.force)
+    return _print_compile(report)
+
+
+def _print_compile(report: CompileReport) -> int:
     for name, count in report.counts.items():
         print(f"{name}: {count}")
     print(f"allowlisted: {report.allowlisted}")
-    for value, sources in report.home_hits:
-        print(f"WARNING: your network is listed by {sources}: {value}", file=sys.stderr)
+    for hit in report.home_hits:
+        sources = ",".join(hit.source_ids)
+        print(f"WARNING: your network is listed by {sources}: {hit.value}", file=sys.stderr)
     if report.home_hit_count > len(report.home_hits):
         more = report.home_hit_count - len(report.home_hits)
         print(f"WARNING: your network is listed {more} more times", file=sys.stderr)
@@ -585,17 +598,28 @@ def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _run(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    args.source_ids = []
-    fetch_code = _fetch(conn, args)
-    # Compile even after failed Fetches: their Sources keep their previous Sightings.
-    compile_code = _compile(conn, args)
+    fetch_code = EXIT_OK
+
+    def print_fetches(outcomes: tuple[FetchOutcome, ...]) -> None:
+        # Printed before the Compile starts, as `threatcull fetch` would.
+        nonlocal fetch_code
+        fetch_code = _print_fetches(outcomes)
+
+    report = run_pipeline(
+        conn,
+        outputs_dir(args.data_dir),
+        spooling_fetcher(),
+        force=args.force,
+        on_fetched=print_fetches,
+    )
+    compile_code = _print_compile(report.compile)
     return compile_code if compile_code != EXIT_OK else fetch_code
 
 
 def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     result = lookup(conn, args.value, now=utcnow())
     if result is None:
-        print(f"error: {args.value.strip()!r} is not a public IP, CIDR or domain", file=sys.stderr)
+        print(f"error: {not_an_indicator(args.value)}", file=sys.stderr)
         return EXIT_ERROR
     print(f"{result.value} ({result.kind}): {result.score_text}")
     for s in result.sightings:
@@ -760,8 +784,7 @@ def _catalog_show(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _catalog_update(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     if args.file is not None:
         with args.file.open("rb") as handle:
-            data = handle.read(MAX_CATALOG_BYTES + 1)
-        text = data.decode("utf-8-sig")
+            text = read_catalog_file(handle)
     else:
         text = download_catalog(args.url)
     report = apply_update(conn, args.data_dir, text)

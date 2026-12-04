@@ -12,8 +12,10 @@ from fastapi import APIRouter, Depends, Form, Request
 from starlette.responses import RedirectResponse, Response
 
 from threatcull.store.users import password_fingerprint, verify_user
-from threatcull.web.deps import SESSION_FINGERPRINT_KEY, SESSION_USER_KEY, check_csrf, get_conn
-from threatcull.web.security import LoginRateLimiter, client_ip, rotate_csrf_token
+from threatcull.web.deps import check_csrf, get_conn
+from threatcull.web.proxies import client_ip
+from threatcull.web.services import web_services
+from threatcull.web.session import end_session, start_session
 from threatcull.web.templating import render
 
 router = APIRouter()
@@ -54,9 +56,10 @@ def login(
     username: Annotated[str, Form()] = "",
     password: Annotated[str, Form()] = "",  # empty default for a form field, not a credential
 ) -> Response:
-    limiter: LoginRateLimiter = request.app.state.login_limiter
-    slots: threading.BoundedSemaphore = request.app.state.login_verify_slots
-    ip = client_ip(request)
+    services = web_services(request)
+    limiter = services.login_limiter
+    slots = services.login_verify_slots
+    ip = client_ip(request, services.trusted_proxies)
     # Reserve the attempt before verifying, so parallel requests can't overrun the limit.
     if not limiter.try_begin(ip):
         return _login_refused(request, LOGIN_BLOCKED, username, int(limiter.window_seconds))
@@ -73,14 +76,11 @@ def login(
             request, "login.html", {"error": LOGIN_FAILED, "username": username}, status_code=401
         )
     limiter.succeeded(ip)
-    request.session.clear()
-    request.session[SESSION_USER_KEY] = username
-    request.session[SESSION_FINGERPRINT_KEY] = fingerprint
-    rotate_csrf_token(request.session)
+    start_session(request, username, fingerprint)
     return RedirectResponse("/", status_code=303)
 
 
 @router.post("/logout", dependencies=[Depends(check_csrf)])
 def logout(request: Request) -> Response:
-    request.session.clear()
+    end_session(request)
     return RedirectResponse("/login", status_code=303)

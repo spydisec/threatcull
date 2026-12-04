@@ -14,6 +14,7 @@ import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 log = logging.getLogger(__name__)
 
@@ -21,8 +22,16 @@ PRIVATE_MODE = 0o700
 _OTHERS_BITS = 0o077
 
 _DATABASE = "threatcull.db"
-# SQLite keeps its write-ahead log and shared-memory index next to the database.
-_DATABASE_SIDECARS = (f"{_DATABASE}-wal", f"{_DATABASE}-shm")
+
+# In WAL mode SQLite keeps a write-ahead log and a shared-memory index beside a
+# database file, named after it with these suffixes.
+WAL_SUFFIX = "-wal"
+SHM_SUFFIX = "-shm"
+
+
+class Sidecars(NamedTuple):
+    wal: Path
+    shm: Path
 
 
 def database_path(data_dir: Path) -> Path:
@@ -30,9 +39,17 @@ def database_path(data_dir: Path) -> Path:
     return data_dir / _DATABASE
 
 
-def database_sidecars(data_dir: Path) -> tuple[Path, ...]:
-    """The files SQLite keeps beside the database in WAL mode; they belong to it."""
-    return tuple(data_dir / name for name in _DATABASE_SIDECARS)
+def sidecars(db_path: Path) -> Sidecars:
+    """The files SQLite keeps beside the database file ``db_path``; they belong to it."""
+    return Sidecars(
+        wal=db_path.with_name(db_path.name + WAL_SUFFIX),
+        shm=db_path.with_name(db_path.name + SHM_SUFFIX),
+    )
+
+
+def database_sidecars(data_dir: Path) -> Sidecars:
+    """The sidecars of the data directory's database."""
+    return sidecars(database_path(data_dir))
 
 
 def outputs_dir(data_dir: Path) -> Path:

@@ -10,22 +10,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import apply_listing, make_entry
+from tests.web.conftest import replace_services
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.fetcher import FetchError, FetchResult
 from threatcull.home_detect import Candidate
 from threatcull.indicators import Indicator
 from threatcull.store.allowlist import AllowlistEntry, add_entry, operator_entries
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output
 from threatcull.store.runs import finish_run, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 BANNER = "Your own network appears in upstream feeds"
 
 
 def _entries(tmp_path: Path) -> list[tuple[str, str, bool]]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return [(e.value, e.note, e.mine) for e in operator_entries(conn)]
     finally:
@@ -58,14 +59,14 @@ class _PublicFetcher:
 @pytest.fixture
 def detector(client: TestClient) -> _Detector:
     fake = _Detector()
-    client.app.state.home_detector = fake  # type: ignore[attr-defined]
+    replace_services(client, home_detector=fake)
     return fake
 
 
 @pytest.fixture
 def public(client: TestClient) -> _PublicFetcher:
     fake = _PublicFetcher()
-    client.app.state.public_ip_fetcher_factory = lambda: fake  # type: ignore[attr-defined]
+    replace_services(client, public_ip_fetcher_factory=lambda: fake)
     return fake
 
 
@@ -129,7 +130,7 @@ def test_detect_public_ip_failure_is_shown(client: TestClient, logged_in: str) -
     def offline(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
         raise FetchError("offline")
 
-    client.app.state.public_ip_fetcher_factory = lambda: offline  # type: ignore[attr-defined]
+    replace_services(client, public_ip_fetcher_factory=lambda: offline)
     response = client.post("/allowlist/detect-public", data={"csrf": logged_in})
     assert response.status_code == 200
     assert "Could not learn the public IP" in response.text
@@ -235,7 +236,7 @@ def test_api_detect(
 
 
 def _compile_with_mine(tmp_path: Path, *, listed: bool) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         now = utcnow()
         if not listed:
@@ -276,7 +277,7 @@ def test_dashboard_alert_survives_a_later_failed_compile(
     """A failed Compile records no hits; the alert must not go dark behind it."""
     _compile_with_mine(tmp_path, listed=False)
     _compile_with_mine(tmp_path, listed=True)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         later = utcnow()
         run_id = start_run(conn, "compile", now=later)

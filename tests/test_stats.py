@@ -9,10 +9,16 @@ from tests.factories import apply_listing
 from tests.test_compiling import _setup
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
-from threatcull.policy.stats import CompileStats, SourceShare
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import SCHEMA_VERSION
-from threatcull.store.runs import FetchCounts, finish_run, last_run, start_run
+from threatcull.store.runs import (
+    CompileStats,
+    FetchCounts,
+    SourceShare,
+    finish_run,
+    last_run,
+    start_run,
+)
 
 
 def _fetch_run(conn: sqlite3.Connection, source_id: str, invalid: int, now: datetime) -> None:
@@ -59,11 +65,7 @@ def test_stats_are_stored_on_the_compile_run(
     report = compile_outputs(conn, tmp_path, now=now)
     run = last_run(conn, "compile")
     assert run is not None
-    assert CompileStats.from_json(run.stats) == report.stats
-
-
-def test_runs_without_stats_read_back_as_none() -> None:
-    assert CompileStats.from_json({}) is None
+    assert run.compile_stats == report.stats
 
 
 def test_schema_adds_the_stats_column_to_runs(conn: sqlite3.Connection) -> None:

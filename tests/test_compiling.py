@@ -12,13 +12,13 @@ from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.health import frozen_source_ids, is_frozen, stale_source_ids
 from threatcull.indicators import Indicator
+from threatcull.outputs.formats import OutputFormat
 from threatcull.outputs.render import tail
 from threatcull.shrink_guard import shrink_reasons
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import connect
 from threatcull.store.maintenance import ANALYSIS_LIMIT, optimize_database
 from threatcull.store.outputs import (
-    OutputFormat,
     OutputSpec,
     create_output,
     get_output,
@@ -298,7 +298,8 @@ def test_a_compile_records_its_stage_timings(
     compile_outputs(conn, tmp_path, now=now)
     run = recent_runs(conn)[0]
     assert list(run.timings) == ["prune", "score", "allowlist", "stats", "outputs", "publish"]
-    assert run.stats["listed"] > 0  # the cleanup numbers are still there
+    assert run.compile_stats is not None  # the cleanup numbers are still there
+    assert run.compile_stats.listed > 0
 
 
 def _changed_ago(conn: sqlite3.Connection, now: datetime, days: int, **entry: object) -> None:

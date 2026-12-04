@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
-from threatcull.clock import epoch, ts
+from threatcull.clock import TS_FORMAT, epoch, ts
 from threatcull.indicators import Indicator
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError
@@ -39,12 +39,12 @@ filters and aggregates over it cost the same as over the column itself.
 
 
 def as_text(expr: str) -> str:
-    """SQL that turns ``expr``, a time as stored in the sightings table, into ISO 8601 text.
+    """SQL that turns ``expr``, a time as stored in the sightings table, into ``ts()`` text.
 
     ``expr`` may be a column or an aggregate over one, such as ``MIN(sg.first_seen)``.
     The result is NULL when ``expr`` is NULL.
     """
-    return f"strftime('%Y-%m-%dT%H:%M:%S+00:00', {expr}, 'unixepoch')"
+    return f"strftime('{TS_FORMAT}', {expr}, 'unixepoch')"
 
 
 FIRST_SEEN = as_text("sg.first_seen")

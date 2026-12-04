@@ -72,11 +72,20 @@ _DOMAIN = re.compile(rf"(?:{_LABEL.pattern}\.)+{_LABEL.pattern}")
 _INNER_SPACE_OR_CONTROL = re.compile(r"[\s\x00-\x1f\x7f]")
 _MAX_DOMAIN_LENGTH = 253
 
+# What the lookup and the Allowlist say about a value ``normalize`` rejects as both
+# an IP and a domain.
+NOT_AN_INDICATOR = "not a public IP, CIDR or domain"
+
 
 @dataclass(frozen=True, slots=True)
 class Indicator:
     value: str
     kind: IndicatorKind
+
+
+def not_an_indicator(raw: str) -> str:
+    """The message for a rejected value: ``'<raw, trimmed>' is not a public IP, ...``."""
+    return f"{raw.strip()!r} is {NOT_AN_INDICATOR}"
 
 
 def normalize(raw: str, source_kind: SourceKind) -> Indicator | None:

@@ -12,14 +12,14 @@ from fastapi.testclient import TestClient
 
 from threatcull.clock import utcnow
 from threatcull.store.api_tokens import ApiTokenInfo, create_api_token, list_api_tokens
+from threatcull.store.db import open_database
 from threatcull.store.users import create_user
-from threatcull.web.deps import open_db
 
 _REVEALED = re.compile(r'value="(tc_[A-Za-z0-9_-]+)"')
 
 
 def _seed(data_dir: Path, name: str = "script") -> str:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return create_api_token(conn, name, "admin", now=utcnow())
     finally:
@@ -27,7 +27,7 @@ def _seed(data_dir: Path, name: str = "script") -> str:
 
 
 def _tokens(data_dir: Path) -> list[ApiTokenInfo]:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return list_api_tokens(conn)
     finally:
@@ -214,7 +214,7 @@ def test_no_token_route_exists_under_the_api(client: TestClient, logged_in: str)
 def test_create_and_revoke_are_logged_without_the_token(
     client: TestClient, logged_in: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.INFO, logger="threatcull.web.routes.pages"):
+    with caplog.at_level(logging.INFO, logger="threatcull.web.routes.settings"):
         token = _create(client, logged_in, "script")
         client.post(
             "/settings/api-tokens/revoke",
@@ -231,7 +231,7 @@ def test_create_and_revoke_are_logged_without_the_token(
 
 
 def _seed_for(data_dir: Path, username: str, name: str) -> None:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         create_user(conn, username, "a-long-enough-password", now=utcnow())
         create_api_token(conn, name, username, now=utcnow())

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import pytest
 
-from threatcull.indicators import Indicator, normalize
+from threatcull.indicators import Indicator, normalize, not_an_indicator
 
 
 @pytest.mark.parametrize(
@@ -133,3 +133,7 @@ def test_values_with_whitespace_or_control_characters_are_rejected(raw: str) -> 
 
 def test_surrounding_whitespace_is_still_trimmed() -> None:
     assert normalize("  evil.example.com \n", "domain") == Indicator("evil.example.com", "domain")
+
+
+def test_not_an_indicator_quotes_the_trimmed_value() -> None:
+    assert not_an_indicator("  10.0.0.x \n") == "'10.0.0.x' is not a public IP, CIDR or domain"

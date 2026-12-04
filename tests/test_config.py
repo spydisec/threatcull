@@ -38,7 +38,7 @@ from threatcull.store.outputs import (
     update_output,
     verify_token,
 )
-from threatcull.store.settings import load_settings
+from threatcull.store.settings import INT_BOUNDS, Settings, load_settings
 from threatcull.store.sources import add_custom_source, set_enabled, sync_catalog
 from threatcull.store.users import create_user
 
@@ -459,6 +459,22 @@ def test_an_out_of_range_setting_is_refused(
         apply_config(
             conn, parse_config(f"threatcull_config: 1\nsettings: {{{setting}}}\n".encode()), now=now
         )
+
+
+@pytest.mark.parametrize("name", sorted(INT_BOUNDS))
+def test_the_import_and_settings_share_each_bound(
+    conn: sqlite3.Connection, now: datetime, name: str
+) -> None:
+    low, high = INT_BOUNDS[name]
+    for value in (low - 1, high + 1):
+        with pytest.raises(ValueError, match="setting"):
+            Settings(**{name: value})
+        with pytest.raises(ConfigError, match=f"settings.{name}"):
+            parse_config(f"threatcull_config: 1\nsettings: {{{name}: {value}}}\n".encode())
+    for value in (low, high):
+        doc = parse_config(f"threatcull_config: 1\nsettings: {{{name}: {value}}}\n".encode())
+        assert doc.settings is not None
+        assert doc.settings.model_dump(exclude_none=True) == {name: value}
 
 
 # ---- issue #15 ---------------------------------------------------------------------------

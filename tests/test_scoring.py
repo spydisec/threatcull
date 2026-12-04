@@ -1,16 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import json
 import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
 
-from tests.factories import apply_listing, make_entry
+from tests.factories import all_scored, apply_listing, make_entry
 from threatcull.indicators import Indicator
 from threatcull.policy.scoring import (
+    HAS_ANY_CATEGORY,
     INDICATOR_COLUMNS,
     NOT_EXCLUDED,
     create_scored_table,
+    decode_categories,
+    decode_source_ids,
     drop_scored_table,
+    encode_categories,
     scored_indicators,
     tier_for,
 )
@@ -58,7 +63,7 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
 def _by_value(
     conn: sqlite3.Connection, now: datetime, settings: Settings | None = None
 ) -> dict[str, int]:
-    scored = scored_indicators(conn, now=now, settings=settings or Settings())
+    scored = all_scored(conn, now=now, settings=settings or Settings())
     return {s.value: s.score for s in scored}
 
 
@@ -66,7 +71,7 @@ def test_score_counts_distinct_families_not_sources(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
     _seed(conn, now)
-    scored = scored_indicators(conn, now=now, settings=Settings())
+    scored = all_scored(conn, now=now, settings=Settings())
     (ip,) = [s for s in scored if s.kind == "ip"]
     assert ip.score == 3  # a, bee (b1+b2), c; the allowlist Source never scores
     assert ip.tier == "high"
@@ -133,3 +138,38 @@ def test_scored_table_has_the_documented_columns(conn: sqlite3.Connection, now: 
     assert (
         conn.execute("SELECT name FROM temp.sqlite_master WHERE name = 'scored'").fetchone() is None
     )
+
+
+def test_source_ids_decode_sorted_without_repeats() -> None:
+    assert decode_source_ids("b,a,c,a") == ("a", "b", "c")
+    assert decode_source_ids("only") == ("only",)
+
+
+def test_categories_round_trip() -> None:
+    encoded = encode_categories({"phishing", "c2", "malicious"})
+    assert encoded == "c2,malicious,phishing"
+    assert decode_categories(encoded) == frozenset({"c2", "malicious", "phishing"})
+
+
+# Checks HAS_ANY_CATEGORY against a stand-in ``scored`` row; the fragment is a module constant.
+_HAS_ANY = f"""
+    WITH scored(categories) AS (VALUES (:row))
+    SELECT {HAS_ANY_CATEGORY} FROM scored
+"""  # noqa: S608 (only module constants are interpolated)
+
+
+@pytest.mark.parametrize(
+    ("row", "wanted", "matches"),
+    [
+        ("malicious,c2", ["c2"], True),
+        ("malicious,c2", ["spam", "malicious"], True),
+        ("malicious", ["spam"], False),
+        ("c2x", ["c2"], False),
+        ("c2", ["c2x"], False),
+    ],
+)
+def test_has_any_category_matches_whole_names(
+    conn: sqlite3.Connection, row: str, wanted: list[str], matches: bool
+) -> None:
+    params = {"row": row, "categories": json.dumps(wanted)}
+    assert bool(conn.execute(_HAS_ANY, params).fetchone()[0]) is matches

@@ -9,9 +9,9 @@ from datetime import datetime
 from typing import Literal
 
 from threatcull.indicators import IndicatorKind, normalize
-from threatcull.outputs.select import select
+from threatcull.outputs.stream import qualifying_outputs
 from threatcull.policy.allowlist import Allowlist
-from threatcull.policy.scoring import Tier, scored_indicators
+from threatcull.policy.scoring import scored_indicators
 from threatcull.store import sightings as sightings_sql
 from threatcull.store.allowlist import (
     AllowlistEntry,
@@ -21,6 +21,7 @@ from threatcull.store.allowlist import (
 )
 from threatcull.store.outputs import list_outputs
 from threatcull.store.settings import load_settings
+from threatcull.tiers import Tier
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +115,8 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
         )
         for r in rows
     )
-    matches = scored_indicators(conn, now=now, settings=load_settings(conn), value=indicator.value)
+    settings = load_settings(conn)
+    matches = scored_indicators(conn, now=now, settings=settings, value=indicator.value)
     scored = matches[0] if matches else None
     # The operator's own network first, so the reason reads "My network: <note>".
     allowlisted_by = Allowlist(mine_entries(conn)).match(
@@ -124,7 +126,7 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
     )
     eligible: tuple[str, ...] = ()
     if scored is not None and allowlisted_by is None:
-        eligible = tuple(spec.name for spec in list_outputs(conn) if select([scored], spec))
+        eligible = qualifying_outputs(conn, scored, list_outputs(conn), settings)
     return LookupResult(
         value=indicator.value,
         kind=indicator.kind,

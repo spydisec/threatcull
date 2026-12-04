@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Dashboard view-models: pipeline health, chart data, latest changes, the cleanup
-funnel and Source overlap.
+"""The dashboard: ``build_dashboard`` assembles its context from view-models for
+pipeline health, chart data, latest changes, the cleanup funnel and Source overlap.
 
 The funnel and overlap bars are server-rendered SVG (the CSP forbids inline styles,
 but SVG geometry attributes are fine). The Tier, category and trend charts are drawn
@@ -9,16 +9,23 @@ by the Chart.js island from the JSON ``chart_data`` builds.
 
 from __future__ import annotations
 
+import sqlite3
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from threatcull.clock import local
-from threatcull.policy.stats import TIERS, CompileStats
-from threatcull.store.outputs import OutputSpec
-from threatcull.store.runs import Run
-from threatcull.store.sources import Source
+from threatcull.clock import local, ts
+from threatcull.datadir import storage_bytes
+from threatcull.health import frozen_source_ids, source_state, stale_source_ids
+from threatcull.store.outputs import OutputSpec, list_outputs
+from threatcull.store.runs import CompileStats, Run, compile_history, last_run, recent_fetches
+from threatcull.store.settings import load_settings
+from threatcull.store.sources import list_sources
+from threatcull.tiers import TIERS
+from threatcull.web.services import WebServices
+from threatcull.web.status import run_status_context
 
 FUNNEL_WIDTH = 1000
 
@@ -88,10 +95,12 @@ class Health:
     label: str
 
 
-def health(
-    last_compile: Run | None, blocklists: Sequence[Source], stale: int, frozen: int = 0
-) -> Health:
-    failing = sum(1 for source in blocklists if source.last_error)
+def health(last_compile: Run | None, failing: int, stale: int, frozen: int = 0) -> Health:
+    """The pipeline health badge: the last Compile first, then Sources needing attention.
+
+    ``failing``, ``stale`` and ``frozen`` count enabled blocklists in those states;
+    the caller takes them from ``threatcull.health``.
+    """
     if last_compile is None:
         return Health("off", "No Compile yet")
     if last_compile.status == "failed":
@@ -196,7 +205,7 @@ def label_for(stamp: str, style: str) -> str:
 
 def chart_data(stats: CompileStats, history: Sequence[Run], *, now: datetime) -> dict[str, Any]:
     """``history``: finished Compiles with stats, oldest first, covering 30 days."""
-    points = [(run, s) for run in history if (s := CompileStats.from_json(run.stats))]
+    points = [(run, s) for run in history if (s := run.compile_stats)]
     day_start = (now - timedelta(hours=24)).isoformat()
     last_24h = [(run, s) for run, s in points if run.started_at >= day_start]
     by_day: dict[str, tuple[Run, CompileStats]] = {}
@@ -227,3 +236,72 @@ def chart_data(stats: CompileStats, history: Sequence[Run], *, now: datetime) ->
         "day": _series(last_24h, "time"),
         "month": _series(list(by_day.values()), "date"),
     }
+
+
+# ---- The whole page -------------------------------------------------------------
+
+
+def build_dashboard(
+    conn: sqlite3.Connection, services: WebServices, now: datetime
+) -> dict[str, Any]:
+    """The context ``dashboard.html`` and ``_dashboard_body.html`` render, as of ``now``.
+
+    The Source tiles count enabled blocklists. Each one's ``health.source_state``
+    gives the failing and waiting counts, so the tile and the health badge show
+    the same failing number.
+    """
+    settings = load_settings(conn)
+    sources = list_sources(conn)
+    names = {source.id: source.name for source in sources}
+    blocklists = [s for s in sources if s.enabled and s.role == "blocklist"]
+    stale = len(stale_source_ids(blocklists, now=now, settings=settings))
+    frozen = len(frozen_source_ids(blocklists, now=now, settings=settings))
+    states = Counter(source_state(s, now=now, settings=settings) for s in blocklists)
+    failing = states["failed"]
+    scheduler = services.scheduler
+    next_run = scheduler.next_compile_at() if scheduler is not None else None
+    last_compile = last_run(conn, "compile")
+    # A failed Compile records no own-network hits; the alert must show the last
+    # Compile that actually finished (ok or blocked), not go dark behind a failure.
+    home_compile = last_run(conn, "compile", statuses=("ok", "blocked"))
+    home_alerts = [
+        (hit.value, ", ".join(names.get(sid, sid) for sid in hit.source_ids))
+        for hit in (home_compile.home_hits if home_compile else ())
+    ]
+    history = compile_history(conn, since=ts(now - timedelta(days=30)))
+    stats = history[-1].compile_stats if history else None
+    outputs = list_outputs(conn)
+    context: dict[str, Any] = {
+        "enabled_blocklist_count": len(blocklists),
+        "failing_count": failing,
+        "stale_count": stale,
+        "frozen_count": frozen,
+        "waiting_count": states["never fetched"],
+        "allowlist_count": sum(1 for s in sources if s.role == "allowlist"),
+        "last_compile": last_compile,
+        "health": health(last_compile, failing, stale, frozen=frozen),
+        "home_alerts": home_alerts,
+        "home_hit_count": home_compile.compile_counts.home_hits if home_compile else 0,
+        "outputs": outputs,
+        "output_changes": output_changes(outputs, history),
+        "source_changes": source_changes(recent_fetches(conn), {s.id: s.name for s in blocklists}),
+        "scheduler_on": scheduler is not None,
+        "next_compile_at": ts(next_run) if next_run is not None else None,
+        "refreshed_at": ts(now),
+        "storage": storage_bytes(services.data_dir),
+        "stats": stats,
+        **run_status_context(conn, services),
+    }
+    if stats is not None:
+        context.update(
+            {
+                "stats_at": history[-1].finished_at,
+                "funnel": funnel(stats),
+                "funnel_width": FUNNEL_WIDTH,
+                "source_rows": source_rows(stats, names),
+                "chart_data": chart_data(stats, history, now=now),
+                "tier_high": settings.tier_high,
+                "tier_medium": settings.tier_medium,
+            }
+        )
+    return context

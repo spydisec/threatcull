@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 
 from threatcull.catalog import Category
 from threatcull.indicators import SourceKind
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.policy.scoring import Tier
-from threatcull.store.outputs import OutputFormat
+from threatcull.tiers import Tier
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.templating import literal_options
 

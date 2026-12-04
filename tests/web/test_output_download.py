@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from tests.test_compiling import _setup
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
-from threatcull.web.deps import open_db
+from threatcull.store.db import open_database
 
 
 def _publish(tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow())

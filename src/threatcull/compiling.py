@@ -21,13 +21,13 @@ from threatcull.outputs.files import missing_directories, sync_directory
 from threatcull.outputs.stream import StagedOutput, home_hits, mark_allowlisted, stage_output
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import create_scored_table, drop_scored_table
-from threatcull.policy.stats import CompileStats, compile_stats
+from threatcull.policy.stats import compile_stats
 from threatcull.shrink_guard import feeding_sources, rebaselined_outputs, shrink_reasons
 from threatcull.store.allowlist import builtin_entries, mine_entries, operator_entries
 from threatcull.store.db import transaction
 from threatcull.store.maintenance import optimize_database, trim_write_ahead_log
 from threatcull.store.outputs import list_outputs, record_published
-from threatcull.store.runs import CompileCounts, finish_run, start_run
+from threatcull.store.runs import CompileCounts, CompileStats, HomeHit, recorded_run
 from threatcull.store.settings import load_settings
 from threatcull.store.sightings import prune
 from threatcull.store.sources import list_sources
@@ -43,7 +43,7 @@ class CompileReport:
     stale_sources: tuple[str, ...] = ()
     # Scored Indicators an own-network entry excluded: a Source lists the operator's network.
     home_hit_count: int = 0
-    home_hits: tuple[tuple[str, str], ...] = ()  # (value, Source ids), first HOME_HITS_CAP
+    home_hits: tuple[HomeHit, ...] = ()  # the first HOME_HITS_CAP
     stats: CompileStats | None = None
     # Outputs whose shrink check was skipped: a Source that fed them was disabled.
     rebaselined: tuple[str, ...] = ()
@@ -62,31 +62,15 @@ def compile_outputs(
     propagates. After an ok or blocked Compile it refreshes the planner statistics
     and empties the write-ahead log (``store.maintenance``).
     """
-    run_id = start_run(conn, "compile", now=now)
-    timer = StageTimer()
-    try:
-        report = _compile(conn, out_dir, now=now, force=force, timer=timer)
-    except Exception as exc:
-        finish_run(
-            conn,
-            run_id,
-            "failed",
-            now=now,
-            error=f"{type(exc).__name__}: {exc}",
-            stats={"timings": timer.to_json()},
+    with recorded_run(conn, "compile", now=now) as run:
+        report = _compile(conn, out_dir, now=now, force=force, timer=run.timer)
+        run.finish(
+            report.status,
+            counts=CompileCounts(outputs=report.counts, home_hits=report.home_hit_count),
+            error="; ".join(report.reasons) or None,
+            home_hits=report.home_hits,
+            compile_stats=report.stats,
         )
-        raise
-    counts = CompileCounts(outputs=report.counts, home_hits=report.home_hit_count)
-    finish_run(
-        conn,
-        run_id,
-        report.status,
-        now=now,
-        counts=counts,
-        error="; ".join(report.reasons) or None,
-        home_hits=report.home_hits,
-        stats={**(report.stats.to_json() if report.stats else {}), "timings": timer.to_json()},
-    )
     optimize_database(conn)
     trim_write_ahead_log(conn)
     return report

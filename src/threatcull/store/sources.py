@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Sources: Catalog sync and enablement."""
+"""Sources: Catalog sync, enablement and the rules for custom Sources."""
 
 from __future__ import annotations
 
@@ -7,10 +7,13 @@ import json
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
-from urllib.parse import urlsplit
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse, urlsplit
 
 from threatcull.catalog import CatalogEntry, Category, SourceRole
+from threatcull.datadir import imports_dir
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
 from threatcull.store.db import transaction
@@ -18,9 +21,56 @@ from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 REMOVED_FROM_CATALOG_REASON = "Removed from the Catalog"
 _CUSTOM_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,54}$")
+# What a custom Source id looks like, in the words every refusal uses.
+CUSTOM_ID_SHAPE = "look like custom-my-feed: lowercase letters, digits and dashes"
 _CUSTOM_SCHEMES = ("https://", "http://", "file://")
 # Source names end up in Output comment headers: a newline there could inject lines.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+@dataclass(frozen=True, slots=True)
+class ParseDefinition:
+    """Everything that decides which list a Source downloads and how that list parses.
+
+    The one owner of these fields: the Fetch's content digest covers them, and a
+    custom Source edit or a Catalog sync that changes any of them clears the stored
+    ETag and Last-Modified. A field added here reaches all three without further changes.
+    """
+
+    url: str
+    format: SourceFormat
+    kind: SourceKind
+    csv_column: int = 0
+    json_keys: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, source: Any) -> ParseDefinition:
+        """The parse fields of ``source``, read by name from any object that has them all."""
+        return cls(**{name: getattr(source, name) for name in _PARSE_FIELDS})
+
+    def digest_parts(self) -> tuple[str, ...]:
+        """The fields as strings in declaration order, with ``json_keys`` spread out."""
+        parts: list[str] = []
+        for name in _PARSE_FIELDS:
+            value = getattr(self, name)
+            parts.extend(value if isinstance(value, tuple) else (str(value),))
+        return tuple(parts)
+
+    def column_values(self) -> tuple[str | int, ...]:
+        """The values as the ``sources`` table stores them, in ``_PARSE_FIELDS`` order."""
+        return tuple(
+            json.dumps(list(value)) if isinstance(value, tuple) else value
+            for value in (getattr(self, name) for name in _PARSE_FIELDS)
+        )
+
+
+# The ParseDefinition fields double as ``sources`` column names.
+_PARSE_FIELDS = tuple(f.name for f in fields(ParseDefinition))
+_CLEAR_VALIDATORS_ON_PARSE_CHANGE = f"""
+UPDATE sources SET etag = NULL, last_modified = NULL
+WHERE id = ?
+  AND ({", ".join(_PARSE_FIELDS)}) IS NOT ({", ".join("?" for _ in _PARSE_FIELDS)})
+"""  # noqa: S608 (only module constants are interpolated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +95,11 @@ class Source:
     last_attempt_at: str | None
     last_error: str | None
     last_changed_at: str | None
+
+    @property
+    def parse_definition(self) -> ParseDefinition:
+        """The fields that decide which list this Source downloads and how it parses."""
+        return ParseDefinition.of(self)
 
 
 def _to_source(row: sqlite3.Row) -> Source:
@@ -87,6 +142,8 @@ def sync_catalog(
             params["json_keys"] = json.dumps(list(entry.json_keys))
             params["enabled"] = int(enabled)
             params["removed_reason"] = REMOVED_FROM_CATALOG_REASON
+            definition = ParseDefinition.of(entry)
+            conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (entry.id, *definition.column_values()))
             conn.execute(
                 """
                 INSERT INTO sources (id, name, family, url, format, kind, role, category,
@@ -159,7 +216,7 @@ def add_custom_source(
 ) -> Source:
     """Add a custom Source, disabled. An allowlist Source feeds the Allowlist;
     a blocklist Source is scored like any Catalog blocklist."""
-    _check_custom(source_id, name, url)
+    _check_custom(source_id, name, url, csv_column)
     if conn.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
         raise AlreadyExistsError(f"{source_id} is already taken")
     conn.execute(
@@ -184,6 +241,45 @@ def add_custom_source(
     return get_source(conn, source_id)
 
 
+def create_custom_source(
+    conn: sqlite3.Connection,
+    *,
+    source_id: str | None,
+    name: str,
+    url: str,
+    fmt: SourceFormat,
+    kind: SourceKind,
+    category: Category,
+    csv_column: int = 0,
+    json_keys: tuple[str, ...] = (),
+    role: SourceRole = "blocklist",
+    enabled: bool,
+) -> Source:
+    """Add the custom Source an operator asked for, enabled or not, in one transaction.
+
+    This is the CLI's and the web form's "add a custom Source". Without a
+    ``source_id`` the Source gets ``new_custom_id(name)``; its category is
+    ``custom_category(role, category)``. Refusals are ``add_custom_source``'s
+    (``ValueError``, ``AlreadyExistsError``), and on one nothing is written.
+    """
+    with transaction(conn):
+        source = add_custom_source(
+            conn,
+            source_id=source_id or new_custom_id(conn, name),
+            name=name,
+            url=url,
+            fmt=fmt,
+            kind=kind,
+            category=custom_category(role, category),
+            csv_column=csv_column,
+            json_keys=json_keys,
+            role=role,
+        )
+        if enabled:
+            source = set_enabled(conn, source.id, True)
+    return source
+
+
 def new_custom_id(conn: sqlite3.Connection, name: str) -> str:
     """A free ``custom-<slug>`` id made from ``name``, with ``-2``, ``-3``... on a clash."""
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48].strip("-") or "source"
@@ -197,7 +293,8 @@ def new_custom_id(conn: sqlite3.Connection, name: str) -> str:
 def is_custom_id(source_id: str) -> bool:
     """Whether ``source_id`` has the shape of a custom Source id, such as ``custom-my-feed``.
 
-    The CLI, the web form and ``add_custom_source`` all check ids with this one rule.
+    The CLI, the web form and ``add_custom_source`` all check ids with this one rule,
+    and their refusals describe it with ``CUSTOM_ID_SHAPE``.
     """
     return _CUSTOM_ID.fullmatch(source_id) is not None
 
@@ -211,11 +308,10 @@ def custom_category(role: SourceRole, category: Category) -> Category:
     return category if role == "blocklist" else "infrastructure"
 
 
-def _check_custom(source_id: str, name: str, url: str) -> None:
+def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
+    """Refuse a custom Source definition every path (CLI, web, import) must refuse."""
     if not is_custom_id(source_id):
-        raise ValueError(
-            "custom Source ids look like custom-my-feed: lowercase letters, digits and dashes"
-        )
+        raise ValueError(f"custom Source ids {CUSTOM_ID_SHAPE}")
     if _CONTROL_CHARS.search(name):
         raise ValueError("custom Source names cannot contain control characters")
     if not url.startswith(_CUSTOM_SCHEMES):
@@ -229,6 +325,34 @@ def _check_custom(source_id: str, name: str, url: str) -> None:
         raise ValueError(f"{url!r} is not a valid URL")
     if _CONTROL_CHARS.search(url):
         raise ValueError("custom Source URLs cannot contain control characters")
+    if csv_column < 0:
+        raise ValueError("the CSV column of a custom Source must be 0 or more")
+
+
+def web_file_url_error(url: str, data_dir: Path) -> str | None:
+    """Why a ``file://`` Source URL is refused from the web UI; ``None`` if allowed.
+
+    A logged-in web user must not turn ThreatCull into a reader of arbitrary
+    server files, so web-added ``file://`` Sources are confined to
+    ``<data-dir>/imports/``: the path is resolved (``..`` and symlinks
+    followed) and must land strictly inside that directory. Other schemes
+    are not this function's business (``None``). The CLI keeps full
+    ``file://`` access; whoever runs it already has the shell.
+    """
+    if not url.lower().startswith("file:"):
+        return None
+    imports = imports_dir(data_dir).resolve()
+    refusal = (
+        f"file:// Sources added here must be files under {imports}/ "
+        "(copy the file there; the CLI can use any path)"
+    )
+    parsed = urlparse(url)
+    if parsed.netloc not in ("", "localhost"):
+        return refusal
+    target = Path(unquote(parsed.path)).resolve()
+    if target == imports or not target.is_relative_to(imports):
+        return refusal
+    return None
 
 
 def update_custom_source(
@@ -250,13 +374,10 @@ def update_custom_source(
     Last-Modified go, so the next Fetch downloads and parses the list again
     instead of accepting a 304 for Sightings parsed the old way.
     """
-    _check_custom(source_id, name, url)
+    _check_custom(source_id, name, url, csv_column)
     keys = json.dumps(list(json_keys))
-    conn.execute(
-        "UPDATE sources SET etag = NULL, last_modified = NULL WHERE id = ? AND custom = 1 "
-        "AND (url, format, kind, csv_column, json_keys) IS NOT (?, ?, ?, ?, ?)",
-        (source_id, url, fmt, kind, csv_column, keys),
-    )
+    definition = ParseDefinition(url, fmt, kind, csv_column, json_keys)
+    conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (source_id, *definition.column_values()))
     updated = conn.execute(
         "UPDATE sources SET name = ?, url = ?, format = ?, kind = ?, role = ?, category = ?, "
         "csv_column = ?, json_keys = ? WHERE id = ? AND custom = 1",

@@ -11,12 +11,12 @@ from fastapi.testclient import TestClient
 from tests.factories import apply_listing, make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
+from threatcull.store.db import open_database
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 
 def _seed_builtin(tmp_path: Path, now: datetime) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(
             conn,
@@ -43,7 +43,7 @@ def _seed_builtin(tmp_path: Path, now: datetime) -> None:
 
 
 def _operator_values(tmp_path: Path) -> list[str]:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT value FROM allowlist ORDER BY value").fetchall()
     finally:

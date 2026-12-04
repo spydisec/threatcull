@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from threatcull.datadir import database_path
 from threatcull.store import db
-from threatcull.store.db import SCHEMA_VERSION, connect, migrate, transaction
+from threatcull.store.db import SCHEMA_VERSION, connect, migrate, open_database, transaction
 
 _OLD_SOURCE = (
     "INSERT INTO sources (id, name, family, url, format, kind, role, category, "
@@ -33,6 +34,16 @@ def test_connect_creates_schema_in_wal_mode(conn: sqlite3.Connection) -> None:
     assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+
+
+def test_open_database_migrates_but_does_not_seed_catalog_or_outputs(tmp_path: Path) -> None:
+    conn = open_database(tmp_path)
+    try:
+        assert database_path(tmp_path).exists()
+        assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM outputs").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_migrate_is_idempotent(conn: sqlite3.Connection) -> None:

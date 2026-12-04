@@ -4,17 +4,15 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind
 from threatcull.store import sightings
 from threatcull.store.settings import Settings
-
-Tier = Literal["high", "medium", "low"]
-TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
+from threatcull.tiers import Tier
 
 # The TEMP table ``scored``: one row per Indicator that has a Confidence Score.
 #
@@ -29,7 +27,9 @@ TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 #   kind         TEXT  its IndicatorKind
 #   score        INT   Confidence Score: distinct Source Families listing it
 #   source_ids   TEXT  comma-joined ids of the Sources listing it, in no order
-#   categories   TEXT  comma-joined distinct categories of those Sources
+#                      (read it with ``decode_source_ids``)
+#   categories   TEXT  comma-joined distinct categories of those Sources (``HAS_ANY_CATEGORY``
+#                      tests it in SQL, ``encode_categories`` writes it)
 #   first_seen   TEXT  earliest Sighting, as ISO 8601 text
 #   last_seen    TEXT  latest successful Fetch among those Sources, as ISO 8601 text
 #   allowlisted  INT   NOT_EXCLUDED, ALLOWLISTED or HOME_NETWORK
@@ -41,12 +41,18 @@ TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 #
 # A current Sighting was last seen at its Source's last successful Fetch, so the Active Window
 # and the Stale limit both test that time (store.sightings owns that encoding).
+# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
+# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
+NOT_EXCLUDED = 0
+ALLOWLISTED = 1
+HOME_NETWORK = 2
+
 _CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
         {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
-        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, 0 AS allowlisted
+        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, {NOT_EXCLUDED:d} AS allowlisted
     FROM sightings sg
     {sightings.JOIN_SOURCES}
     JOIN indicators i ON i.id = sg.indicator_id
@@ -71,14 +77,15 @@ _SCORED_ONE = f"""
     GROUP BY i.id
 """  # noqa: S608 (only module constants are interpolated)
 
-# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
-# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
-NOT_EXCLUDED = 0
-ALLOWLISTED = 1
-HOME_NETWORK = 2
-
 # The ``scored`` columns ``to_scored`` reads.
 INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
+
+# SQL condition on a ``scored`` row: its ``categories`` hold at least one name from the JSON
+# array bound to ``:categories``. Commas wrap both sides, so "c2" never matches "c2x".
+HAS_ANY_CATEGORY = """EXISTS (
+    SELECT 1 FROM json_each(:categories) AS wanted
+    WHERE instr(',' || scored.categories || ',', ',' || wanted.value || ',') > 0
+)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +135,21 @@ def drop_scored_table(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS temp.scored")
 
 
+def decode_source_ids(text: str) -> tuple[str, ...]:
+    """The Source ids in a ``scored.source_ids`` value, sorted and without repeats."""
+    return tuple(sorted(set(text.split(","))))
+
+
+def encode_categories(categories: Iterable[str]) -> str:
+    """``categories`` in the ``scored.categories`` encoding, sorted."""
+    return ",".join(sorted(categories))
+
+
+def decode_categories(text: str) -> frozenset[str]:
+    """The categories in a ``scored.categories`` value."""
+    return frozenset(text.split(","))
+
+
 def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
     """Build a ScoredIndicator from a row with ``INDICATOR_COLUMNS``, or None if it has no Tier."""
     tier = tier_for(row["score"], settings)
@@ -138,29 +160,22 @@ def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
         kind=row["kind"],
         score=row["score"],
         tier=tier,
-        source_ids=tuple(sorted(row["source_ids"].split(","))),
-        categories=frozenset(row["categories"].split(",")),
+        source_ids=decode_source_ids(row["source_ids"]),
+        categories=decode_categories(row["categories"]),
         first_seen=row["first_seen"],
         last_seen=row["last_seen"],
     )
 
 
 def scored_indicators(
-    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str | None = None
+    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str
 ) -> list[ScoredIndicator]:
-    """Score every Indicator with a current, in-window Sighting from an enabled, fresh Source.
+    """Score the Indicators with ``value`` from enabled, fresh Sources' in-window Sightings.
 
-    Without ``value`` this materialises every scored Indicator: for tests and small data
-    only. Compile streams from the ``scored`` table instead (see ``outputs.stream``).
+    The lookup asks for one value. Compile scores every Indicator in the ``scored``
+    table instead (see ``create_scored_table`` and ``outputs.stream``).
     """
-    if value is None:
-        create_scored_table(conn, now=now, settings=settings)
-        try:
-            rows = conn.execute("SELECT * FROM scored ORDER BY rowid").fetchall()
-        finally:
-            drop_scored_table(conn)
-    else:
-        rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
+    rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
     return [item for item in (to_scored(row, settings) for row in rows) if item is not None]
 
 

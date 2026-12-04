@@ -10,25 +10,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from threatcull.outputs.formats import FORMATS, LINE_FORMATS, OutputFormat
 from threatcull.policy.scoring import ScoredIndicator
-from threatcull.store.outputs import OutputFormat
-
-_COMMENT = {"plain": "#", "hosts": "#", "adguard": "!", "rpz": ";"}
-# Formats whose entry is built from the Indicator's value alone. 0.0.0.0 in "hosts" is
-# the hosts-file sink address (routes nowhere), not a bind address.
-_LINE = {
-    "plain": "{0}\n",
-    "hosts": "0.0.0.0 {0}\n",
-    "adguard": "||{0}^\n",
-    "rpz": "{0} CNAME .\n*.{0} CNAME .\n",
-}
-LINE_FORMATS = frozenset(_LINE)
 
 
 @dataclass(frozen=True, slots=True)
 class Attribution:
     name: str
-    url: str  # the feed URL, or "local file" for a file:// Source
+    url: str  # the feed URL as source_urls.public_url shows it
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,12 +26,6 @@ class RenderContext:
     generated_at: str
     attributions: tuple[Attribution, ...]
     source_names: Mapping[str, str]
-
-
-def render(fmt: OutputFormat, items: Sequence[ScoredIndicator], ctx: RenderContext) -> str:
-    """Render a whole Output in memory; Compile streams the same pieces to a file."""
-    body = "".join(entry(fmt, item, ctx, index) for index, item in enumerate(items))
-    return head(fmt, ctx, len(items)) + body + tail(fmt, len(items))
 
 
 def head(fmt: OutputFormat, ctx: RenderContext, count: int) -> str:
@@ -60,7 +43,7 @@ def head(fmt: OutputFormat, ctx: RenderContext, count: int) -> str:
         }
         # Reopen the object after "attribution" so the indicators array can be streamed.
         return json.dumps(document, indent=2).removesuffix("\n}") + ',\n  "indicators": ['
-    prefix = _COMMENT[fmt]
+    prefix = FORMATS[fmt].comment_prefix
     lines = [f"{prefix} {line}" for line in _header(ctx, count)]
     if fmt == "rpz":
         serial = int(datetime.fromisoformat(ctx.generated_at).timestamp())
@@ -75,7 +58,10 @@ def head(fmt: OutputFormat, ctx: RenderContext, count: int) -> str:
 def line(fmt: OutputFormat, value: str) -> str:
     """One Indicator's text in a format that needs only its value (``LINE_FORMATS``)."""
     _refuse_line_breaks(value)
-    return _LINE[fmt].format(value)
+    template = FORMATS[fmt].line_template
+    if template is None:
+        raise KeyError(f"{fmt} entries need more than the value")
+    return template.format(value)
 
 
 def _refuse_line_breaks(value: str) -> None:

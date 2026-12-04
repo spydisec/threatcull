@@ -15,7 +15,7 @@ import sqlite3
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
 from threatcull.datadir import catalog_path
@@ -28,6 +28,7 @@ DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/spydisec/threatcull/main/src/threatcull/catalog.yaml"
 )
 MAX_CATALOG_BYTES = 1024 * 1024  # the shipped Catalog is about 15 KiB
+_TOO_LARGE = f"a Catalog update must be at most {MAX_CATALOG_BYTES} bytes"
 
 CatalogOrigin = Literal["shipped", "updated"]
 _log = logging.getLogger(__name__)
@@ -75,6 +76,19 @@ def active_catalog(data_dir: Path) -> ActiveCatalog:
     return ActiveCatalog(shipped, "shipped")
 
 
+def read_catalog_file(handle: BinaryIO) -> str:
+    """Read an uploaded or local Catalog file as text, refusing one over ``MAX_CATALOG_BYTES``.
+
+    The size check runs on the raw bytes, before a UTF-8 byte order mark is stripped,
+    so a file just over the limit is refused instead of cut short. Raises CatalogError
+    when the file is too large and UnicodeDecodeError when it is not UTF-8.
+    """
+    data = handle.read(MAX_CATALOG_BYTES + 1)
+    if len(data) > MAX_CATALOG_BYTES:
+        raise CatalogError(_TOO_LARGE)
+    return data.decode("utf-8-sig")
+
+
 def apply_update(conn: sqlite3.Connection, data_dir: Path, text: str) -> UpdateReport:
     """Validate ``text`` as a Catalog update, save it and sync its Sources.
 
@@ -83,7 +97,7 @@ def apply_update(conn: sqlite3.Connection, data_dir: Path, text: str) -> UpdateR
     newer ThreatCull or one with ``file://`` Sources. New Sources arrive disabled.
     """
     if len(text.encode("utf-8")) > MAX_CATALOG_BYTES:
-        raise CatalogError(f"a Catalog update must be at most {MAX_CATALOG_BYTES} bytes")
+        raise CatalogError(_TOO_LARGE)
     update = parse_catalog(text, allow_file_urls=False)
     current = active_catalog(data_dir).catalog
     if update.revision < current.revision:
@@ -121,9 +135,12 @@ def download_catalog(url: str = DEFAULT_CATALOG_URL, *, fetcher: Fetcher | None 
 
 def _download(fetcher: Fetcher, url: str) -> str:
     result = fetcher(url, etag=None, last_modified=None)
-    if result.status != "ok":
-        raise CatalogError(f"{url} returned no Catalog")
-    return result.read_text()
+    try:
+        if result.status != "ok":
+            raise CatalogError(f"{url} returned no Catalog")
+        return result.read_text()
+    finally:
+        result.close()
 
 
 def _saved_catalog(data_dir: Path) -> Catalog | None:

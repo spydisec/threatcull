@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """How long each stage of a Fetch or Compile took, for the run history.
 
-Stored in a Run's ``stats`` under ``timings`` as ``{stage: seconds}``, in the
+``store.runs.finish_run`` records them with the Run as ``{stage: seconds}``, in the
 order the stages ran, so a slow run shows where its time went.
 """
 

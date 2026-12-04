@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.store.allowlist import add_entry
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 
 
@@ -21,7 +21,7 @@ def seeded(tmp_path: Path) -> None:
     feeds.mkdir()
     (feeds / "a.txt").write_text("45.9.20.1\n45.9.21.7\n")
     (feeds / "b.txt").write_text("45.9.20.1\n")
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(
             conn,

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Parsers: turn a Source's raw text into candidate indicator strings.
 
-The text is a ``str`` or a text stream (a download spooled to disk). Both are
-read one line at a time, so a Source of millions of lines never sits in memory
-as a list.
+The text is a ``str`` or a text stream (a download spooled to disk). The line
+formats and CSV read it one line at a time, so a Source of millions of lines never
+sits in memory as a list. JSON is the exception: ``json.load`` reads the whole
+document into memory.
 """
 
 from __future__ import annotations
@@ -16,6 +17,10 @@ from collections.abc import Iterator
 from typing import Literal, TextIO
 
 SourceFormat = Literal["plain", "hosts", "adblock", "csv", "json"]
+# The line-oriented formats: each line is one candidate. An HTML page read as one of
+# these can still yield a few hostname-like lines, so the Fetch treats a text/html
+# reply as no list for these formats only (fetching.looks_like_html).
+LINE_FORMATS: frozenset[SourceFormat] = frozenset({"plain", "hosts", "adblock"})
 
 _COMMENT_PREFIXES = ("#", ";", "//", "!")
 _HOSTS_SKIP = frozenset(
