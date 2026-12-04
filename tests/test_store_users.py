@@ -8,7 +8,7 @@ import pytest
 from argon2 import PasswordHasher
 
 from threatcull.store import db, users
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.users import count_users, create_user, set_password, verify_user
 
 NOW = datetime(2026, 9, 24, 12, 0, tzinfo=UTC)
@@ -46,7 +46,7 @@ def test_create_user_rejects_a_short_password(conn: sqlite3.Connection) -> None:
 
 def test_create_user_rejects_a_duplicate(conn: sqlite3.Connection) -> None:
     create_user(conn, "admin", PASSWORD, now=NOW)
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(AlreadyExistsError, match="already exists"):
         create_user(conn, "admin", "another long password", now=NOW)
     assert count_users(conn) == 1
 

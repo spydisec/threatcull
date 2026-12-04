@@ -20,6 +20,7 @@ from typing import Annotated, BinaryIO
 from fastapi import APIRouter, Depends, Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 
+from threatcull.datadir import outputs_dir
 from threatcull.outputs.files import output_path
 from threatcull.store.errors import NotFoundError
 from threatcull.store.outputs import (
@@ -169,7 +170,7 @@ def _serve_file(
     request: Request, spec: OutputSpec, extra_headers: dict[str, str] | None = None
 ) -> Response:
     """Stream ``spec``'s published file (or a 304/HEAD); 404 if it was never published."""
-    path = output_path(request.app.state.data_dir / "outputs", spec)
+    path = output_path(outputs_dir(request.app.state.data_dir), spec)
     try:
         handle = _open_output(path)
     except (FileNotFoundError, IsADirectoryError, NotADirectoryError):

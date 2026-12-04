@@ -17,14 +17,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-import httpx
-
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
-from threatcull.fetcher import DEFAULT_TIMEOUT, USER_AGENT, Fetcher, HttpFetcher
+from threatcull.datadir import catalog_path
+from threatcull.fetcher import Fetcher, HttpFetcher, make_client
+from threatcull.outputs.files import sync_directory
 from threatcull.store.db import transaction
 from threatcull.store.sources import sync_catalog
 
-CATALOG_FILE = "catalog.yaml"
 DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/spydisec/threatcull/main/src/threatcull/catalog.yaml"
 )
@@ -116,9 +115,7 @@ def download_catalog(url: str = DEFAULT_CATALOG_URL, *, fetcher: Fetcher | None 
         raise CatalogError("Catalog updates download over https:// only")
     if fetcher is not None:
         return _download(fetcher, url)
-    with httpx.Client(
-        timeout=DEFAULT_TIMEOUT, follow_redirects=True, headers={"User-Agent": USER_AGENT}
-    ) as client:
+    with make_client() as client:
         return _download(HttpFetcher(client, max_bytes=MAX_CATALOG_BYTES, retry_delays=()), url)
 
 
@@ -126,11 +123,11 @@ def _download(fetcher: Fetcher, url: str) -> str:
     result = fetcher(url, etag=None, last_modified=None)
     if result.status != "ok":
         raise CatalogError(f"{url} returned no Catalog")
-    return result.text
+    return result.read_text()
 
 
 def _saved_catalog(data_dir: Path) -> Catalog | None:
-    path = data_dir / CATALOG_FILE
+    path = catalog_path(data_dir)
     try:
         return parse_catalog(path.read_text(encoding="utf-8"), allow_file_urls=False)
     except FileNotFoundError:
@@ -141,12 +138,20 @@ def _saved_catalog(data_dir: Path) -> Catalog | None:
 
 
 def _save(data_dir: Path, text: str) -> None:
-    """Write ``catalog.yaml`` atomically: a crash leaves the old file or the new one."""
-    fd, tmp = tempfile.mkstemp(dir=data_dir, prefix=".catalog.", suffix=".tmp")
+    """Write ``catalog.yaml`` atomically: a crash or power cut leaves the old file or the new one.
+
+    The new file's bytes reach the disk before the rename, and the directory is
+    synced after it, so the rename can never land ahead of the contents.
+    """
+    target = catalog_path(data_dir)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".catalog.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             out.write(text)
-        Path(tmp).replace(data_dir / CATALOG_FILE)
+            out.flush()
+            os.fsync(out.fileno())
+        Path(tmp).replace(target)
+        sync_directory(target.parent)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

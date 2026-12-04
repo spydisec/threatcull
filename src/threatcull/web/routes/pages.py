@@ -17,12 +17,12 @@ from starlette.responses import RedirectResponse, Response
 from threatcull.catalog import CatalogError
 from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_update
 from threatcull.clock import ts, utcnow
-from threatcull.compiling import frozen_source_ids, stale_source_ids
-from threatcull.datadir import storage_bytes
+from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
+from threatcull.health import frozen_source_ids, stale_source_ids
 from threatcull.home_detect import public_ip_candidate
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
-from threatcull.lookup import lookup, output_labels
+from threatcull.lookup import LOOKUP_MAX_LENGTH, lookup, output_labels
 from threatcull.policy.stats import CompileStats
 from threatcull.store.allowlist import (
     add_entry,
@@ -35,14 +35,14 @@ from threatcull.store.allowlist import (
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import FEEDS_EMPTY_NOTE, apply_config, dump_config, parse_config
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
 from threatcull.store.runs import compile_history, last_run, recent_fetches, recent_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     Source,
     add_custom_source,
-    get_source,
+    custom_category,
     list_sources,
     new_custom_id,
 )
@@ -76,7 +76,6 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 RUNS_PAGE_LIMIT = 50
-LOOKUP_MAX_LENGTH = 512  # same cap as /api/v1/lookup
 RUN_STARTED = "Run started."
 ALREADY_RUNNING = "A run is already in progress."
 API_TOKEN_REVOKED = "API token revoked."  # noqa: S105 - a flash message, not a secret
@@ -139,7 +138,7 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
         "last_compile": last_compile,
         "health": health(last_compile, blocklists, len(stale_ids), frozen=len(frozen_ids)),
         "home_alerts": home_alerts,
-        "home_hit_count": home_compile.counts.get("home_hits", 0) if home_compile else 0,
+        "home_hit_count": home_compile.compile_counts.home_hits if home_compile else 0,
         "outputs": outputs,
         "output_changes": output_changes(outputs, history),
         "source_changes": source_changes(recent_fetches(conn), {s.id: s.name for s in blocklists}),
@@ -158,6 +157,8 @@ def _dashboard_context(request: Request, conn: sqlite3.Connection) -> dict[str, 
                 "funnel_width": FUNNEL_WIDTH,
                 "source_rows": source_rows(stats, names),
                 "chart_data": chart_data(stats, history, now=now),
+                "tier_high": settings.tier_high,
+                "tier_medium": settings.tier_medium,
             }
         )
     return context
@@ -326,9 +327,8 @@ def create_output_page(
         return _create_output_error(request, conn, str(exc))
     try:
         token = create_output(conn, spec)
-    except sqlite3.IntegrityError:
-        message = f"an Output named {payload.name!r} already exists"
-        return _create_output_error(request, conn, message)
+    except AlreadyExistsError as exc:
+        return _create_output_error(request, conn, str(exc))
     context = _outputs_context(request, conn)
     context.update(
         {"revealed_name": payload.name, "revealed_token": token, "revealed_rotated": False}
@@ -719,13 +719,6 @@ def add_custom_source_page(
             status_code=400,
         )
     source_id = payload.id or new_custom_id(conn, payload.name)
-    if payload.id and _source_exists(conn, source_id):
-        return _render_sources(
-            request,
-            conn,
-            {"custom_error": f"{source_id} is already taken"},
-            status_code=400,
-        )
     try:
         with transaction(conn):
             add_custom_source(
@@ -735,8 +728,7 @@ def add_custom_source_page(
                 url=payload.url,
                 fmt=payload.format,
                 kind=payload.kind,
-                # A category only matters for blocklists; allowlist Sources file as infrastructure.
-                category=payload.category if payload.role == "blocklist" else "infrastructure",
+                category=custom_category(payload.role, payload.category),
                 csv_column=payload.csv_column,
                 json_keys=payload.json_keys,
                 role=payload.role,
@@ -757,14 +749,6 @@ def add_custom_source_page(
         "ThreatCull fetches it at the next scheduled run, or click Run now.",
     )
     return RedirectResponse("/sources", status_code=303)
-
-
-def _source_exists(conn: sqlite3.Connection, source_id: str) -> bool:
-    try:
-        get_source(conn, source_id)
-    except NotFoundError:
-        return False
-    return True
 
 
 @router.get("/settings")
@@ -832,29 +816,24 @@ def revoke_api_token_page(
         message = "Tick the confirm box to revoke an API token."
         context = _settings_context(request, conn, api_token_error=message)
         return render(request, "settings.html", context, status_code=400)
-    # One transaction for the owner check and the delete, so the token cannot change
-    # hands between them.
-    owner: str | None = None
     try:
-        with transaction(conn):
-            owner = {token.name: token.username for token in list_api_tokens(conn)}.get(name)
-            if owner is None or owner == user:
-                revoke_api_token(conn, name)  # raises NotFoundError for an unknown name
+        revoke_api_token(conn, name, owner=user)
     except NotFoundError as exc:
         context = _settings_context(request, conn, api_token_error=str(exc))
         return render(request, "settings.html", context, status_code=404)
-    if owner != user:
+    except NotOwnerError as exc:
         # Every user sees every token, but only its owner revokes it here. The command
         # line stays the way to revoke a token for someone else.
         message = (
-            f"API token {name} belongs to {owner}, and only {owner} can revoke it here. "
-            f"To revoke it for them, run threatcull api-token revoke {name} on the command line."
+            f"API token {name} belongs to {exc.owner}, and only {exc.owner} can revoke it "
+            f"here. To revoke it for them, run threatcull api-token revoke {name} on the "
+            "command line."
         )
         context = _settings_context(request, conn, api_token_error=message)
         return render(request, "settings.html", context, status_code=403)
     # A name that existed passed the store's name pattern, so it is safe to log; the
     # value is never logged.
-    log.info("API token %s of user %s revoked by %s", name, owner, user)  # nosemgrep
+    log.info("API token %s of user %s revoked by %s", name, user, user)  # nosemgrep
     flash(request, API_TOKEN_REVOKED)
     # No "#api-tokens" fragment: the confirmation shows at the top of the page.
     return RedirectResponse("/settings", status_code=303)
@@ -890,7 +869,7 @@ def import_settings(
             now=utcnow(),
             url_check=lambda url: web_file_url_error(url, data_dir),
             restore_tokens=restore_tokens,
-            outputs_dir=data_dir / "outputs",
+            outputs_dir=outputs_dir(data_dir),
         )
     except ValueError as exc:  # ConfigError, or no file chosen
         context = _settings_context(request, conn, import_error=str(exc))

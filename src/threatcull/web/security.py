@@ -14,12 +14,14 @@ from collections.abc import Callable, Iterable, MutableMapping
 from pathlib import Path
 from typing import Any
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-KEY_FILE_NAME = "secret.key"
+from threatcull.datadir import secret_key_path
+
 SECRET_LENGTH = 32
 
 # Homelab / air-gapped first: no Host/Origin/Referer checks, plain HTTP by
@@ -67,6 +69,56 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+# The largest upload (a list, config backup or Catalog file: 1 MiB each) plus
+# room for the other form fields and the multipart framing.
+MAX_REQUEST_BYTES = 1024 * 1024 + 64 * 1024
+
+
+class BodySizeLimitMiddleware:
+    """Refuse a request body larger than ``MAX_REQUEST_BYTES`` with 413.
+
+    FastAPI reads a form body before any dependency runs, so without this an
+    anonymous client could make the server spool any amount to disk before the
+    login or CSRF check rejects it. A declared Content-Length over the limit is
+    refused before any byte is read; a chunked body is counted as it arrives
+    and refused once it crosses the limit. Each upload keeps its own, tighter
+    limit and message.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_REQUEST_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+            await self._too_large()(scope, receive, send)
+            return
+        seen = 0
+
+        async def counting_receive() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.max_bytes:
+                    # FastAPI re-raises an HTTPException from body parsing, so the
+                    # app's exception handling turns this into the 413 response.
+                    raise HTTPException(413, self._message())
+            return message
+
+        await self.app(scope, counting_receive, send)
+
+    def _message(self) -> str:
+        return f"Request body larger than {self.max_bytes // 1024} KiB"
+
+    def _too_large(self) -> Response:
+        return PlainTextResponse(self._message(), status_code=413)
+
+
 async def unhandled_exception_response(request: Request, exc: Exception) -> Response:
     """The security-headers equivalent of Starlette's default 500 response.
 
@@ -111,14 +163,14 @@ def load_or_create_secret(data_dir: Path) -> bytes:
     caller already published one. No reader can ever observe a file that
     exists but is only partially written.
     """
-    path = data_dir / KEY_FILE_NAME
+    path = secret_key_path(data_dir)
     existing = _read_key(path)
     if existing is not None:
         return existing
 
     data_dir.mkdir(parents=True, exist_ok=True)
     secret = secrets.token_bytes(SECRET_LENGTH)
-    tmp_path = data_dir / f".{KEY_FILE_NAME}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
     fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.write(fd, secret)
@@ -423,6 +475,20 @@ class LoginRateLimiter:
             while len(self._attempts) > self.max_tracked:
                 self._attempts.popitem(last=False)
             return True
+
+    def release(self, ip: str) -> None:
+        """Give back the attempt the last ``try_begin`` reserved for ``ip``.
+
+        For a login refused before any password was checked, so a busy server
+        doesn't lock out a client that never guessed.
+        """
+        ip = rate_limit_key(ip)
+        with self._lock:
+            stamps = self._attempts.get(ip)
+            if stamps:
+                stamps.pop()
+                if not stamps:
+                    del self._attempts[ip]
 
     def succeeded(self, ip: str) -> None:
         """A login from ``ip`` worked: forget its attempts (its whole /64 for IPv6)."""

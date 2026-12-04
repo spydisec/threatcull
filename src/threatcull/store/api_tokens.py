@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from threatcull.clock import ts
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.outputs import TOKEN_HASH
 
 log = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ def create_api_token(conn: sqlite3.Connection, name: str, username: str, *, now:
             (name, _hash(token), username, ts(now)),
         )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"API token {name!r} already exists") from exc
+        raise AlreadyExistsError(f"API token {name!r} already exists") from exc
     return token
 
 
@@ -102,9 +102,25 @@ def verify_api_token(conn: sqlite3.Connection, token: str, *, now: datetime) -> 
     return username
 
 
-def revoke_api_token(conn: sqlite3.Connection, name: str) -> None:
-    if conn.execute("DELETE FROM api_tokens WHERE name = ?", (name,)).rowcount == 0:
+def revoke_api_token(conn: sqlite3.Connection, name: str, *, owner: str | None = None) -> None:
+    """Delete the API token ``name``.
+
+    With ``owner`` set, the token goes only when that user owns it, and a token of
+    another user raises ``NotOwnerError``. The owner check and the delete are one
+    statement, so the token cannot change hands between them. The CLI leaves
+    ``owner`` out and revokes any token; the web UI passes the signed-in user.
+    Raises ``NotFoundError`` for an unknown name.
+    """
+    deleted = conn.execute(
+        "DELETE FROM api_tokens WHERE name = ? AND (? IS NULL OR username = ?)",
+        (name, owner, owner),
+    ).rowcount
+    if deleted:
+        return
+    row = conn.execute("SELECT username FROM api_tokens WHERE name = ?", (name,)).fetchone()
+    if row is None:
         raise NotFoundError(f"no API token {name!r}")
+    raise NotOwnerError(name, row["username"])
 
 
 def list_api_tokens(conn: sqlite3.Connection) -> list[ApiTokenInfo]:
@@ -149,4 +165,4 @@ def import_api_token(conn: sqlite3.Connection, record: ApiTokenRecord) -> None:
             (record.name, record.token_hash, record.username, record.created_at),
         )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"API token {record.name!r} already exists") from exc
+        raise AlreadyExistsError(f"API token {record.name!r} already exists") from exc

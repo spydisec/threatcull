@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from tests.web.conftest import login
 from threatcull import cli
 from threatcull.clock import utcnow
+from threatcull.datadir import database_path
 from threatcull.store.db import connect
 from threatcull.store.runs import recent_runs, start_run
 from threatcull.store.users import count_users, verify_user
@@ -24,7 +25,7 @@ def _no_admin_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _user_ok(tmp_path: Path, username: str, password: str) -> bool:
-    conn = connect(tmp_path / cli.DB_NAME)
+    conn = connect(database_path(tmp_path))
     try:
         return verify_user(conn, username, password)
     finally:
@@ -32,7 +33,7 @@ def _user_ok(tmp_path: Path, username: str, password: str) -> bool:
 
 
 def _count(tmp_path: Path) -> int:
-    conn = connect(tmp_path / cli.DB_NAME)
+    conn = connect(database_path(tmp_path))
     try:
         return count_users(conn)
     finally:
@@ -244,13 +245,13 @@ def test_serve_marks_runs_left_running_as_interrupted(
     tmp_path: Path, run_calls: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _create(tmp_path, monkeypatch, "alice")
-    conn = connect(tmp_path / cli.DB_NAME)
+    conn = connect(database_path(tmp_path))
     try:
         start_run(conn, "compile", now=utcnow())
     finally:
         conn.close()
     assert cli.main(["--data-dir", str(tmp_path), "serve"]) == cli.EXIT_OK
-    conn = connect(tmp_path / cli.DB_NAME)
+    conn = connect(database_path(tmp_path))
     try:
         (run,) = recent_runs(conn, 5)
     finally:

@@ -7,24 +7,23 @@ millions of Indicators never needs a Python list or set of them.
 
 from __future__ import annotations
 
-import codecs
 import hashlib
-import io
 import re
 import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, TextIO
+from typing import Literal
 
 from threatcull import __version__
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, SourceKind, normalize
 from threatcull.parsers import ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import finish_run, start_run
+from threatcull.store.runs import FetchCounts, finish_run, start_run
 from threatcull.store.sightings import (
     apply_fetched,
+    current_count,
     record_fetch_failure,
     record_not_modified,
     same_content,
@@ -73,55 +72,22 @@ class _Tally:
                 yield indicator
 
 
-# The HTML check reads the download in chunks of this size, past any leading whitespace.
+# The HTML check looks at this much of the download, past any leading whitespace.
 _HEAD_BYTES = 4096
-_LEADING_SPACE = " \t\r\n\x0b\x0c\ufeff"
 
 
 def content_digest(source: Source, result: FetchResult) -> str:
     """SHA-256 of a download plus everything that decides how it parses.
 
-    A spooled download brings the hash of its bytes (computed while
-    downloading); a small one is hashed here. The ThreatCull version is part of
-    it, so an upgrade that changes parsing or validation reprocesses every list
-    once instead of trusting the old result.
+    The ThreatCull version is part of it, so an upgrade that changes parsing or
+    validation reprocesses every list once instead of trusting the old result.
     """
-    body = result.sha256
-    if body is None:
-        body = hashlib.sha256(result.text.encode("utf-8", "surrogatepass")).hexdigest()
     digest = hashlib.sha256()
     parts = (__version__, source.url, source.format, source.kind, str(source.csv_column))
-    for part in (*parts, *source.json_keys, body):
+    for part in (*parts, *source.json_keys, result.sha256):
         digest.update(part.encode())
         digest.update(b"\0")
     return digest.hexdigest()
-
-
-def text_of(result: FetchResult) -> str | TextIO:
-    """The download as text: the string, or a decoding stream over the spooled file."""
-    if result.body is None:
-        return result.text
-    return io.TextIOWrapper(result.body, encoding="utf-8", errors="replace", newline="")
-
-
-def _head(result: FetchResult) -> str:
-    """The download from its first non-whitespace character on (a few KB), for the HTML check.
-
-    However much whitespace comes first, the check must see the opening ``<`` of
-    an error page served as text/plain. A spooled body is read in chunks and
-    rewound afterwards.
-    """
-    if result.body is None:
-        return result.text.lstrip(_LEADING_SPACE)[:_HEAD_BYTES]
-    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    try:
-        while chunk := result.body.read(_HEAD_BYTES):
-            content = decoder.decode(chunk).lstrip(_LEADING_SPACE)
-            if content:
-                return content
-        return decoder.decode(b"", final=True).lstrip(_LEADING_SPACE)
-    finally:
-        result.body.seek(0)
 
 
 def fetch_source(
@@ -159,7 +125,7 @@ def fetch_source(
         if error is None:
             candidates = parse(
                 source.format,
-                text_of(result),
+                result.text_stream(),
                 csv_column=source.csv_column,
                 json_keys=source.json_keys,
             )
@@ -198,13 +164,13 @@ def fetch_source(
         added=added,
         removed=removed,
     )
-    counts = {
-        "parsed": outcome.parsed,
-        "valid": outcome.valid,
-        "invalid": outcome.invalid,
-        "added": added,
-        "removed": removed,
-    }
+    counts = FetchCounts(
+        parsed=outcome.parsed,
+        valid=outcome.valid,
+        invalid=outcome.invalid,
+        added=added,
+        removed=removed,
+    )
     finish_run(conn, run_id, "ok", now=now, counts=counts, stats=_timings(timer))
     return outcome
 
@@ -227,17 +193,17 @@ def fetch_all(
     return [fetch_source(conn, source, fetcher, now=now) for source in sources]
 
 
-def starts_with_markup(result: FetchResult) -> bool:
-    """True if the download opens with ``<``: an HTML page in any format (no list starts so)."""
-    return _HTML_START.match(_head(result)) is not None
-
-
 def looks_like_html(fmt: SourceFormat, result: FetchResult) -> bool:
-    """True if a line-format download is an HTML page (an error or login page), not a list."""
-    if fmt not in _LINE_FORMATS:
-        return False
+    """True if the download is an HTML page (an error or login page), not a list.
+
+    Any format: the body opens with markup, which no list does. Line formats
+    also: an HTML content type. A CSV or JSON list served as text/html still
+    parses, because its body shows what it is.
+    """
+    if _HTML_START.match(result.head(_HEAD_BYTES)) is not None:
+        return True
     media_type = (result.content_type or "").split(";", 1)[0].strip().lower()
-    return media_type == "text/html" or _HTML_START.match(_head(result)) is not None
+    return fmt in _LINE_FORMATS and media_type == "text/html"
 
 
 def _count_rejection(
@@ -247,13 +213,7 @@ def _count_rejection(
     if not valid:
         # A 200 with an HTML error page or an empty body must not wipe the Source's Sightings.
         return f"no valid indicators in response ({parsed} lines unparseable)"
-    current = int(
-        conn.execute(
-            "SELECT COUNT(*) FROM sightings WHERE last_seen IS NULL AND source_num = "
-            "(SELECT num FROM sources WHERE id = ?)",
-            (source_id,),
-        ).fetchone()[0]
-    )
+    current = current_count(conn, source_id)
     if current >= COLLAPSE_MIN_CURRENT and valid < current * COLLAPSE_RATIO:
         return (
             f"only {valid} valid indicators against {current} current Sightings "

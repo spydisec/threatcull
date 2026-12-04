@@ -17,14 +17,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from threatcull.datadir import DATABASE_FILES, PRIVATE_MODE, data_dir_lock, database_lock
+from threatcull.datadir import (
+    PRIVATE_MODE,
+    backups_dir,
+    data_dir_lock,
+    database_lock,
+    database_path,
+    database_sidecars,
+)
 from threatcull.outputs.files import sync_directory
 from threatcull.store.db import BUSY_TIMEOUT_S, SCHEMA_VERSION
 
-BACKUPS_DIRNAME = "backups"
 FILE_MODE = 0o600
-DB_NAME, *SIDECARS = DATABASE_FILES
-RESTORE_TMP_NAME = f".{DB_NAME}.restore.tmp"
 _STAMP = "%Y%m%dT%H%M%SZ"
 _COPY_CHUNK = 1 << 20
 
@@ -42,12 +46,12 @@ class RestoreReport:
 def default_backup_path(data_dir: Path, *, prefix: str = "threatcull", now: datetime) -> Path:
     """``<data-dir>/backups/<prefix>-YYYYMMDDTHHMMSSZ.db`` in UTC."""
     stamp = now.astimezone(UTC).strftime(_STAMP)
-    return data_dir / BACKUPS_DIRNAME / f"{prefix}-{stamp}.db"
+    return backups_dir(data_dir) / f"{prefix}-{stamp}.db"
 
 
 def ensure_backups_dir(data_dir: Path) -> Path:
     """Create ``<data-dir>/backups`` with mode 0700 if missing; an existing one stays as it is."""
-    path = data_dir / BACKUPS_DIRNAME
+    path = backups_dir(data_dir)
     try:
         path.mkdir(mode=PRIVATE_MODE)
     except FileExistsError:
@@ -155,7 +159,7 @@ def restore_backup(data_dir: Path, source: Path, *, now: datetime) -> RestoreRep
     """
     with data_dir_lock(data_dir), database_lock(data_dir, exclusive=True):
         schema = check_backup(source)
-        db_path = data_dir / DB_NAME
+        db_path = database_path(data_dir)
         if db_path.exists() and _same_file(source, db_path):
             raise BackupError(f"{source} is the live database: choose a backup file")
         safety: Path | None = None
@@ -199,7 +203,8 @@ def _stage(data_dir: Path, source: Path) -> Path:
 
     Touches nothing but the temp file, which it removes on failure.
     """
-    tmp = data_dir / RESTORE_TMP_NAME
+    database = database_path(data_dir)
+    tmp = database.with_name(f".{database.name}.restore.tmp")
     try:
         tmp.unlink(missing_ok=True)  # a crashed restore's leftover; the lock makes it ours
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
@@ -217,9 +222,9 @@ def _stage(data_dir: Path, source: Path) -> Path:
 def _commit(data_dir: Path, staged: Path) -> None:
     """Drop the database's -wal/-shm and rename ``staged`` over it; the point of no return."""
     try:
-        for name in SIDECARS:
-            (data_dir / name).unlink(missing_ok=True)
-        staged.replace(data_dir / DB_NAME)
+        for sidecar in database_sidecars(data_dir):
+            sidecar.unlink(missing_ok=True)
+        staged.replace(database_path(data_dir))
         sync_directory(data_dir)
     finally:
         staged.unlink(missing_ok=True)

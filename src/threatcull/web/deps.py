@@ -16,6 +16,7 @@ from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from threatcull.clock import utcnow
+from threatcull.datadir import database_path, imports_dir
 from threatcull.fetcher import Fetcher
 from threatcull.home_detect import HomeDetector
 from threatcull.store.api_tokens import verify_api_token
@@ -31,9 +32,6 @@ from threatcull.web.security import (
 
 log = logging.getLogger(__name__)
 
-DB_NAME = "threatcull.db"
-# Web/API-added file:// Sources may only read files under <data-dir>/imports/.
-IMPORTS_DIR = "imports"
 SESSION_USER_KEY = "user"
 SESSION_FINGERPRINT_KEY = "pwfp"
 _FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
@@ -45,7 +43,7 @@ def open_db(data_dir: Path) -> sqlite3.Connection:
     Catalog sync and default Outputs are NOT done here: the CLI (``init``,
     ``serve``) does that once at start-up, not on every request.
     """
-    return connect(data_dir / DB_NAME)
+    return connect(database_path(data_dir))
 
 
 def web_file_url_error(url: str, data_dir: Path) -> str | None:
@@ -60,7 +58,7 @@ def web_file_url_error(url: str, data_dir: Path) -> str | None:
     """
     if not url.lower().startswith("file:"):
         return None
-    imports = (data_dir / IMPORTS_DIR).resolve()
+    imports = imports_dir(data_dir).resolve()
     refusal = (
         f"file:// Sources added here must be files under {imports}/ "
         "(copy the file there; the CLI can use any path)"

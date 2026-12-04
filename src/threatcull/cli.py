@@ -34,19 +34,21 @@ from threatcull.catalog_update import (
     download_catalog,
 )
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
-from threatcull.compiling import compile_outputs, is_frozen
+from threatcull.compiling import compile_outputs
 from threatcull.datadir import (
-    LOCK_NAME,
-    OUTPUTS_DIRNAME,
     DataDirError,
     DataDirLocked,
     data_dir_lock,
     database_lock,
+    database_path,
     ensure_data_dir,
+    lock_path,
+    outputs_dir,
     storage_bytes,
 )
 from threatcull.fetcher import FetchError, HttpFetcher
 from threatcull.fetching import fetch_all
+from threatcull.health import is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
 from threatcull.indicators import SourceKind
 from threatcull.listfile import ListLine, parse_list_file, report_lines
@@ -68,6 +70,7 @@ from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import (
     add_custom_source,
+    custom_category,
     list_sources,
     new_custom_id,
     set_enabled,
@@ -78,7 +81,6 @@ from threatcull.web.app import create_app
 from threatcull.web.routes.feeds import install_feed_token_redaction
 from threatcull.web.security import parse_trusted_proxies
 
-DB_NAME = "threatcull.db"
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.
 LOCKING_COMMANDS = frozenset({"serve", "run", "db"})
@@ -99,7 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--catalog",
         type=Path,
         default=None,
-        help="Catalog YAML to use instead of the active one (see `catalog show`)",
+        help=(
+            "Catalog YAML to use instead of the active one (see `catalog show`). "
+            "Changes stored state: each command that opens the database syncs the "
+            "stored Source list from this file, adding its new Sources, updating the "
+            "details of known ones and disabling Catalog Sources it no longer lists"
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -325,14 +332,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_ERROR
         except OSError as exc:
             # e.g. a lock file left behind by root with mode 0600.
-            lock_file = exc.filename or args.data_dir / LOCK_NAME
+            lock_file = exc.filename or lock_path(args.data_dir)
             print(f"error: cannot open the lock file {lock_file}: {exc.strerror}", file=sys.stderr)
             return EXIT_ERROR
         return _main_locked(args)
 
 
 def _main_locked(args: argparse.Namespace) -> int:
-    conn = connect(args.data_dir / DB_NAME)
+    conn = connect(database_path(args.data_dir))
     try:
         entries = (
             load_catalog(args.catalog)
@@ -385,10 +392,10 @@ def _backup_create(args: argparse.Namespace) -> int:
         dest = default_backup_path(args.data_dir, now=utcnow())
         if dest.exists():
             raise BackupError(f"{dest} already exists; choose another name with --output")
-        if (args.data_dir / DB_NAME).is_file():
+        if database_path(args.data_dir).is_file():
             ensure_backups_dir(args.data_dir)
     with database_lock(args.data_dir, exclusive=False):  # never copy mid-restore
-        print(create_backup(args.data_dir / DB_NAME, dest))
+        print(create_backup(database_path(args.data_dir), dest))
     return EXIT_OK
 
 
@@ -478,7 +485,7 @@ def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> i
         url=args.url,
         fmt=args.fmt,
         kind=args.kind,
-        category=args.category if role == "blocklist" else "infrastructure",
+        category=custom_category(role, args.category),
         csv_column=args.csv_column,
         json_keys=tuple(args.json_keys),
         role=role,
@@ -558,7 +565,7 @@ def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    report = compile_outputs(conn, args.data_dir / "outputs", now=utcnow(), force=args.force)
+    report = compile_outputs(conn, outputs_dir(args.data_dir), now=utcnow(), force=args.force)
     for name, count in report.counts.items():
         print(f"{name}: {count}")
     print(f"allowlisted: {report.allowlisted}")
@@ -590,7 +597,7 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     if result is None:
         print(f"error: {args.value.strip()!r} is not a public IP, CIDR or domain", file=sys.stderr)
         return EXIT_ERROR
-    print(f"{result.value} ({result.kind}): score {result.score} ({result.tier or 'not listed'})")
+    print(f"{result.value} ({result.kind}): {result.score_text}")
     for s in result.sightings:
         state = "current" if s.current else "no longer listed"
         print(
@@ -598,7 +605,7 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             f"{'' if s.enabled else ' [Source disabled]'}"
         )
     if result.allowlisted_by:
-        print(f"  allowlisted by {result.allowlisted_by.value}: {result.allowlisted_by.note}")
+        print(f"  {result.allowlist_text}")
     labels = output_labels(conn, result.eligible_outputs)
     print(f"  Outputs: {', '.join(labels) or 'none'}")
     return EXIT_OK
@@ -726,7 +733,7 @@ def _config_import(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         now=utcnow(),
         restore_tokens=args.restore_tokens,
         restore_api_tokens=args.restore_tokens,
-        outputs_dir=args.data_dir / OUTPUTS_DIRNAME,
+        outputs_dir=outputs_dir(args.data_dir),
     )
     for line in [*result.applied, *result.restored, *result.skipped]:
         print(line)

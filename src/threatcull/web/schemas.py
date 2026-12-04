@@ -1,16 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Pydantic request bodies for Sources/Settings write endpoints.
 
-Plan 1's ``store.sources`` functions take ``category``/``format``/``kind`` as
-plain ``Literal`` types with no runtime check of their own (the Plan 1 final
-review flagged this for custom Sources); these models are what actually
-enforces the allow-listed values, for both the HTML form handlers in
+The ``store.sources`` functions take ``category``/``format``/``kind`` as plain
+``Literal`` types with no runtime check of their own. These models enforce the
+allowed values for custom Sources, for both the HTML form handlers in
 ``routes/pages.py`` and the JSON API in ``routes/api.py``.
 """
 
 from __future__ import annotations
-
-import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -19,10 +16,7 @@ from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
 from threatcull.policy.scoring import Tier
 from threatcull.store.outputs import OutputFormat
-
-# Mirrors threatcull.store.sources._CUSTOM_ID (kept in sync by
-# tests/web/test_sources_actions.py exercising add_custom_source's own check).
-_CUSTOM_ID_PATTERN = r"^custom-[a-z0-9][a-z0-9-]{0,54}$"
+from threatcull.store.sources import is_custom_id
 
 
 class SourceEnableIn(BaseModel):
@@ -55,7 +49,7 @@ class CustomSourceIn(BaseModel):
     @classmethod
     def _id_shape(cls, value: str) -> str:
         value = value.strip()
-        if value and not re.fullmatch(_CUSTOM_ID_PATTERN, value):
+        if value and not is_custom_id(value):
             raise ValueError(
                 "ids look like custom-my-feed: lowercase letters, digits and dashes. "
                 "Leave it empty to make one from the name"
@@ -81,7 +75,7 @@ class AllowlistEntryIn(BaseModel):
 class OutputCreateIn(BaseModel):
     """An Output as submitted through the Outputs page create form.
 
-    Only enforces the fields Plan 1's ``OutputSpec`` dataclass does not check
+    Only enforces the fields the ``OutputSpec`` dataclass does not check
     at runtime (``kind``/``format``/``min_tier`` are plain ``Literal`` types,
     and ``categories`` items aren't checked against the Catalog's ``Category``
     at all): a bogus value for any of those gets a ``422``-shaped ``400`` here

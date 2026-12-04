@@ -14,14 +14,15 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import JSONResponse, Response
 
 from threatcull.catalog_update import download_catalog
-from threatcull.datadir import ensure_data_dir
+from threatcull.datadir import ensure_data_dir, imports_dir
 from threatcull.home_detect import detect_candidates, public_ip_fetcher
 from threatcull.store.users import warm_up as warm_up_password_checks
-from threatcull.web.deps import DB_NAME, IMPORTS_DIR, open_db
+from threatcull.web.deps import open_db
 from threatcull.web.jobs import PipelineRunner
 from threatcull.web.routes import api, auth, feeds, health, pages
 from threatcull.web.scheduler import Scheduler
 from threatcull.web.security import (
+    BodySizeLimitMiddleware,
     CsrfError,
     ForwardedHeadersMiddleware,
     LoginRateLimiter,
@@ -34,7 +35,7 @@ from threatcull.web.security import (
 )
 from threatcull.web.templating import STATIC_DIR, render
 
-__all__ = ["DB_NAME", "SESSION_COOKIE", "SESSION_MAX_AGE", "create_app", "open_db"]
+__all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app", "open_db"]
 
 SESSION_COOKIE = "threatcull_session"
 SESSION_MAX_AGE = 12 * 60 * 60  # seconds
@@ -101,15 +102,16 @@ def create_app(
     ensure_data_dir(data_dir)
     app.state.data_dir = data_dir
     # Where web-added file:// Sources read from (air-gap: drop feed files here).
-    (data_dir / IMPORTS_DIR).mkdir(parents=True, exist_ok=True)
+    imports_dir(data_dir).mkdir(parents=True, exist_ok=True)
     app.state.start_scheduler = start_scheduler
     app.state.scheduler = None
     app.state.secret_key = load_or_create_secret(data_dir)
     app.state.trusted_proxies = parse_trusted_proxies(trusted_proxies)
     app.state.login_limiter = LoginRateLimiter()
     app.state.login_verify_slots = auth.new_verify_slots()
-    # Called after any Source enable/disable, custom-Source add or Business
-    # Mode change; the lifespan points it at the running scheduler's rescan.
+    # Called after the web app changes the Source list (enable or disable, a custom
+    # Source added, a Catalog update or upload, a settings import); the lifespan
+    # points it at the running scheduler's rescan.
     app.state.on_sources_changed = _no_op
     # One runner per app: "Run now", force Compile and the scheduler share its
     # lock, so only one pipeline run happens at a time.
@@ -136,6 +138,7 @@ def create_app(
         same_site="strict",
         https_only=secure_cookies,
     )
+    app.add_middleware(BodySizeLimitMiddleware)  # inside the headers, so a 413 gets them
     app.add_middleware(SecurityHeadersMiddleware)
     if app.state.trusted_proxies:
         # Outermost, so every route and middleware sees the proxy's scheme/host.

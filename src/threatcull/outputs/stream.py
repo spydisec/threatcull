@@ -25,12 +25,21 @@ from threatcull.outputs.render import (
     tail,
 )
 from threatcull.policy.allowlist import Allowlist
-from threatcull.policy.scoring import ScoredIndicator, min_score, to_scored
+from threatcull.policy.scoring import (
+    ALLOWLISTED,
+    HOME_NETWORK,
+    INDICATOR_COLUMNS,
+    NOT_EXCLUDED,
+    ScoredIndicator,
+    min_score,
+    to_scored,
+)
 from threatcull.store.outputs import OUTPUT_INDICATOR_KINDS, OutputSpec
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
 # Same order as ``select()``: strongest first, then most recently seen, then by value.
+# ``allowlisted = 0`` keeps the NOT_EXCLUDED rows.
 _SELECT = """
     SELECT {columns} FROM scored
     WHERE allowlisted = 0 AND score >= :min_score
@@ -54,11 +63,7 @@ class StagedOutput:
     count: int
 
 
-_ALL_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
 _BATCH = 10_000
-
-ALLOWLISTED = 1
-HOME_NETWORK = 2  # ``scored.allowlisted`` value of a row an own-network entry excludes
 
 
 def mark_allowlisted(
@@ -74,7 +79,7 @@ def mark_allowlisted(
         indicator_kind = cast(IndicatorKind, kind)
         if home is not None and home.match(value, indicator_kind) is not None:
             return HOME_NETWORK
-        return ALLOWLISTED if allowlist.match(value, indicator_kind) is not None else 0
+        return ALLOWLISTED if allowlist.match(value, indicator_kind) is not None else NOT_EXCLUDED
 
     conn.create_function("threatcull_allowlisted", 2, excluded, deterministic=True)
     try:
@@ -159,7 +164,7 @@ def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
 def _selected(
     conn: sqlite3.Connection, spec: OutputSpec, settings: Settings
 ) -> Iterator[ScoredIndicator]:
-    for row in conn.execute(_SELECT.format(columns=_ALL_COLUMNS), _params(spec, settings)):
+    for row in conn.execute(_SELECT.format(columns=INDICATOR_COLUMNS), _params(spec, settings)):
         item = to_scored(row, settings)
         if item is not None:
             yield item

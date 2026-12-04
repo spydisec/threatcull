@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import jinja2
 from fastapi import Request
@@ -13,8 +14,13 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.responses import HTMLResponse, Response
 
-from threatcull.catalog import feed_label
+from threatcull.catalog import Category, SourceRole, feed_label
 from threatcull.clock import local, utcnow
+from threatcull.indicators import SourceKind
+from threatcull.lookup import LOOKUP_MAX_LENGTH
+from threatcull.parsers import SourceFormat
+from threatcull.policy.scoring import Tier
+from threatcull.store.outputs import OutputFormat
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
 from threatcull.web.security import ensure_csrf_token
@@ -118,6 +124,45 @@ _env.filters["size"] = _size
 _env.filters["duration"] = _duration
 _env.filters["feed_label"] = feed_label
 _env.globals["category_labels"] = CATEGORY_LABELS  # readable category names
+_env.globals["lookup_max_length"] = LOOKUP_MAX_LENGTH
+
+
+def literal_options(
+    literal: Any, labels: Mapping[str, str] | None = None
+) -> tuple[tuple[str, str], ...]:
+    """``(value, label)`` pairs for a ``Literal`` type, in the order the type lists them.
+
+    Templates build their ``<select>`` options and checkboxes from these pairs, so a
+    value added to the type shows up in every form. Without ``labels`` each value is
+    its own label. ``labels`` may name only values the type has; a value it leaves
+    out shows as itself.
+    """
+    values: tuple[str, ...] = get_args(literal)
+    names = labels or {}
+    unknown = set(names) - set(values)
+    if unknown:
+        raise ValueError(f"labels for values the type does not have: {sorted(unknown)}")
+    return tuple((value, names.get(value, value)) for value in values)
+
+
+# Form options, from the Literal types that own each set of values.
+_env.globals["categories"] = get_args(Category)
+_env.globals["category_options"] = literal_options(Category, CATEGORY_LABELS)
+_env.globals["tiers"] = get_args(Tier)
+_env.globals["output_formats"] = get_args(OutputFormat)
+_env.globals["source_kinds"] = get_args(SourceKind)
+_env.globals["source_role_options"] = literal_options(
+    SourceRole, {"blocklist": "Blocklist", "allowlist": "Allowlist"}
+)
+_env.globals["source_kind_options"] = literal_options(
+    SourceKind, {"ip": "IPs and CIDRs", "domain": "Domains"}
+)
+_env.globals["source_format_options"] = literal_options(
+    SourceFormat, {"plain": "plain (one value per line)"}
+)
+_env.globals["output_group_options"] = literal_options(
+    SourceKind, {"ip": "IP blocklists", "domain": "Domain blocklists"}
+)
 templates = Jinja2Templates(env=_env)
 
 FLASH_KEY = "flash"

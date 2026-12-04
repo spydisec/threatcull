@@ -10,43 +10,75 @@ from typing import Literal
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind
+from threatcull.store import sightings
 from threatcull.store.settings import Settings
 
 Tier = Literal["high", "medium", "low"]
 TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 
-# ``sightings`` stores times as whole seconds since 1970; strftime turns one back into the text
-# the rest of ThreatCull uses. A Sighting the Source still lists (``last_seen IS NULL``) was last
-# seen at the Source's last successful Fetch, so the Active Window and the Stale limit both test
-# that time. One row per scored Indicator, rebuilt by every Compile. Temp storage stays on disk
-# (SQLite's default), so millions of Indicators never have to fit in Python memory.
-_CREATE_SCORED = """
+# The TEMP table ``scored``: one row per Indicator that has a Confidence Score.
+#
+# Lifetime: ``create_scored_table`` builds it and ``drop_scored_table`` removes it. As a TEMP
+# table it exists only on the connection that built it, so every reader must use the
+# connection that ran the Compile. One ``scored`` table exists per connection at a time:
+# building it again replaces the old one. Temp storage stays on disk (SQLite's default),
+# so millions of Indicators never have to fit in Python memory.
+#
+# Columns (``create_scored_table`` fills all of them):
+#   value        TEXT  the Indicator
+#   kind         TEXT  its IndicatorKind
+#   score        INT   Confidence Score: distinct Source Families listing it
+#   source_ids   TEXT  comma-joined ids of the Sources listing it, in no order
+#   categories   TEXT  comma-joined distinct categories of those Sources
+#   first_seen   TEXT  earliest Sighting, as ISO 8601 text
+#   last_seen    TEXT  latest successful Fetch among those Sources, as ISO 8601 text
+#   allowlisted  INT   NOT_EXCLUDED, ALLOWLISTED or HOME_NETWORK
+#
+# Writers: after ``create_scored_table`` only ``outputs.stream.mark_allowlisted`` writes, and
+# only the ``allowlisted`` column. Every other module reads: ``outputs.stream`` selects the
+# Outputs and the own-network hits, ``policy.stats`` counts the Compile Stats. A reader that
+# builds ScoredIndicators selects ``INDICATOR_COLUMNS`` and passes each row to ``to_scored``.
+#
+# A current Sighting was last seen at its Source's last successful Fetch, so the Active Window
+# and the Stale limit both test that time (store.sightings owns that encoding).
+_CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
-        strftime('%Y-%m-%dT%H:%M:%S+00:00', MIN(sg.first_seen), 'unixepoch') AS first_seen,
-        MAX(src.last_success_at) AS last_seen, 0 AS allowlisted
+        {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
+        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, 0 AS allowlisted
     FROM sightings sg
-    JOIN sources src ON src.num = sg.source_num
+    {sightings.JOIN_SOURCES}
     JOIN indicators i ON i.id = sg.indicator_id
-    WHERE src.enabled = 1 AND src.role = 'blocklist' AND sg.last_seen IS NULL
-        AND src.last_success_at >= :window_start AND src.last_success_at >= :stale_cutoff
+    WHERE src.enabled = 1 AND src.role = 'blocklist' AND {sightings.CURRENT}
+        AND {sightings.CURRENT_LAST_SEEN} >= :window_start
+        AND {sightings.CURRENT_LAST_SEEN} >= :stale_cutoff
     GROUP BY i.id
-"""
+"""  # noqa: S608 (only module constants are interpolated)
 
-_SCORED_ONE = """
+_SCORED_ONE = f"""
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
-        strftime('%Y-%m-%dT%H:%M:%S+00:00', MIN(sg.first_seen), 'unixepoch') AS first_seen,
-        MAX(src.last_success_at) AS last_seen
+        {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
+        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen
     FROM indicators i
     JOIN sightings sg ON sg.indicator_id = i.id
-    JOIN sources src ON src.num = sg.source_num
+    {sightings.JOIN_SOURCES}
     WHERE i.value = :value AND src.enabled = 1 AND src.role = 'blocklist'
-        AND sg.last_seen IS NULL
-        AND src.last_success_at >= :window_start AND src.last_success_at >= :stale_cutoff
+        AND {sightings.CURRENT}
+        AND {sightings.CURRENT_LAST_SEEN} >= :window_start
+        AND {sightings.CURRENT_LAST_SEEN} >= :stale_cutoff
     GROUP BY i.id
-"""
+"""  # noqa: S608 (only module constants are interpolated)
+
+# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
+# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
+NOT_EXCLUDED = 0
+ALLOWLISTED = 1
+HOME_NETWORK = 2
+
+# The ``scored`` columns ``to_scored`` reads.
+INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +109,8 @@ def min_score(tier: Tier, settings: Settings) -> int:
 
 
 def create_scored_table(conn: sqlite3.Connection, *, now: datetime, settings: Settings) -> None:
-    """(Re)build the TEMP table ``scored``: one row per Indicator that has a Confidence Score."""
+    """(Re)build the TEMP table ``scored`` on ``conn``, as the comment above ``_CREATE_SCORED``
+    describes."""
     conn.execute("DROP TABLE IF EXISTS temp.scored")
     conn.execute(_CREATE_SCORED, _window(now, settings))
     # Every Output reads ``scored`` strongest first (see ``outputs.stream._SELECT``).
@@ -91,11 +124,12 @@ def create_scored_table(conn: sqlite3.Connection, *, now: datetime, settings: Se
 
 
 def drop_scored_table(conn: sqlite3.Connection) -> None:
+    """Drop the TEMP table ``scored`` from ``conn``, if it exists."""
     conn.execute("DROP TABLE IF EXISTS temp.scored")
 
 
 def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
-    """Build a ScoredIndicator from a ``scored``-shaped row, or None if it has no Tier."""
+    """Build a ScoredIndicator from a row with ``INDICATOR_COLUMNS``, or None if it has no Tier."""
     tier = tier_for(row["score"], settings)
     if tier is None:
         return None

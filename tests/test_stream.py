@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
@@ -20,7 +20,6 @@ from threatcull.policy.scoring import scored_indicators
 from threatcull.store.allowlist import add_entry, builtin_entries, operator_entries
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs
 from threatcull.store.settings import load_settings
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import list_sources, sync_catalog
 
 SPECS = (
@@ -114,7 +113,7 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
         ("cdn", _ips("104.16.0.0/13"), 0),
     ]
     for source_id, indicators, hours_ago in fetches:
-        record_fetch_success(
+        apply_listing(
             conn,
             source_id,
             indicators,

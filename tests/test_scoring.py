@@ -4,11 +4,17 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.indicators import Indicator
-from threatcull.policy.scoring import scored_indicators, tier_for
+from threatcull.policy.scoring import (
+    INDICATOR_COLUMNS,
+    NOT_EXCLUDED,
+    create_scored_table,
+    drop_scored_table,
+    scored_indicators,
+    tier_for,
+)
 from threatcull.store.settings import Settings
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import set_enabled, sync_catalog
 
 IP = Indicator("1.2.3.4", "ip")
@@ -44,9 +50,9 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
         ],
     )
     for source_id in ("a", "b1", "b2", "c", "cdn"):
-        record_fetch_success(conn, source_id, {IP}, now=now, etag=None, last_modified=None)
+        apply_listing(conn, source_id, {IP}, now=now, etag=None, last_modified=None)
     for source_id in ("d-domains", "e-domains"):
-        record_fetch_success(conn, source_id, {DOMAIN}, now=now, etag=None, last_modified=None)
+        apply_listing(conn, source_id, {DOMAIN}, now=now, etag=None, last_modified=None)
 
 
 def _by_value(
@@ -88,7 +94,7 @@ def test_sightings_outside_active_window_do_not_count(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
     _seed(conn, now)
-    record_fetch_success(
+    apply_listing(
         conn,
         "c",
         {Indicator("5.6.7.8", "ip")},
@@ -112,3 +118,18 @@ def test_value_filter(conn: sqlite3.Connection, now: datetime) -> None:
 )
 def test_tier_for(score: int, tier: str | None) -> None:
     assert tier_for(score, Settings()) == tier
+
+
+def test_scored_table_has_the_documented_columns(conn: sqlite3.Connection, now: datetime) -> None:
+    _seed(conn, now)
+    create_scored_table(conn, now=now, settings=Settings())
+    try:
+        columns = [row[1] for row in conn.execute("PRAGMA temp.table_info(scored)")]
+        flags = {row[0] for row in conn.execute("SELECT DISTINCT allowlisted FROM scored")}
+    finally:
+        drop_scored_table(conn)
+    assert columns == [*INDICATOR_COLUMNS.split(", "), "allowlisted"]
+    assert flags == {NOT_EXCLUDED}
+    assert (
+        conn.execute("SELECT name FROM temp.sqlite_master WHERE name = 'scored'").fetchone() is None
+    )

@@ -149,9 +149,15 @@ def load_catalog(path: Path | None = None) -> list[CatalogEntry]:
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:
-    """``1.2.0`` -> (1, 2, 0) and ``1.2`` -> (1, 2, 0); a suffix such as ``rc1`` is ignored."""
+    """``1.2.0``, ``1.2`` and ``v1.2`` -> (1, 2, 0); a suffix such as ``rc1`` is ignored.
+
+    Text with no leading number reads as (0, 0, 0).
+    """
     parts = []
-    for part in value.split("."):
+    text = value.strip()
+    if text[:1] in ("v", "V"):
+        text = text[1:]
+    for part in text.split("."):
         digits = re.match(r"\d+", part)
         if digits is None:
             break
