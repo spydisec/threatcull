@@ -14,7 +14,8 @@ from collections.abc import Callable, Iterable, MutableMapping
 from pathlib import Path
 from typing import Any
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -65,6 +66,56 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+# The largest upload (a list, config backup or Catalog file: 1 MiB each) plus
+# room for the other form fields and the multipart framing.
+MAX_REQUEST_BYTES = 1024 * 1024 + 64 * 1024
+
+
+class BodySizeLimitMiddleware:
+    """Refuse a request body larger than ``MAX_REQUEST_BYTES`` with 413.
+
+    FastAPI reads a form body before any dependency runs, so without this an
+    anonymous client could make the server spool any amount to disk before the
+    login or CSRF check rejects it. A declared Content-Length over the limit is
+    refused before any byte is read; a chunked body is counted as it arrives
+    and refused once it crosses the limit. Each upload keeps its own, tighter
+    limit and message.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int = MAX_REQUEST_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = Headers(scope=scope).get("content-length")
+        if declared is not None and declared.isdigit() and int(declared) > self.max_bytes:
+            await self._too_large()(scope, receive, send)
+            return
+        seen = 0
+
+        async def counting_receive() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.max_bytes:
+                    # FastAPI re-raises an HTTPException from body parsing, so the
+                    # app's exception handling turns this into the 413 response.
+                    raise HTTPException(413, self._message())
+            return message
+
+        await self.app(scope, counting_receive, send)
+
+    def _message(self) -> str:
+        return f"Request body larger than {self.max_bytes // 1024} KiB"
+
+    def _too_large(self) -> Response:
+        return PlainTextResponse(self._message(), status_code=413)
 
 
 async def unhandled_exception_response(request: Request, exc: Exception) -> Response:
