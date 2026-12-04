@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from threatcull.web.templating import _age, _when, age_label
+from threatcull.web.csrf import CSRF_FORM_FIELD
+from threatcull.web.templating import WEB_DIR, _age, _env, _when, age_label
 
 STAMP = "2026-09-24T21:53:00+00:00"
 
@@ -55,3 +56,18 @@ def test_age_label_buckets(delta: timedelta, label: str) -> None:
 
 def test_age_of_a_timestamp_without_a_zone_is_read_as_utc() -> None:
     assert "years" in str(_age("2021-10-06T00:00:00"))
+
+
+def test_csrf_input_renders_the_hidden_field_with_the_page_token() -> None:
+    html = _env.from_string("{{ csrf_input() }}").render(csrf="tok-123")
+    assert html == f'<input type="hidden" name="{CSRF_FORM_FIELD}" value="tok-123">'
+
+
+def test_csrf_input_escapes_the_token() -> None:
+    html = _env.from_string("{{ csrf_input() }}").render(csrf='"><b>')
+    assert html == '<input type="hidden" name="csrf" value="&#34;&gt;&lt;b&gt;">'
+
+
+def test_templates_use_csrf_input_for_the_hidden_field() -> None:
+    for template in (WEB_DIR / "templates").glob("*.html"):
+        assert 'name="csrf"' not in template.read_text(), template.name

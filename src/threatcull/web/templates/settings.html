@@ -71,7 +71,7 @@
         <td class="actions">
           {% if token.username == user %}
           <form method="post" action="/settings/api-tokens/revoke">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {{ csrf_input() }}
             <input type="hidden" name="name" value="{{ token.name }}">
             <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
             <button type="submit" class="btn-small" aria-label="Revoke API token {{ token.name }}">Revoke</button>
@@ -90,7 +90,7 @@
   {% endif %}
   <h3>Create</h3>
   <form class="form-row" method="post" action="/settings/api-tokens">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label><span>Name, for example <code>monitoring</code></span>
       <input type="text" name="name" required maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}"
         title="1-64 characters of A-Z, a-z, 0-9, '_', '.' or '-'" autocomplete="off">
@@ -110,7 +110,7 @@
   <p class="error" role="alert">{{ import_error }}</p>
   {% endif %}
   <form class="form-row" method="post" action="/settings/import" enctype="multipart/form-data">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label>A ThreatCull .yaml file, up to 1 MiB
       <input type="file" name="file" accept=".yaml,.yml,application/yaml,text/yaml" required>
     </label>

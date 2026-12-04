@@ -50,7 +50,7 @@
         <td class="actions">
           {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
           <form method="post" action="/outputs/{{ output.name }}/rotate">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {{ csrf_input() }}
             <button type="submit" class="btn-secondary btn-small">Rotate token</button>
           </form>
         </td>
@@ -70,7 +70,7 @@
   <p class="error">{{ create_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/outputs">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label>Name
       <input type="text" name="name" placeholder="my-output" required>
     </label>

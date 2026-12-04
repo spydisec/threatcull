@@ -27,7 +27,7 @@
   {% endif %}
   <div class="row">
     <form method="post" action="/runs/now">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {{ csrf_input() }}
       <button type="submit">Run now</button>
     </form>
     <p class="muted">Fetches every enabled Source, then Compiles. Only one run happens at a time.</p>
@@ -41,7 +41,7 @@
   <p class="error">{{ force_error }}</p>
   {% endif %}
   <form class="row" method="post" action="/runs/compile-force">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label class="check"><input type="checkbox" name="confirm" value="true" required> I understand this publishes Outputs the guard blocked</label>
     <button type="submit" class="btn-danger">Force Compile</button>
   </form>

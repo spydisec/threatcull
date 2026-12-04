@@ -22,6 +22,7 @@ from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.source_urls import feed_label
 from threatcull.tiers import TIERS
+from threatcull.web.csrf import CSRF_FORM_FIELD
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.feed_urls import feed_url
 from threatcull.web.session import csrf_token, pop_flash, session_user
@@ -47,6 +48,14 @@ def _when(value: str | None, missing: str = "never") -> Markup:
         return Markup("{}").format(value)
     return Markup('<time datetime="{}" title="{}">{}</time>').format(
         value, value, moment.strftime("%Y-%m-%d %H:%M %Z")
+    )
+
+
+@jinja2.pass_context
+def csrf_input(context: jinja2.runtime.Context) -> Markup:
+    """The hidden form field that carries the page's ``csrf`` token to ``check_csrf``."""
+    return Markup('<input type="hidden" name="{}" value="{}">').format(
+        CSRF_FORM_FIELD, context["csrf"]
     )
 
 
@@ -127,6 +136,7 @@ _env.filters["feed_label"] = feed_label
 _env.globals["category_labels"] = CATEGORY_LABELS  # readable category names
 _env.globals["lookup_max_length"] = LOOKUP_MAX_LENGTH
 _env.globals["feed_url"] = feed_url
+_env.globals["csrf_input"] = csrf_input
 
 
 def literal_options(

@@ -44,7 +44,7 @@
   <p class="error" role="alert">{{ custom_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/sources/custom">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <label>Name
       <input type="text" name="name" placeholder="My blocklist" required>
     </label>
@@ -112,14 +112,14 @@
     <div>
       <p>Download the newest Catalog from the ThreatCull repository on GitHub.</p>
       <form method="post" action="/sources/catalog/update">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {{ csrf_input() }}
         <button type="submit">Check for updates</button>
       </form>
     </div>
     <div>
       <p>No internet access? Upload a <code>catalog.yaml</code> copied from a newer release.</p>
       <form class="form-row" method="post" action="/sources/catalog/upload" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {{ csrf_input() }}
         <input type="file" name="file" accept=".yaml,.yml,text/yaml" required aria-label="Catalog file">
         <button type="submit" class="btn-secondary">Upload</button>
       </form>
