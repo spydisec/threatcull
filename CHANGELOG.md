@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Fixed
+
+- 🔢 **The CLI refuses a negative CSV column.** `threatcull sources add-custom --csv-column -1`
+  saved a custom Source that read the last column of each row. The CLI now prints an error, as
+  the web form already did.
+
 ## [2.8.1] - 2026-12-04
 
 Fixes and internal cleanup. No database change: upgrade by pulling the new image.

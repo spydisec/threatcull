@@ -313,3 +313,14 @@ def test_add_custom_with_a_taken_id_is_an_error_not_a_traceback(
     assert main(args) == 0
     assert main(args) == 1
     assert "error: custom-x is already taken" in capsys.readouterr().err
+
+
+def test_add_custom_refuses_a_negative_csv_column(
+    cli: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [*cli, "sources", "add-custom", "--id", "custom-x", "--name", "X", "--format", "csv"]
+    args += ["--url", "https://example.com/x.csv", "--kind", "ip", "--csv-column", "-1"]
+    assert main(args) == 1
+    assert "error: the CSV column of a custom Source must be 0 or more" in capsys.readouterr().err
+    assert main([*cli, "sources", "list"]) == 0
+    assert "custom-x" not in capsys.readouterr().out

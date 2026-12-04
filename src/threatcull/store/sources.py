@@ -159,7 +159,7 @@ def add_custom_source(
 ) -> Source:
     """Add a custom Source, disabled. An allowlist Source feeds the Allowlist;
     a blocklist Source is scored like any Catalog blocklist."""
-    _check_custom(source_id, name, url)
+    _check_custom(source_id, name, url, csv_column)
     if conn.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
         raise AlreadyExistsError(f"{source_id} is already taken")
     conn.execute(
@@ -211,7 +211,8 @@ def custom_category(role: SourceRole, category: Category) -> Category:
     return category if role == "blocklist" else "infrastructure"
 
 
-def _check_custom(source_id: str, name: str, url: str) -> None:
+def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
+    """Refuse a custom Source definition every path (CLI, web, import) must refuse."""
     if not is_custom_id(source_id):
         raise ValueError(
             "custom Source ids look like custom-my-feed: lowercase letters, digits and dashes"
@@ -229,6 +230,8 @@ def _check_custom(source_id: str, name: str, url: str) -> None:
         raise ValueError(f"{url!r} is not a valid URL")
     if _CONTROL_CHARS.search(url):
         raise ValueError("custom Source URLs cannot contain control characters")
+    if csv_column < 0:
+        raise ValueError("the CSV column of a custom Source must be 0 or more")
 
 
 def update_custom_source(
@@ -250,7 +253,7 @@ def update_custom_source(
     Last-Modified go, so the next Fetch downloads and parses the list again
     instead of accepting a 304 for Sightings parsed the old way.
     """
-    _check_custom(source_id, name, url)
+    _check_custom(source_id, name, url, csv_column)
     keys = json.dumps(list(json_keys))
     conn.execute(
         "UPDATE sources SET etag = NULL, last_modified = NULL WHERE id = ? AND custom = 1 "
