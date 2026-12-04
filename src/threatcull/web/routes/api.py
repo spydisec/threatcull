@@ -16,8 +16,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from threatcull.clock import utcnow
-from threatcull.compiling import frozen_source_ids, is_frozen
 from threatcull.datadir import storage_bytes
+from threatcull.health import frozen_source_ids, is_frozen
 from threatcull.home_detect import Candidate, public_ip_candidate
 from threatcull.lookup import LOOKUP_MAX_LENGTH, LookupResult, lookup
 from threatcull.store.allowlist import AllowlistEntry, add_entry, builtin_entries, operator_entries

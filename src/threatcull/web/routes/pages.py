@@ -17,9 +17,9 @@ from starlette.responses import RedirectResponse, Response
 from threatcull.catalog import CatalogError
 from threatcull.catalog_update import MAX_CATALOG_BYTES, active_catalog, apply_update
 from threatcull.clock import ts, utcnow
-from threatcull.compiling import frozen_source_ids, stale_source_ids
 from threatcull.datadir import outputs_dir, storage_bytes
 from threatcull.fetcher import FetchError
+from threatcull.health import frozen_source_ids, stale_source_ids
 from threatcull.home_detect import public_ip_candidate
 from threatcull.listfile import MAX_BYTES, parse_list_file, summary
 from threatcull.lookup import LOOKUP_MAX_LENGTH, lookup, output_labels

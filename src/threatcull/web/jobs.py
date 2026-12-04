@@ -20,10 +20,11 @@ from threading import Thread
 from typing import Literal
 
 from threatcull.clock import ts, utcnow
-from threatcull.compiling import compile_outputs, stale_source_ids
+from threatcull.compiling import compile_outputs
 from threatcull.datadir import outputs_dir
 from threatcull.fetcher import Fetcher, HttpFetcher
 from threatcull.fetching import fetch_all, fetch_source
+from threatcull.health import stale_source_ids
 from threatcull.store.errors import NotFoundError
 from threatcull.store.runs import fail_unfinished_runs, finish_run, latest_run_id, start_run
 from threatcull.store.settings import load_settings
