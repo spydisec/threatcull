@@ -6,16 +6,13 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from secrets import compare_digest
 from typing import Annotated
-from urllib.parse import unquote, urlparse
 
 from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from threatcull.clock import utcnow
-from threatcull.datadir import imports_dir
 from threatcull.store.api_tokens import verify_api_token
 from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
@@ -38,32 +35,6 @@ def is_api_path(path: str) -> bool:
     Every API route lives under ``/api/``; the rest of the app serves HTML.
     """
     return path.startswith(_API_PREFIX)
-
-
-def web_file_url_error(url: str, data_dir: Path) -> str | None:
-    """Why a ``file://`` Source URL is refused from the web UI; ``None`` if allowed.
-
-    A logged-in web user must not turn ThreatCull into a reader of arbitrary
-    server files, so web-added ``file://`` Sources are confined to
-    ``<data-dir>/imports/``: the path is resolved (``..`` and symlinks
-    followed) and must land strictly inside that directory. Other schemes
-    are not this function's business (``None``). The CLI keeps full
-    ``file://`` access; whoever runs it already has the shell.
-    """
-    if not url.lower().startswith("file:"):
-        return None
-    imports = imports_dir(data_dir).resolve()
-    refusal = (
-        f"file:// Sources added here must be files under {imports}/ "
-        "(copy the file there; the CLI can use any path)"
-    )
-    parsed = urlparse(url)
-    if parsed.netloc not in ("", "localhost"):
-        return refusal
-    target = Path(unquote(parsed.path)).resolve()
-    if target == imports or not target.is_relative_to(imports):
-        return refusal
-    return None
 
 
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:

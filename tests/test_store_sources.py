@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +22,7 @@ from threatcull.store.sources import (
     set_enabled,
     sync_catalog,
     update_custom_source,
+    web_file_url_error,
 )
 
 ALLOWED = make_entry(id="allowed-list", default_enabled=True)
@@ -384,3 +386,37 @@ def test_parse_definition_of_reads_the_fields_by_name() -> None:
     assert ParseDefinition.of(entry) == ParseDefinition(
         "https://f.example/x.csv", "csv", "domain", 2, ()
     )
+
+
+def test_web_file_url_error_allows_files_under_imports(tmp_path: Path) -> None:
+    imports = tmp_path / "imports"
+    imports.mkdir()
+    assert web_file_url_error(f"file://{imports}/list.txt", tmp_path) is None
+    assert web_file_url_error(f"file://localhost{imports}/sub/list.txt", tmp_path) is None
+    assert web_file_url_error("https://example.com/list.txt", tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/passwd",
+        "file://{imports}",
+        "file://{imports}/../secret.txt",
+        "file://{imports}/%2e%2e/secret.txt",
+        "file://other-host{imports}/list.txt",
+        "FILE:///etc/passwd",
+    ],
+)
+def test_web_file_url_error_refuses_paths_outside_imports(tmp_path: Path, url: str) -> None:
+    imports = tmp_path / "imports"
+    imports.mkdir()
+    refusal = web_file_url_error(url.format(imports=imports), tmp_path)
+    assert refusal is not None
+    assert str(imports.resolve()) in refusal
+
+
+def test_web_file_url_error_follows_symlinks_out_of_imports(tmp_path: Path) -> None:
+    imports = tmp_path / "imports"
+    imports.mkdir()
+    (imports / "escape.txt").symlink_to(tmp_path / "outside.txt")
+    assert web_file_url_error(f"file://{imports}/escape.txt", tmp_path) is not None
