@@ -16,10 +16,31 @@ from threatcull.store.settings import Settings
 Tier = Literal["high", "medium", "low"]
 TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 
-# The Indicators that blocklist Sources currently list, scored. A current Sighting was last
-# seen at its Source's last successful Fetch, so the Active Window and the Stale limit both
-# test that time. One row per scored Indicator, rebuilt by every Compile. Temp storage stays
-# on disk (SQLite's default), so millions of Indicators never have to fit in Python memory.
+# The TEMP table ``scored``: one row per Indicator that has a Confidence Score.
+#
+# Lifetime: ``create_scored_table`` builds it and ``drop_scored_table`` removes it. As a TEMP
+# table it exists only on the connection that built it, so every reader must use the
+# connection that ran the Compile. One ``scored`` table exists per connection at a time:
+# building it again replaces the old one. Temp storage stays on disk (SQLite's default),
+# so millions of Indicators never have to fit in Python memory.
+#
+# Columns (``create_scored_table`` fills all of them):
+#   value        TEXT  the Indicator
+#   kind         TEXT  its IndicatorKind
+#   score        INT   Confidence Score: distinct Source Families listing it
+#   source_ids   TEXT  comma-joined ids of the Sources listing it, in no order
+#   categories   TEXT  comma-joined distinct categories of those Sources
+#   first_seen   TEXT  earliest Sighting, as ISO 8601 text
+#   last_seen    TEXT  latest successful Fetch among those Sources, as ISO 8601 text
+#   allowlisted  INT   NOT_EXCLUDED, ALLOWLISTED or HOME_NETWORK
+#
+# Writers: after ``create_scored_table`` only ``outputs.stream.mark_allowlisted`` writes, and
+# only the ``allowlisted`` column. Every other module reads: ``outputs.stream`` selects the
+# Outputs and the own-network hits, ``policy.stats`` counts the Compile Stats. A reader that
+# builds ScoredIndicators selects ``INDICATOR_COLUMNS`` and passes each row to ``to_scored``.
+#
+# A current Sighting was last seen at its Source's last successful Fetch, so the Active Window
+# and the Stale limit both test that time (store.sightings owns that encoding).
 _CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
@@ -50,6 +71,15 @@ _SCORED_ONE = f"""
     GROUP BY i.id
 """  # noqa: S608 (only module constants are interpolated)
 
+# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
+# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
+NOT_EXCLUDED = 0
+ALLOWLISTED = 1
+HOME_NETWORK = 2
+
+# The ``scored`` columns ``to_scored`` reads.
+INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
+
 
 @dataclass(frozen=True, slots=True)
 class ScoredIndicator:
@@ -79,7 +109,8 @@ def min_score(tier: Tier, settings: Settings) -> int:
 
 
 def create_scored_table(conn: sqlite3.Connection, *, now: datetime, settings: Settings) -> None:
-    """(Re)build the TEMP table ``scored``: one row per Indicator that has a Confidence Score."""
+    """(Re)build the TEMP table ``scored`` on ``conn``, as the comment above ``_CREATE_SCORED``
+    describes."""
     conn.execute("DROP TABLE IF EXISTS temp.scored")
     conn.execute(_CREATE_SCORED, _window(now, settings))
     # Every Output reads ``scored`` strongest first (see ``outputs.stream._SELECT``).
@@ -93,11 +124,12 @@ def create_scored_table(conn: sqlite3.Connection, *, now: datetime, settings: Se
 
 
 def drop_scored_table(conn: sqlite3.Connection) -> None:
+    """Drop the TEMP table ``scored`` from ``conn``, if it exists."""
     conn.execute("DROP TABLE IF EXISTS temp.scored")
 
 
 def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
-    """Build a ScoredIndicator from a ``scored``-shaped row, or None if it has no Tier."""
+    """Build a ScoredIndicator from a row with ``INDICATOR_COLUMNS``, or None if it has no Tier."""
     tier = tier_for(row["score"], settings)
     if tier is None:
         return None

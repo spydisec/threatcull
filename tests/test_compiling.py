@@ -9,18 +9,14 @@ import pytest
 from tests.factories import make_entry
 from threatcull import compiling
 from threatcull.clock import ts
-from threatcull.compiling import (
-    compile_outputs,
-    frozen_source_ids,
-    is_frozen,
-    optimize_database,
-    shrink_reasons,
-    stale_source_ids,
-)
+from threatcull.compiling import compile_outputs
+from threatcull.health import frozen_source_ids, is_frozen, stale_source_ids
 from threatcull.indicators import Indicator
 from threatcull.outputs.render import tail
+from threatcull.shrink_guard import shrink_reasons
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import connect
+from threatcull.store.maintenance import ANALYSIS_LIMIT, optimize_database
 from threatcull.store.outputs import (
     OutputFormat,
     OutputSpec,
@@ -259,7 +255,7 @@ def test_compile_refreshes_planner_statistics(
 def test_optimize_runs_on_a_real_database(conn: sqlite3.Connection, now: datetime) -> None:
     _setup(conn, now)
     optimize_database(conn)
-    assert conn.execute("PRAGMA analysis_limit").fetchone()[0] == compiling.ANALYSIS_LIMIT
+    assert conn.execute("PRAGMA analysis_limit").fetchone()[0] == ANALYSIS_LIMIT
 
 
 def test_optimize_failure_never_fails_the_compile(tmp_path: Path) -> None:

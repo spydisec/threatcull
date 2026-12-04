@@ -34,7 +34,7 @@ from threatcull.catalog_update import (
     download_catalog,
 )
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
-from threatcull.compiling import compile_outputs, is_frozen
+from threatcull.compiling import compile_outputs
 from threatcull.datadir import (
     DataDirError,
     DataDirLocked,
@@ -48,6 +48,7 @@ from threatcull.datadir import (
 )
 from threatcull.fetcher import FetchError, HttpFetcher
 from threatcull.fetching import fetch_all
+from threatcull.health import is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
 from threatcull.indicators import SourceKind
 from threatcull.listfile import ListLine, parse_list_file, report_lines
