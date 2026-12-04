@@ -101,7 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--catalog",
         type=Path,
         default=None,
-        help="Catalog YAML to use instead of the active one (see `catalog show`)",
+        help=(
+            "Catalog YAML to use instead of the active one (see `catalog show`). "
+            "Changes stored state: each command that opens the database syncs the "
+            "stored Source list from this file, adding its new Sources, updating the "
+            "details of known ones and disabling Catalog Sources it no longer lists"
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
