@@ -13,6 +13,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 - 🔢 **The CLI refuses a negative CSV column.** `threatcull sources add-custom --csv-column -1`
   saved a custom Source that read the last column of each row. The CLI now prints an error, as
   the web form already did.
+- 🔄 **A Catalog update that changes how a Source parses fetches it again.** ThreatCull kept the
+  old `ETag`, so the next Fetch could get "not modified" and keep the Indicators parsed the old
+  way. Custom Sources already worked this way.
+- 📏 **An oversized Catalog file is refused.** A file just over 1 MiB that started with a UTF-8
+  byte order mark was cut short and applied. The Sources page upload and
+  `catalog update --file` now refuse it.
 
 ## [2.8.1] - 2026-12-04
 

@@ -33,8 +33,8 @@ class ParseDefinition:
     """Everything that decides which list a Source downloads and how that list parses.
 
     The one owner of these fields: the Fetch's content digest covers them, and a
-    custom Source edit that changes any of them clears the stored ETag and
-    Last-Modified. A field added here reaches both without further changes.
+    custom Source edit or a Catalog sync that changes any of them clears the stored
+    ETag and Last-Modified. A field added here reaches all three without further changes.
     """
 
     url: str
@@ -68,7 +68,7 @@ class ParseDefinition:
 _PARSE_FIELDS = tuple(f.name for f in fields(ParseDefinition))
 _CLEAR_VALIDATORS_ON_PARSE_CHANGE = f"""
 UPDATE sources SET etag = NULL, last_modified = NULL
-WHERE id = ? AND custom = 1
+WHERE id = ?
   AND ({", ".join(_PARSE_FIELDS)}) IS NOT ({", ".join("?" for _ in _PARSE_FIELDS)})
 """  # noqa: S608 (only module constants are interpolated)
 
@@ -142,6 +142,8 @@ def sync_catalog(
             params["json_keys"] = json.dumps(list(entry.json_keys))
             params["enabled"] = int(enabled)
             params["removed_reason"] = REMOVED_FROM_CATALOG_REASON
+            definition = ParseDefinition.of(entry)
+            conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (entry.id, *definition.column_values()))
             conn.execute(
                 """
                 INSERT INTO sources (id, name, family, url, format, kind, role, category,

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sqlite3
 from pathlib import Path
@@ -18,6 +19,7 @@ from threatcull.catalog_update import (
     active_catalog,
     apply_update,
     download_catalog,
+    read_catalog_file,
 )
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchResult
@@ -195,6 +197,32 @@ def test_download_returns_the_body() -> None:
 
     assert download_catalog("https://feeds.example/c.yaml", fetcher=fetch) == "revision: 9\n"
     assert urls == ["https://feeds.example/c.yaml"]
+
+
+def test_download_closes_the_result() -> None:
+    closed: list[bool] = []
+
+    class Result(FetchResult):
+        def close(self) -> None:
+            closed.append(True)
+
+    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+        return Result("not_modified", "")
+
+    with pytest.raises(CatalogError, match="returned no Catalog"):
+        download_catalog("https://feeds.example/c.yaml", fetcher=fetch)
+    assert closed == [True]
+
+
+def test_a_catalog_file_is_read_without_its_byte_order_mark() -> None:
+    assert read_catalog_file(io.BytesIO(b"\xef\xbb\xbfrevision: 9\n")) == "revision: 9\n"
+
+
+def test_a_catalog_file_over_the_limit_is_refused_before_the_mark_is_stripped() -> None:
+    # Without its 3-byte mark the text would fit; the raw file still does not.
+    data = b"\xef\xbb\xbf" + b"#" * (MAX_CATALOG_BYTES - 2)
+    with pytest.raises(CatalogError, match="at most"):
+        read_catalog_file(io.BytesIO(data))
 
 
 def test_a_saved_update_reaches_the_disk_before_and_after_the_rename(

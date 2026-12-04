@@ -420,3 +420,16 @@ def test_web_file_url_error_follows_symlinks_out_of_imports(tmp_path: Path) -> N
     imports.mkdir()
     (imports / "escape.txt").symlink_to(tmp_path / "outside.txt")
     assert web_file_url_error(f"file://{imports}/escape.txt", tmp_path) is not None
+
+
+def test_a_catalog_sync_that_changes_how_a_source_parses_clears_its_validators(
+    conn: sqlite3.Connection,
+) -> None:
+    entry = make_entry(id="csv-list", format="csv", csv_column=0, default_enabled=True)
+    sync_catalog(conn, [entry])
+    apply_listing(conn, "csv-list", [], now=utcnow(), etag='"v1"', last_modified="Mon")
+    sync_catalog(conn, [entry.model_copy(update={"name": "Renamed"})])
+    assert get_source(conn, "csv-list").etag == '"v1"'  # a new name parses the same
+    sync_catalog(conn, [entry.model_copy(update={"csv_column": 2})])
+    source = get_source(conn, "csv-list")
+    assert (source.etag, source.last_modified) == (None, None)

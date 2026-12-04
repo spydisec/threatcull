@@ -279,7 +279,7 @@ def apply_config(
     restore_api_tokens: bool = False,
     outputs_dir: Path | None = None,
 ) -> ImportResult:
-    """Merge ``doc`` into the database in one transaction; never deletes anything.
+    """Merge ``doc`` into the database in one transaction; no Source, Output or entry is deleted.
 
     ``url_check`` returns why a custom Source URL is refused (the web UI confines
     ``file://`` URLs to the imports directory); the CLI passes none. ``restore_tokens``

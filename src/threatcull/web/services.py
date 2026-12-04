@@ -48,7 +48,8 @@ class WebServices:
     login_limiter: LoginRateLimiter
     # Bounds how many password checks run at once (see routes/auth.py).
     login_verify_slots: threading.BoundedSemaphore
-    # The peers whose X-Forwarded-For the login rate limiter believes.
+    # The peers whose forwarded headers ThreatCull believes: the login rate limiter's
+    # client address, and the scheme and host the feed URLs show.
     trusted_proxies: TrustedProxies
     # The Allowlist "Detect" button reads local files only; the public-IP Fetcher
     # is built (and api.ipify.org contacted) only when an operator presses its button.
