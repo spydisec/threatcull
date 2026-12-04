@@ -22,10 +22,10 @@ from starlette.responses import PlainTextResponse, Response, StreamingResponse
 
 from threatcull.datadir import outputs_dir
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import FORMATS
 from threatcull.store.errors import NotFoundError
 from threatcull.store.outputs import (
     NAME_PATTERN,
-    OutputFormat,
     OutputSpec,
     get_output,
     verify_token,
@@ -41,15 +41,6 @@ router = APIRouter()
 _DUMMY_NAME = "x" * 200
 
 _CHUNK_SIZE = 64 * 1024
-
-_CONTENT_TYPES: dict[OutputFormat, str] = {
-    "plain": "text/plain; charset=utf-8",
-    "hosts": "text/plain; charset=utf-8",
-    "adguard": "text/plain; charset=utf-8",
-    "rpz": "text/plain; charset=utf-8",
-    "csv": "text/csv; charset=utf-8",
-    "json": "application/json",
-}
 
 
 def _not_found() -> Response:
@@ -183,7 +174,7 @@ def _serve_file(
     except BaseException:
         handle.close()
         raise
-    headers = _file_headers(stat_result, _CONTENT_TYPES[spec.format]) | (extra_headers or {})
+    headers = _file_headers(stat_result, FORMATS[spec.format].media_type) | (extra_headers or {})
     probe = Response(status_code=200, headers=headers)
     conditional = _conditional(request, probe)
     if conditional is not probe or request.method == "HEAD":

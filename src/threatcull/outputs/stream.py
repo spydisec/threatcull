@@ -15,8 +15,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from threatcull.indicators import IndicatorKind
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import LINE_FORMATS
 from threatcull.outputs.render import (
-    LINE_FORMATS,
     Attribution,
     RenderContext,
     entry,

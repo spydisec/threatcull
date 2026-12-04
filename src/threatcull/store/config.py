@@ -24,6 +24,7 @@ from threatcull.catalog import LEGACY_FIELDS, Category, SourceRole
 from threatcull.clock import ts
 from threatcull.indicators import SourceKind
 from threatcull.outputs.files import output_path
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.policy.scoring import Tier
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
@@ -32,7 +33,6 @@ from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     TOKEN_HASH,
-    OutputFormat,
     OutputSpec,
     create_output,
     feed_token_hashes,

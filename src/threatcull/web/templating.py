@@ -18,9 +18,9 @@ from threatcull.catalog import Category, SourceRole, feed_label
 from threatcull.clock import local, utcnow
 from threatcull.indicators import SourceKind
 from threatcull.lookup import LOOKUP_MAX_LENGTH
+from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.policy.scoring import Tier
-from threatcull.store.outputs import OutputFormat
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
 from threatcull.web.security import ensure_csrf_token

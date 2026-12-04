@@ -10,6 +10,7 @@ import yaml
 
 from threatcull.catalog import CatalogEntry
 from threatcull.indicators import Indicator
+from threatcull.outputs.formats import OutputFormat
 from threatcull.outputs.render import RenderContext, entry, head, tail
 from threatcull.policy.scoring import (
     ScoredIndicator,
@@ -17,7 +18,6 @@ from threatcull.policy.scoring import (
     drop_scored_table,
     to_scored,
 )
-from threatcull.store.outputs import OutputFormat
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import apply_fetched, stage_fetched
 
