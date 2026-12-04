@@ -209,21 +209,6 @@ def same_content(conn: sqlite3.Connection, source_id: str, content_sha256: str) 
     return sightings_unchanged(conn, source_id)
 
 
-def record_fetch_success(
-    conn: sqlite3.Connection,
-    source_id: str,
-    indicators: Iterable[Indicator],
-    *,
-    now: datetime,
-    etag: str | None,
-    last_modified: str | None,
-) -> tuple[int, int]:
-    """Make ``indicators`` the Source's current Sightings. Returns (added, removed)."""
-    with transaction(conn):
-        stage_fetched(conn, indicators)
-        return apply_fetched(conn, source_id, now=now, etag=etag, last_modified=last_modified)
-
-
 def record_not_modified(
     conn: sqlite3.Connection,
     source_id: str,

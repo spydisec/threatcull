@@ -3,13 +3,12 @@ import sqlite3
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
 from threatcull.parsers import SourceFormat
 from threatcull.store.allowlist import builtin_entries
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import (
     REMOVED_FROM_CATALOG_REASON,
     add_custom_source,
@@ -175,7 +174,7 @@ def test_custom_allowlist_source_feeds_the_allowlist(conn: sqlite3.Connection) -
     assert source.role == "allowlist"
     set_enabled(conn, "custom-wl", True)
     now = utcnow()
-    record_fetch_success(
+    apply_listing(
         conn, "custom-wl", {Indicator("45.9.20.1", "ip")}, now=now, etag=None, last_modified=None
     )
     assert [(e.value, e.origin) for e in builtin_entries(conn)] == [("45.9.20.1", "custom-wl")]
@@ -225,7 +224,7 @@ def test_changing_how_a_custom_source_parses_drops_its_http_validators(
         kind="ip",
         category="malicious",
     )
-    record_fetch_success(conn, "custom-ours", [], now=utcnow(), etag='"v1"', last_modified="Mon")
+    apply_listing(conn, "custom-ours", [], now=utcnow(), etag='"v1"', last_modified="Mon")
     define("Renamed", "plain")
     assert get_source(conn, "custom-ours").etag == '"v1"'  # a new name parses the same
     define("Renamed", "csv")

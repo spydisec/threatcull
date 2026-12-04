@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.factories import apply_listing
 from tests.test_compiling import _setup
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
@@ -18,7 +19,6 @@ from threatcull.policy.stats import CompileStats, SourceShare
 from threatcull.store.outputs import OutputSpec
 from threatcull.store.runs import Run, compile_history
 from threatcull.store.settings import load_settings, save_settings
-from threatcull.store.sightings import record_fetch_success
 from threatcull.web.dashboard import (
     FUNNEL_WIDTH,
     Health,
@@ -187,7 +187,7 @@ def test_a_blocked_compile_explains_itself_and_links_to_force_compile(
         _setup(conn, now)
         compile_outputs(conn, tmp_path / "outputs", now=now)
         later = now + timedelta(minutes=1)
-        record_fetch_success(
+        apply_listing(
             conn, "a", {Indicator("45.9.20.1", "ip")}, now=later, etag=None, last_modified=None
         )
         assert compile_outputs(conn, tmp_path / "outputs", now=later).status == "blocked"

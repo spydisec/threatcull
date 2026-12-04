@@ -8,10 +8,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.clock import utcnow
 from threatcull.indicators import Indicator
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import sync_catalog
 from threatcull.web.deps import open_db
 
@@ -31,7 +30,7 @@ def _seed_builtin(tmp_path: Path, now: datetime) -> None:
                 )
             ],
         )
-        record_fetch_success(
+        apply_listing(
             conn,
             "cdn",
             {Indicator("104.16.0.0/13", "cidr")},

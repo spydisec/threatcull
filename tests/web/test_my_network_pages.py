@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.fetcher import FetchError, FetchResult
@@ -18,7 +18,6 @@ from threatcull.indicators import Indicator
 from threatcull.store.allowlist import AllowlistEntry, add_entry, operator_entries
 from threatcull.store.outputs import OutputSpec, create_output
 from threatcull.store.runs import finish_run, start_run
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import sync_catalog
 from threatcull.web.deps import open_db
 
@@ -244,7 +243,7 @@ def _compile_with_mine(tmp_path: Path, *, listed: bool) -> None:
             create_output(
                 conn, OutputSpec("ips", "ip", frozenset({"malicious"}), "low", None, "plain")
             )
-            record_fetch_success(
+            apply_listing(
                 conn,
                 "feed-a",
                 {Indicator("45.9.20.1", "ip")},

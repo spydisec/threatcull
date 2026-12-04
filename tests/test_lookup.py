@@ -2,12 +2,11 @@
 import sqlite3
 from datetime import datetime
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.indicators import Indicator
 from threatcull.lookup import lookup
 from threatcull.store.allowlist import add_entry
 from threatcull.store.outputs import ensure_default_outputs
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import sync_catalog
 
 
@@ -22,7 +21,7 @@ def _setup(conn: sqlite3.Connection, now: datetime) -> None:
     )
     ensure_default_outputs(conn)
     for source_id in ("a", "b", "c"):
-        record_fetch_success(
+        apply_listing(
             conn, source_id, {Indicator("45.9.20.1", "ip")}, now=now, etag=None, last_modified=None
         )
 
@@ -60,7 +59,7 @@ def test_invalid_or_private_values_return_none(conn: sqlite3.Connection, now: da
 
 def test_lookup_reports_an_allowlisted_subdomain(conn: sqlite3.Connection, now: datetime) -> None:
     _setup(conn, now)
-    record_fetch_success(
+    apply_listing(
         conn, "a", {Indicator("example.com", "domain")}, now=now, etag=None, last_modified=None
     )
     add_entry(conn, "login.example.com", "staff sign-in", now=now)

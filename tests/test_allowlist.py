@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.indicators import Indicator
 from threatcull.policy.allowlist import Allowlist
 from threatcull.store.allowlist import (
@@ -17,7 +17,6 @@ from threatcull.store.allowlist import (
     set_mine,
 )
 from threatcull.store.errors import NotFoundError
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import sync_catalog
 
 
@@ -131,7 +130,7 @@ def test_builtin_entries_come_from_enabled_allowlist_sources(
             )
         ],
     )
-    record_fetch_success(
+    apply_listing(
         conn, "cdn", {Indicator("104.16.0.0/13", "cidr")}, now=now, etag=None, last_modified=None
     )
     (entry,) = builtin_entries(conn)

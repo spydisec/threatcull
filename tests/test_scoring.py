@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from tests.factories import make_entry
+from tests.factories import apply_listing, make_entry
 from threatcull.indicators import Indicator
 from threatcull.policy.scoring import (
     INDICATOR_COLUMNS,
@@ -15,7 +15,6 @@ from threatcull.policy.scoring import (
     tier_for,
 )
 from threatcull.store.settings import Settings
-from threatcull.store.sightings import record_fetch_success
 from threatcull.store.sources import set_enabled, sync_catalog
 
 IP = Indicator("1.2.3.4", "ip")
@@ -51,9 +50,9 @@ def _seed(conn: sqlite3.Connection, now: datetime) -> None:
         ],
     )
     for source_id in ("a", "b1", "b2", "c", "cdn"):
-        record_fetch_success(conn, source_id, {IP}, now=now, etag=None, last_modified=None)
+        apply_listing(conn, source_id, {IP}, now=now, etag=None, last_modified=None)
     for source_id in ("d-domains", "e-domains"):
-        record_fetch_success(conn, source_id, {DOMAIN}, now=now, etag=None, last_modified=None)
+        apply_listing(conn, source_id, {DOMAIN}, now=now, etag=None, last_modified=None)
 
 
 def _by_value(
@@ -95,7 +94,7 @@ def test_sightings_outside_active_window_do_not_count(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
     _seed(conn, now)
-    record_fetch_success(
+    apply_listing(
         conn,
         "c",
         {Indicator("5.6.7.8", "ip")},
