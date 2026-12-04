@@ -18,7 +18,7 @@ from typing import Literal
 from threatcull import __version__
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, SourceKind, normalize
-from threatcull.parsers import ParseError, SourceFormat, parse
+from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
 from threatcull.store.runs import FetchCounts, finish_run, start_run
 from threatcull.store.sightings import (
@@ -33,18 +33,26 @@ from threatcull.store.sightings import (
 from threatcull.store.sources import Source, get_source, list_sources
 from threatcull.timing import StageTimer
 
-# Line-oriented formats where an HTML page can still yield a few hostname-like lines.
-_LINE_FORMATS = frozenset({"plain", "hosts", "adblock"})
 _HTML_START = re.compile(r"[\s\ufeff]*<")
 NOT_A_LIST = "looks like an HTML page, not a list"
-# Per-Source shrink guard: a Source with at least this many current Sightings that
-# suddenly lists under COLLAPSE_RATIO of them is treated as a failed Fetch.
+# Collapse check: a Source with at least this many current Sightings that suddenly
+# lists under COLLAPSE_RATIO of them is treated as a failed Fetch. It guards one
+# Source's Sightings; the Shrink Guard (shrink_guard, ADR 0006) guards the Outputs.
 COLLAPSE_MIN_CURRENT = 1000
 COLLAPSE_RATIO = 0.1
 
 
 @dataclass(frozen=True, slots=True)
 class FetchOutcome:
+    """What one Source's Fetch did; its Run row records the same.
+
+    ``ok``: the download replaced the Source's Sightings, and the counts say how
+    (``parsed``, ``valid`` and ``invalid`` lines, Sightings ``added`` and ``removed``).
+    ``not_modified``: the list is the one already applied, so only the Sightings'
+    last-seen time moved. ``failed``: the Source keeps its previous Sightings and
+    ``error`` says why. The counts are zero unless the status is ``ok``.
+    """
+
     source_id: str
     status: Literal["ok", "not_modified", "failed"]
     parsed: int = 0
@@ -93,6 +101,19 @@ def content_digest(source: Source, result: FetchResult) -> str:
 def fetch_source(
     conn: sqlite3.Connection, source: Source, fetcher: Fetcher, *, now: datetime
 ) -> FetchOutcome:
+    """Fetch one Source: download, parse, and replace its Sightings when the list is usable.
+
+    The contract callers rely on:
+
+    - It never raises for a Source failure. A failed download, an unparseable or
+      HTML reply, an empty or collapsed list, and any other ``Exception`` become a
+      ``failed`` FetchOutcome; the Source keeps its previous Sightings and its
+      ``last_error`` says why. Only BaseExceptions such as KeyboardInterrupt
+      propagate.
+    - It always records one Fetch Run for the Source, finished with the same
+      status as the returned FetchOutcome.
+    - It always closes the download, so a spooled temporary file never outlives it.
+    """
     run_id = start_run(conn, "fetch", now=now, source_id=source.id)
     timer = StageTimer()
     tally = _Tally()
@@ -203,7 +224,7 @@ def looks_like_html(fmt: SourceFormat, result: FetchResult) -> bool:
     if _HTML_START.match(result.head(_HEAD_BYTES)) is not None:
         return True
     media_type = (result.content_type or "").split(";", 1)[0].strip().lower()
-    return fmt in _LINE_FORMATS and media_type == "text/html"
+    return fmt in LINE_FORMATS and media_type == "text/html"
 
 
 def _count_rejection(

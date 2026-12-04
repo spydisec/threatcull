@@ -177,10 +177,28 @@ def make_client(
 
 
 class Fetcher(Protocol):
+    """Downloads one URL; the seam that tests and the air-gapped ``file://`` case use.
+
+    ``etag`` and ``last_modified`` are the validators of the last download; a
+    fetcher that gets them may answer with a ``not_modified`` FetchResult, which
+    carries no content. Anything that stops the download (network, HTTP status,
+    size limit) raises FetchError. The caller owns the returned FetchResult and
+    must close it.
+    """
+
     def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult: ...
 
 
 class HttpFetcher:
+    """The Fetcher for real downloads: HTTP(S) through httpx, and ``file://`` from disk.
+
+    It sends the validators as If-None-Match and If-Modified-Since, retries
+    transport errors and HTTP 429, 500, 502, 503 and 504 after each of
+    ``retry_delays``, and raises FetchError for any other status but 200 and 304,
+    or once the body passes ``max_bytes``. ``spool=True`` keeps the body in a
+    spooled temporary file instead of one string (see :func:`spooling_fetcher`).
+    """
+
     def __init__(
         self,
         client: httpx.Client | None = None,
@@ -250,6 +268,11 @@ class HttpFetcher:
                 raise FetchError(f"{url} exceeds {self._max_bytes} bytes")
         text = data.decode("utf-8", errors="replace")
         return FetchResult("ok", text, etag, last_modified, content_type)
+
+
+def spooling_fetcher() -> Fetcher:
+    """The Fetcher for Source Fetches: a large list goes to a temporary file, not RAM."""
+    return HttpFetcher(spool=True)
 
 
 def _spool_to_file(chunks: Iterable[bytes], max_bytes: int, label: object) -> tuple[IO[bytes], str]:
