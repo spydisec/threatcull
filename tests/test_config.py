@@ -4,6 +4,7 @@
 import hashlib
 import io
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from threatcull.store.config import (
     export_config,
     parse_config,
 )
-from threatcull.store.db import connect
+from threatcull.store.db import connect as open_database
 from threatcull.store.outputs import (
     OutputSpec,
     create_output,
@@ -40,6 +41,22 @@ from threatcull.store.outputs import (
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import add_custom_source, set_enabled, sync_catalog
 from threatcull.store.users import create_user
+
+_OPENED: list[sqlite3.Connection] = []
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Open a second database; ``_close_opened`` closes it when the test ends."""
+    conn = open_database(path)
+    _OPENED.append(conn)
+    return conn
+
+
+@pytest.fixture(autouse=True)
+def _close_opened() -> Iterator[None]:
+    yield
+    while _OPENED:
+        _OPENED.pop().close()
 
 
 def _seed(conn: sqlite3.Connection, now: datetime) -> dict[str, str]:
