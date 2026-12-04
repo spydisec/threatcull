@@ -60,7 +60,7 @@
   <p>Run the first Compile to fetch your Sources and build the Outputs. The numbers and charts appear once it finishes.</p>
   {% endif %}
   <form method="post" action="/runs/now">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ csrf_input() }}
     <button type="submit">Run now</button>
   </form>
   <p class="hint">Pick the lists you want on <a href="/sources">Sources</a> first.</p>

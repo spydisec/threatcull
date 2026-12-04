@@ -22,10 +22,10 @@ from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.source_urls import feed_label
 from threatcull.tiers import TIERS
+from threatcull.web.csrf import CSRF_FORM_FIELD
 from threatcull.web.dashboard import CATEGORY_LABELS
-from threatcull.web.deps import session_user
 from threatcull.web.feed_urls import feed_url
-from threatcull.web.security import ensure_csrf_token
+from threatcull.web.session import csrf_token, pop_flash, session_user
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
@@ -48,6 +48,14 @@ def _when(value: str | None, missing: str = "never") -> Markup:
         return Markup("{}").format(value)
     return Markup('<time datetime="{}" title="{}">{}</time>').format(
         value, value, moment.strftime("%Y-%m-%d %H:%M %Z")
+    )
+
+
+@jinja2.pass_context
+def csrf_input(context: jinja2.runtime.Context) -> Markup:
+    """The hidden form field that carries the page's ``csrf`` token to ``check_csrf``."""
+    return Markup('<input type="hidden" name="{}" value="{}">').format(
+        CSRF_FORM_FIELD, context["csrf"]
     )
 
 
@@ -128,6 +136,7 @@ _env.filters["feed_label"] = feed_label
 _env.globals["category_labels"] = CATEGORY_LABELS  # readable category names
 _env.globals["lookup_max_length"] = LOOKUP_MAX_LENGTH
 _env.globals["feed_url"] = feed_url
+_env.globals["csrf_input"] = csrf_input
 
 
 def literal_options(
@@ -168,21 +177,6 @@ _env.globals["output_group_options"] = literal_options(
 )
 templates = Jinja2Templates(env=_env)
 
-FLASH_KEY = "flash"
-
-
-def flash(request: Request, message: str) -> None:
-    """Queue a one-shot message for the next rendered page (Post/Redirect/Get).
-
-    Stored in the signed session cookie; only our own fixed strings go here.
-    """
-    request.session[FLASH_KEY] = message
-
-
-def _pop_flash(request: Request) -> str | None:
-    message = request.session.pop(FLASH_KEY, None)
-    return message if isinstance(message, str) else None
-
 
 def render(
     request: Request,
@@ -196,8 +190,8 @@ def render(
     any pending flash message (shown once, then gone)."""
     page: dict[str, Any] = {
         "user": session_user(request),
-        "csrf": ensure_csrf_token(request.session),
-        "flash": _pop_flash(request),
+        "csrf": csrf_token(request),
+        "flash": pop_flash(request),
     }
     page.update(context or {})
     return templates.TemplateResponse(request, name, page, status_code=status_code, headers=headers)
@@ -215,6 +209,6 @@ def render_fragment(
     Still carries the session ``csrf`` token, since a fragment usually
     contains its own form.
     """
-    page: dict[str, Any] = {"csrf": ensure_csrf_token(request.session)}
+    page: dict[str, Any] = {"csrf": csrf_token(request)}
     page.update(context or {})
     return HTMLResponse(_env.get_template(name).render(**page), status_code=status_code)

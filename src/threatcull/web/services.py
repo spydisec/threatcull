@@ -22,8 +22,9 @@ from starlette.requests import Request
 from threatcull.fetcher import Fetcher
 from threatcull.home_detect import HomeDetector
 from threatcull.web.jobs import PipelineRunner
+from threatcull.web.login_limits import LoginRateLimiter
+from threatcull.web.proxies import TrustedProxies
 from threatcull.web.scheduler import Scheduler
-from threatcull.web.security import LoginRateLimiter, TrustedProxies
 
 __all__ = ["WebServices", "app_services", "install_services", "web_services"]
 

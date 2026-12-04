@@ -48,6 +48,7 @@ from threatcull.store.sources import (
     Source,
     create_custom_source,
     list_sources,
+    web_file_url_error,
 )
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.dashboard import (
@@ -64,12 +65,12 @@ from threatcull.web.deps import (
     current_user,
     get_conn,
     require_user,
-    web_file_url_error,
 )
 from threatcull.web.schemas import AllowlistEntryIn, CustomSourceIn, OutputCreateIn
 from threatcull.web.services import web_services
+from threatcull.web.session import flash
 from threatcull.web.status import build_status
-from threatcull.web.templating import flash, render, render_fragment
+from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
 log = logging.getLogger(__name__)

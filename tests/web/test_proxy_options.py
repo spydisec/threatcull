@@ -16,7 +16,12 @@ from threatcull import cli
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.web.app import create_app
-from threatcull.web.security import ForwardedHeadersMiddleware, client_ip, parse_trusted_proxies
+from threatcull.web.proxies import (
+    ForwardedHeadersMiddleware,
+    client_ip,
+    parse_ip,
+    parse_trusted_proxies,
+)
 from threatcull.web.services import app_services
 
 # Documentation ranges (RFC 5737), never real hosts.
@@ -414,3 +419,21 @@ def test_untrusted_peer_forwarded_host_is_ignored(tmp_path: Path, outputs_ready:
     with _client(tmp_path, peer=CLIENT_B, trusted=["127.0.0.1"]) as client:
         page = _outputs_page(client, {"X-Forwarded-Host": "evil.example"})
     assert "evil.example" not in page
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (CLIENT_A, CLIENT_A),
+        (f" {CLIENT_B} ", CLIENT_B),
+        (f"::ffff:{CLIENT_A}", CLIENT_A),
+        ("2001:db8::1", "2001:db8::1"),
+        ("unknown", None),
+        ("", None),
+    ],
+)
+def test_parse_ip_normalises_mapped_ipv4_and_refuses_non_addresses(
+    value: str, expected: str | None
+) -> None:
+    parsed = parse_ip(value)
+    assert (str(parsed) if parsed is not None else None) == expected

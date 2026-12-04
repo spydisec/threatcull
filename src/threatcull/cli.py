@@ -78,8 +78,8 @@ from threatcull.store.sources import (
 )
 from threatcull.store.users import count_users, create_user, list_users, set_password
 from threatcull.web.app import create_app
+from threatcull.web.proxies import parse_trusted_proxies
 from threatcull.web.routes.feeds import install_feed_token_redaction
-from threatcull.web.security import parse_trusted_proxies
 
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Sources: Catalog sync and enablement."""
+"""Sources: Catalog sync, enablement and the rules for custom Sources."""
 
 from __future__ import annotations
 
@@ -8,10 +8,12 @@ import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
+from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlparse, urlsplit
 
 from threatcull.catalog import CatalogEntry, Category, SourceRole
+from threatcull.datadir import imports_dir
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
 from threatcull.store.db import transaction
@@ -323,6 +325,32 @@ def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
         raise ValueError("custom Source URLs cannot contain control characters")
     if csv_column < 0:
         raise ValueError("the CSV column of a custom Source must be 0 or more")
+
+
+def web_file_url_error(url: str, data_dir: Path) -> str | None:
+    """Why a ``file://`` Source URL is refused from the web UI; ``None`` if allowed.
+
+    A logged-in web user must not turn ThreatCull into a reader of arbitrary
+    server files, so web-added ``file://`` Sources are confined to
+    ``<data-dir>/imports/``: the path is resolved (``..`` and symlinks
+    followed) and must land strictly inside that directory. Other schemes
+    are not this function's business (``None``). The CLI keeps full
+    ``file://`` access; whoever runs it already has the shell.
+    """
+    if not url.lower().startswith("file:"):
+        return None
+    imports = imports_dir(data_dir).resolve()
+    refusal = (
+        f"file:// Sources added here must be files under {imports}/ "
+        "(copy the file there; the CLI can use any path)"
+    )
+    parsed = urlparse(url)
+    if parsed.netloc not in ("", "localhost"):
+        return refusal
+    target = Path(unquote(parsed.path)).resolve()
+    if target == imports or not target.is_relative_to(imports):
+        return refusal
+    return None
 
 
 def update_custom_source(

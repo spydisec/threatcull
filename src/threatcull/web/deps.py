@@ -6,30 +6,25 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from secrets import compare_digest
 from typing import Annotated
-from urllib.parse import unquote, urlparse
 
 from fastapi import Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from threatcull.clock import utcnow
-from threatcull.datadir import imports_dir
 from threatcull.store.api_tokens import verify_api_token
 from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
-from threatcull.web.security import (
-    CSRF_FORM_FIELD,
-    CSRF_HEADER,
-    CsrfError,
-    LoginRequiredError,
-    csrf_token_matches,
-)
+from threatcull.web.csrf import CSRF_FORM_FIELD, CSRF_HEADER, CsrfError
 from threatcull.web.services import web_services
+from threatcull.web.session import (
+    csrf_token_matches,
+    end_session,
+    session_fingerprint,
+    session_user,
+)
 
-SESSION_USER_KEY = "user"
-SESSION_FINGERPRINT_KEY = "pwfp"
 _FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 _API_PREFIX = "/api/"
 
@@ -42,32 +37,6 @@ def is_api_path(path: str) -> bool:
     return path.startswith(_API_PREFIX)
 
 
-def web_file_url_error(url: str, data_dir: Path) -> str | None:
-    """Why a ``file://`` Source URL is refused from the web UI; ``None`` if allowed.
-
-    A logged-in web user must not turn ThreatCull into a reader of arbitrary
-    server files, so web-added ``file://`` Sources are confined to
-    ``<data-dir>/imports/``: the path is resolved (``..`` and symlinks
-    followed) and must land strictly inside that directory. Other schemes
-    are not this function's business (``None``). The CLI keeps full
-    ``file://`` access; whoever runs it already has the shell.
-    """
-    if not url.lower().startswith("file:"):
-        return None
-    imports = imports_dir(data_dir).resolve()
-    refusal = (
-        f"file:// Sources added here must be files under {imports}/ "
-        "(copy the file there; the CLI can use any path)"
-    )
-    parsed = urlparse(url)
-    if parsed.netloc not in ("", "localhost"):
-        return refusal
-    target = Path(unquote(parsed.path)).resolve()
-    if target == imports or not target.is_relative_to(imports):
-        return refusal
-    return None
-
-
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
     """Open one database connection for this request, closed after the response."""
     conn = open_database(web_services(request).data_dir)
@@ -75,12 +44,6 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
         yield conn
     finally:
         conn.close()
-
-
-def session_user(request: Request) -> str | None:
-    """The username the session claims (not re-checked; for display only)."""
-    user = request.session.get(SESSION_USER_KEY)
-    return user if isinstance(user, str) else None
 
 
 def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
@@ -95,11 +58,15 @@ def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
     if user is None:
         return None
     expected = password_fingerprint(conn, user)
-    held = request.session.get(SESSION_FINGERPRINT_KEY)
-    if expected is None or not isinstance(held, str) or not compare_digest(expected, held):
-        request.session.clear()
+    held = session_fingerprint(request)
+    if expected is None or held is None or not compare_digest(expected, held):
+        end_session(request)
         return None
     return user
+
+
+class LoginRequiredError(Exception):
+    """Raised by ``require_user``; ``app.py`` turns it into a ``303`` to ``/login``."""
 
 
 def require_user(request: Request, conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> str:
@@ -207,7 +174,7 @@ async def check_csrf(
     if submitted is None and content_type.startswith(_FORM_TYPES):
         value = (await request.form()).get(CSRF_FORM_FIELD)
         submitted = value if isinstance(value, str) else None
-    if csrf_token_matches(request.session, submitted):
+    if csrf_token_matches(request, submitted):
         return
     if is_api:
         raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
