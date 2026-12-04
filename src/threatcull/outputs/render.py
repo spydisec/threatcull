@@ -39,12 +39,6 @@ class RenderContext:
     source_names: Mapping[str, str]
 
 
-def render(fmt: OutputFormat, items: Sequence[ScoredIndicator], ctx: RenderContext) -> str:
-    """Render a whole Output in memory; Compile streams the same pieces to a file."""
-    body = "".join(entry(fmt, item, ctx, index) for index, item in enumerate(items))
-    return head(fmt, ctx, len(items)) + body + tail(fmt, len(items))
-
-
 def head(fmt: OutputFormat, ctx: RenderContext, count: int) -> str:
     """Everything before the first entry; needs the final count and attributions."""
     if fmt == "csv":

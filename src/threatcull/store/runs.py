@@ -294,25 +294,32 @@ def recent_fetches(conn: sqlite3.Connection, limit: int = 500) -> list[Run]:
     return [_to_run(row) for row in rows]
 
 
+# The newest ok Fetch of each Source whose counts carry an ``invalid`` key.
+# json_type is NULL only when the key is missing, so a Fetch recorded before
+# ThreatCull counted invalid lines drops out and an older one takes its place.
+_NEWEST_INVALID_COUNTS = """
+    SELECT source_id, invalid FROM (
+        SELECT source_id, started_at, id,
+            json_extract(counts, '$.invalid') AS invalid,
+            ROW_NUMBER() OVER (
+                PARTITION BY source_id ORDER BY started_at DESC, id DESC
+            ) AS newest
+        FROM runs
+        WHERE type = 'fetch' AND status = 'ok' AND source_id IS NOT NULL
+            AND json_type(counts, '$.invalid') IS NOT NULL
+    )
+    WHERE newest = 1
+    ORDER BY started_at DESC, id DESC
+"""
+
+
 def newest_invalid_counts(conn: sqlite3.Connection) -> dict[str, int]:
     """Invalid lines per Source in its newest ``ok`` Fetch that counted them.
 
     Fetches recorded before ThreatCull counted invalid lines have no ``invalid``
     key; the lookup skips them and falls back to an older Fetch of that Source.
     """
-    rows = conn.execute(
-        "SELECT source_id, counts FROM runs WHERE type = 'fetch' AND status = 'ok' "
-        "ORDER BY started_at DESC, id DESC"
-    )
-    newest: dict[str, int] = {}
-    for row in rows:
-        source_id = row["source_id"]
-        if source_id is None or source_id in newest:
-            continue
-        counts = json.loads(row["counts"])
-        if "invalid" in counts:
-            newest[source_id] = counts["invalid"]
-    return newest
+    return {row["source_id"]: row["invalid"] for row in conn.execute(_NEWEST_INVALID_COUNTS)}
 
 
 def running_run(conn: sqlite3.Connection, *, after_id: int = 0) -> Run | None:

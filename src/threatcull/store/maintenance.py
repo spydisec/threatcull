@@ -10,10 +10,10 @@ import logging
 import sqlite3
 
 # PRAGMA optimize reads at most this many rows per index when it re-analyses,
-# so its cost stays small however many Sightings there are. (A PRAGMA takes no
-# parameters, hence the literal.)
+# so its cost stays small however many Sightings there are. A PRAGMA takes no
+# parameters, so the statement is built once from the constant.
 ANALYSIS_LIMIT = 1000
-_SET_ANALYSIS_LIMIT = "PRAGMA analysis_limit = 1000"
+_SET_ANALYSIS_LIMIT = f"PRAGMA analysis_limit = {ANALYSIS_LIMIT:d}"
 
 log = logging.getLogger(__name__)
 

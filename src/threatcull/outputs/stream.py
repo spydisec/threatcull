@@ -39,10 +39,10 @@ from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
 # Same order as ``select()``: strongest first, then most recently seen, then by value.
-# ``allowlisted = 0`` keeps the NOT_EXCLUDED rows.
+# ``:not_excluded`` binds NOT_EXCLUDED, so the Allowlist and own-network rows drop out.
 _SELECT = """
     SELECT {columns} FROM scored
-    WHERE allowlisted = 0 AND score >= :min_score
+    WHERE allowlisted = :not_excluded AND score >= :min_score
         AND kind IN (SELECT value FROM json_each(:kinds))
         AND EXISTS (
             SELECT 1 FROM json_each(:categories) AS wanted
@@ -85,7 +85,8 @@ def mark_allowlisted(
     try:
         return conn.execute(
             "UPDATE scored SET allowlisted = threatcull_allowlisted(value, kind) "
-            "WHERE threatcull_allowlisted(value, kind) > 0"
+            "WHERE threatcull_allowlisted(value, kind) != ?",
+            (NOT_EXCLUDED,),
         ).rowcount
     finally:
         conn.create_function("threatcull_allowlisted", 2, None)
@@ -154,6 +155,7 @@ def stage_output(
 
 def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
     return {
+        "not_excluded": NOT_EXCLUDED,
         "min_score": min_score(spec.min_tier, settings),
         "kinds": json.dumps(OUTPUT_INDICATOR_KINDS[spec.kind]),
         "categories": json.dumps(sorted(spec.categories)),

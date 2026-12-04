@@ -7,16 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.factories import apply_listing, make_entry
+from tests.factories import all_scored, apply_listing, make_entry, render
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.outputs.files import output_path
-from threatcull.outputs.render import Attribution, RenderContext, render
+from threatcull.outputs.render import Attribution, RenderContext
 from threatcull.outputs.select import select
 from threatcull.outputs.stream import _public_url
 from threatcull.policy.allowlist import Allowlist
-from threatcull.policy.scoring import scored_indicators
 from threatcull.store.allowlist import add_entry, builtin_entries, operator_entries
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs
 from threatcull.store.settings import load_settings
@@ -132,7 +131,7 @@ def _expected(conn: sqlite3.Connection, now: datetime, out_dir: Path) -> dict[Pa
     allowlist = Allowlist([*operator_entries(conn), *builtin_entries(conn)])
     kept = [
         item
-        for item in scored_indicators(conn, now=now, settings=settings)
+        for item in all_scored(conn, now=now, settings=settings)
         if allowlist.match(item.value, item.kind) is None
     ]
     sources = {source.id: source for source in list_sources(conn)}

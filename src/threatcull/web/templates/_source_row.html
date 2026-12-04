@@ -1,7 +1,8 @@
 {% from "_ui.html" import pill %}
 {% set frozen = source.id in frozen_ids %}
+{% set state = source_states[source.id] -%}
 <tr id="source-row-{{ source.id }}"{% if not source.enabled %} class="row-off"{% endif %}
-    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if source.enabled and source.last_error else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}">
+    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if state == 'failed' else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}">
   <td>
     <strong>{{ source.name }}</strong>
     <div class="sub mono">{{ source.id }}</div>
@@ -18,16 +19,16 @@
     {% endif %}
   </td>
   <td data-label="Status">
-    {% if not source.enabled %}
+    {% if state == "disabled" %}
     <span class="pill pill-off">disabled</span>
     {% if source.disabled_reason %}<div class="sub">{{ source.disabled_reason }}</div>{% endif %}
-    {% elif source.last_error %}
+    {% elif state == "failed" %}
     {{ pill("failed") }}
     <div class="sub sub-bad">{{ source.last_error }}</div>
-    {% elif source.last_success_at and frozen %}
+    {% elif state == "frozen" %}
     {{ pill("frozen") }}
     <div class="sub sub-warn">No entries added or removed for {{ source.last_changed_at | age }}. Check the feed or disable it.</div>
-    {% elif source.last_success_at %}
+    {% elif state == "ok" %}
     {{ pill("ok") }}
     {% else %}
     <span class="pill pill-off">never fetched</span>

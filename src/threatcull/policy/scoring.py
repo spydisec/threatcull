@@ -41,12 +41,18 @@ TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 #
 # A current Sighting was last seen at its Source's last successful Fetch, so the Active Window
 # and the Stale limit both test that time (store.sightings owns that encoding).
+# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
+# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
+NOT_EXCLUDED = 0
+ALLOWLISTED = 1
+HOME_NETWORK = 2
+
 _CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
         {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
-        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, 0 AS allowlisted
+        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, {NOT_EXCLUDED:d} AS allowlisted
     FROM sightings sg
     {sightings.JOIN_SOURCES}
     JOIN indicators i ON i.id = sg.indicator_id
@@ -70,12 +76,6 @@ _SCORED_ONE = f"""
         AND {sightings.CURRENT_LAST_SEEN} >= :stale_cutoff
     GROUP BY i.id
 """  # noqa: S608 (only module constants are interpolated)
-
-# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
-# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
-NOT_EXCLUDED = 0
-ALLOWLISTED = 1
-HOME_NETWORK = 2
 
 # The ``scored`` columns ``to_scored`` reads.
 INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"
@@ -146,21 +146,14 @@ def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
 
 
 def scored_indicators(
-    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str | None = None
+    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str
 ) -> list[ScoredIndicator]:
-    """Score every Indicator with a current, in-window Sighting from an enabled, fresh Source.
+    """Score the Indicators with ``value`` from enabled, fresh Sources' in-window Sightings.
 
-    Without ``value`` this materialises every scored Indicator: for tests and small data
-    only. Compile streams from the ``scored`` table instead (see ``outputs.stream``).
+    The lookup asks for one value. Compile scores every Indicator in the ``scored``
+    table instead (see ``create_scored_table`` and ``outputs.stream``).
     """
-    if value is None:
-        create_scored_table(conn, now=now, settings=settings)
-        try:
-            rows = conn.execute("SELECT * FROM scored ORDER BY rowid").fetchall()
-        finally:
-            drop_scored_table(conn)
-    else:
-        rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
+    rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
     return [item for item in (to_scored(row, settings) for row in rows) if item is not None]
 
 

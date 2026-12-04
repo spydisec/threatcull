@@ -48,9 +48,9 @@ from threatcull.datadir import (
 )
 from threatcull.fetcher import FetchError, HttpFetcher
 from threatcull.fetching import fetch_all
-from threatcull.health import is_frozen
+from threatcull.health import fetch_state, is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
-from threatcull.indicators import SourceKind
+from threatcull.indicators import SourceKind, not_an_indicator
 from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
@@ -453,9 +453,13 @@ def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     settings, now = load_settings(conn), utcnow()
     for s in list_sources(conn, enabled_only=args.enabled):
         state = "on " if s.enabled else "off"
-        health = s.last_error or (
-            f"ok {s.last_success_at}" if s.last_success_at else "never fetched"
-        )
+        # The CLI lists the Fetch outcome of disabled Sources too, so it asks
+        # fetch_state; the on/off column shows the enabled flag.
+        fetched = fetch_state(s)
+        if fetched == "failed":
+            health = s.last_error or ""
+        else:
+            health = f"ok {s.last_success_at}" if fetched == "ok" else fetched
         if s.last_changed_at:
             health += f" · changed {s.last_changed_at[:10]}"
         if is_frozen(s, now=now, settings=settings):
@@ -595,7 +599,7 @@ def _run(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     result = lookup(conn, args.value, now=utcnow())
     if result is None:
-        print(f"error: {args.value.strip()!r} is not a public IP, CIDR or domain", file=sys.stderr)
+        print(f"error: {not_an_indicator(args.value)}", file=sys.stderr)
         return EXIT_ERROR
     print(f"{result.value} ({result.kind}): {result.score_text}")
     for s in result.sightings:

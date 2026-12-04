@@ -78,6 +78,20 @@ def test_newest_invalid_counts_skip_fetches_that_did_not_count_lines(
     assert newest_invalid_counts(conn) == {"a": 3, "b": 1}
 
 
+def test_newest_invalid_counts_leave_out_sources_that_never_counted_lines(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    for source_id, counts in (("a", None), ("b", FetchCounts(invalid=2))):
+        run_id = start_run(conn, "fetch", now=now, source_id=source_id)
+        finish_run(conn, run_id, "ok", now=now, counts=counts)
+    # Two Fetches of b at the same time: the later id wins.
+    run_id = start_run(conn, "fetch", now=now, source_id="b")
+    finish_run(conn, run_id, "ok", now=now, counts=FetchCounts(invalid=7))
+    compile_id = start_run(conn, "compile", now=now)
+    finish_run(conn, compile_id, "ok", now=now)
+    assert newest_invalid_counts(conn) == {"b": 7}
+
+
 def test_run_lifecycle(conn: sqlite3.Connection, now: datetime) -> None:
     run_id = start_run(conn, "compile", now=now)
     later = now + timedelta(seconds=5)

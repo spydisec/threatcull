@@ -19,6 +19,7 @@ from threatcull.clock import utcnow
 from threatcull.datadir import storage_bytes
 from threatcull.health import frozen_source_ids, is_frozen
 from threatcull.home_detect import Candidate, public_ip_candidate
+from threatcull.indicators import NOT_AN_INDICATOR
 from threatcull.lookup import LOOKUP_MAX_LENGTH, LookupResult, lookup
 from threatcull.store.allowlist import AllowlistEntry, add_entry, builtin_entries, operator_entries
 from threatcull.store.allowlist import remove_entry as store_remove_entry
@@ -308,5 +309,5 @@ def api_lookup(
 ) -> dict[str, Any]:
     result = lookup(conn, q, now=utcnow())
     if result is None:
-        raise HTTPException(status_code=400, detail="not a public IP, CIDR or domain")
+        raise HTTPException(status_code=400, detail=NOT_AN_INDICATOR)
     return _lookup_json(result, list_outputs(conn))

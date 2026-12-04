@@ -2,7 +2,7 @@
 """Builders for test data."""
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -10,6 +10,15 @@ import yaml
 
 from threatcull.catalog import CatalogEntry
 from threatcull.indicators import Indicator
+from threatcull.outputs.render import RenderContext, entry, head, tail
+from threatcull.policy.scoring import (
+    ScoredIndicator,
+    create_scored_table,
+    drop_scored_table,
+    to_scored,
+)
+from threatcull.store.outputs import OutputFormat
+from threatcull.store.settings import Settings
 from threatcull.store.sightings import apply_fetched, stage_fetched
 
 
@@ -29,6 +38,24 @@ def apply_listing(
     """
     stage_fetched(conn, indicators)
     return apply_fetched(conn, source_id, now=now, etag=etag, last_modified=last_modified)
+
+
+def render(fmt: OutputFormat, items: Sequence[ScoredIndicator], ctx: RenderContext) -> str:
+    """Render a whole Output in memory from the pieces the Compile streams to a file."""
+    body = "".join(entry(fmt, item, ctx, index) for index, item in enumerate(items))
+    return head(fmt, ctx, len(items)) + body + tail(fmt, len(items))
+
+
+def all_scored(
+    conn: sqlite3.Connection, *, now: datetime, settings: Settings
+) -> list[ScoredIndicator]:
+    """Every scored Indicator, read from the ``scored`` table the Compile builds."""
+    create_scored_table(conn, now=now, settings=settings)
+    try:
+        rows = conn.execute("SELECT * FROM scored ORDER BY rowid").fetchall()
+    finally:
+        drop_scored_table(conn)
+    return [item for item in (to_scored(row, settings) for row in rows) if item is not None]
 
 
 def make_entry(**overrides: Any) -> CatalogEntry:
