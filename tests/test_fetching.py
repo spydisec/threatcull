@@ -512,8 +512,8 @@ def test_the_spooled_body_is_closed_after_the_fetch(
         return result
 
     fetch_source(conn, get_source(conn, "file"), recording, now=now)
-    assert seen[0].body is not None
-    assert seen[0].body.closed
+    with pytest.raises(ValueError, match="closed"):
+        seen[0].head(16)
 
 
 @pytest.mark.parametrize("spool", [True, False])

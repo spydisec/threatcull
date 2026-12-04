@@ -27,7 +27,7 @@ from pydantic import ValidationError
 
 from threatcull.catalog import Catalog, CatalogEntry, shipped_catalog
 from threatcull.feedcheck import Feed, FeedProbe, probe_feed
-from threatcull.fetcher import USER_AGENT, Fetcher, HttpFetcher
+from threatcull.fetcher import Fetcher, HttpFetcher, make_client
 from threatcull.web.dashboard import CATEGORY_LABELS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -261,9 +261,7 @@ def main(argv: list[str]) -> int:
         apply(request.entry, CATALOG_YAML, CHANGELOG, issue=args.issue)
         print(json.dumps({"id": request.entry.id, "name": request.entry.name}))
         return 0
-    with httpx.Client(
-        timeout=20, follow_redirects=True, headers={"User-Agent": USER_AGENT}
-    ) as client:
+    with make_client(timeout=20) as client:
         probe = probe_feed(request.feed, _fetcher(client)) if request.feed else None
         result = report(request, probe)
     if args.report:

@@ -17,11 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-import httpx
-
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
 from threatcull.datadir import catalog_path
-from threatcull.fetcher import DEFAULT_TIMEOUT, USER_AGENT, Fetcher, HttpFetcher
+from threatcull.fetcher import Fetcher, HttpFetcher, make_client
 from threatcull.store.db import transaction
 from threatcull.store.sources import sync_catalog
 
@@ -116,9 +114,7 @@ def download_catalog(url: str = DEFAULT_CATALOG_URL, *, fetcher: Fetcher | None 
         raise CatalogError("Catalog updates download over https:// only")
     if fetcher is not None:
         return _download(fetcher, url)
-    with httpx.Client(
-        timeout=DEFAULT_TIMEOUT, follow_redirects=True, headers={"User-Agent": USER_AGENT}
-    ) as client:
+    with make_client() as client:
         return _download(HttpFetcher(client, max_bytes=MAX_CATALOG_BYTES, retry_delays=()), url)
 
 
@@ -126,7 +122,7 @@ def _download(fetcher: Fetcher, url: str) -> str:
     result = fetcher(url, etag=None, last_modified=None)
     if result.status != "ok":
         raise CatalogError(f"{url} returned no Catalog")
-    return result.text
+    return result.read_text()
 
 
 def _saved_catalog(data_dir: Path) -> Catalog | None:

@@ -100,7 +100,7 @@ def test_a_spooled_download_is_parsed_and_closed() -> None:
     body = io.BytesIO(b"45.9.20.1\n45.9.20.2\n")
 
     def spooled(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
-        return FetchResult("ok", "", content_type="text/plain", body=body, sha256="x")
+        return FetchResult.spooled(body, "x", content_type="text/plain")
 
     probe = probe_feed(FEED, spooled)
     assert (probe.valid, probe.problem) == (2, None)

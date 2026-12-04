@@ -17,7 +17,7 @@ def test_catalog_source_is_live_and_yields_indicators(entry: CatalogEntry) -> No
     result = HttpFetcher(retry_delays=())(entry.url, etag=None, last_modified=None)
     assert result.status == "ok"
     candidates = parse(
-        entry.format, result.text, csv_column=entry.csv_column, json_keys=entry.json_keys
+        entry.format, result.text_stream(), csv_column=entry.csv_column, json_keys=entry.json_keys
     )
     valid = {i for raw in candidates if (i := normalize(raw, entry.kind)) is not None}
     assert valid, f"{entry.id} yielded no valid Indicators"
