@@ -11,29 +11,26 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from threatcull.catalog_update import download_catalog
 from threatcull.datadir import ensure_data_dir, imports_dir
 from threatcull.home_detect import detect_candidates, public_ip_fetcher
 from threatcull.store.users import warm_up as warm_up_password_checks
-from threatcull.web.deps import is_api_path
+from threatcull.web.csrf import CsrfError
+from threatcull.web.deps import LoginRequiredError, is_api_path
 from threatcull.web.jobs import PipelineRunner
-from threatcull.web.routes import api, auth, feeds, health, pages
-from threatcull.web.scheduler import Scheduler
-from threatcull.web.security import (
+from threatcull.web.login_limits import LoginRateLimiter
+from threatcull.web.middleware import (
     BodySizeLimitMiddleware,
-    CsrfError,
-    ForwardedHeadersMiddleware,
-    LoginRateLimiter,
-    LoginRequiredError,
     SecurityHeadersMiddleware,
-    load_or_create_secret,
-    login_required_response,
-    parse_trusted_proxies,
     unhandled_exception_response,
 )
+from threatcull.web.proxies import ForwardedHeadersMiddleware, parse_trusted_proxies
+from threatcull.web.routes import api, auth, feeds, health, pages
+from threatcull.web.scheduler import Scheduler
 from threatcull.web.services import WebServices, app_services, install_services
+from threatcull.web.session import load_or_create_secret
 from threatcull.web.templating import STATIC_DIR, render
 
 __all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app"]
@@ -41,6 +38,11 @@ __all__ = ["SESSION_COOKIE", "SESSION_MAX_AGE", "create_app"]
 SESSION_COOKIE = "threatcull_session"
 SESSION_MAX_AGE = 12 * 60 * 60  # seconds
 BUSY_RETRY_AFTER = 30  # seconds; a locked write already waited store.db.BUSY_TIMEOUT_S
+
+
+async def _login_required_response(request: Request, exc: Exception) -> Response:
+    del request, exc
+    return RedirectResponse("/login", status_code=303)
 
 
 async def _csrf_expired_response(request: Request, exc: Exception) -> Response:
@@ -116,9 +118,9 @@ def create_app(
     )
     warm_up_password_checks()  # no first-login timing tell for unknown usernames
     # Covers the one response SecurityHeadersMiddleware can't reach: Starlette's
-    # own fallback 500 for a truly unhandled exception (see security.py).
+    # own fallback 500 for a truly unhandled exception (see middleware.py).
     app.add_exception_handler(Exception, unhandled_exception_response)
-    app.add_exception_handler(LoginRequiredError, login_required_response)
+    app.add_exception_handler(LoginRequiredError, _login_required_response)
     app.add_exception_handler(CsrfError, _csrf_expired_response)
     app.add_exception_handler(sqlite3.OperationalError, _database_busy_response)
     # Homelab first: plain HTTP on a bare IP works, so no Secure flag unless

@@ -22,10 +22,10 @@ from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.source_urls import feed_label
 from threatcull.tiers import TIERS
+from threatcull.web.csrf import ensure_csrf_token
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
 from threatcull.web.feed_urls import feed_url
-from threatcull.web.security import ensure_csrf_token
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"

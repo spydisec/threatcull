@@ -8,7 +8,7 @@ from starlette.types import Message, Receive, Scope, Send
 from threatcull.catalog_update import MAX_CATALOG_BYTES
 from threatcull.listfile import MAX_BYTES
 from threatcull.store.config import MAX_CONFIG_BYTES
-from threatcull.web.security import (
+from threatcull.web.middleware import (
     MAX_REQUEST_BYTES,
     REQUEST_OVERHEAD_BYTES,
     BodySizeLimitMiddleware,

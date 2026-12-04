@@ -19,13 +19,7 @@ from threatcull.datadir import imports_dir
 from threatcull.store.api_tokens import verify_api_token
 from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
-from threatcull.web.security import (
-    CSRF_FORM_FIELD,
-    CSRF_HEADER,
-    CsrfError,
-    LoginRequiredError,
-    csrf_token_matches,
-)
+from threatcull.web.csrf import CSRF_FORM_FIELD, CSRF_HEADER, CsrfError, csrf_token_matches
 from threatcull.web.services import web_services
 
 SESSION_USER_KEY = "user"
@@ -100,6 +94,10 @@ def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
         request.session.clear()
         return None
     return user
+
+
+class LoginRequiredError(Exception):
+    """Raised by ``require_user``; ``app.py`` turns it into a ``303`` to ``/login``."""
 
 
 def require_user(request: Request, conn: Annotated[sqlite3.Connection, Depends(get_conn)]) -> str:

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import threatcull
 from threatcull.web.app import create_app
 from threatcull.web.deps import get_conn
-from threatcull.web.security import load_or_create_secret
+from threatcull.web.session import load_or_create_secret
 
 _SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; form-action 'self'",

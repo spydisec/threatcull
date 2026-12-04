@@ -12,8 +12,9 @@ from fastapi import APIRouter, Depends, Form, Request
 from starlette.responses import RedirectResponse, Response
 
 from threatcull.store.users import password_fingerprint, verify_user
+from threatcull.web.csrf import rotate_csrf_token
 from threatcull.web.deps import SESSION_FINGERPRINT_KEY, SESSION_USER_KEY, check_csrf, get_conn
-from threatcull.web.security import client_ip, rotate_csrf_token
+from threatcull.web.proxies import client_ip
 from threatcull.web.services import web_services
 from threatcull.web.templating import render
 

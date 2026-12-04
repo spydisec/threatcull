@@ -15,8 +15,8 @@ from threatcull.store.db import open_database
 from threatcull.store.users import set_password
 from threatcull.web.app import create_app
 from threatcull.web.deps import check_csrf
+from threatcull.web.login_limits import LoginRateLimiter, rate_limit_key
 from threatcull.web.routes import auth
-from threatcull.web.security import LoginRateLimiter, rate_limit_key
 from threatcull.web.services import app_services
 
 GENERIC_FAILURE = "Wrong username or password"
