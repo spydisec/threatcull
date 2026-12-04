@@ -20,7 +20,10 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from threatcull import listfile
+from threatcull.catalog_update import MAX_CATALOG_BYTES
 from threatcull.datadir import secret_key_path
+from threatcull.store.config import MAX_CONFIG_BYTES
 
 SECRET_LENGTH = 32
 
@@ -69,9 +72,13 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-# The largest upload (a list, config backup or Catalog file: 1 MiB each) plus
-# room for the other form fields and the multipart framing.
-MAX_REQUEST_BYTES = 1024 * 1024 + 64 * 1024
+# Room for the form fields beside an upload and the multipart framing.
+REQUEST_OVERHEAD_BYTES = 64 * 1024
+# The largest upload the web UI takes (a list, a configuration file or a Catalog file)
+# plus the overhead. Each upload limit stays with the module that parses that file.
+MAX_REQUEST_BYTES = (
+    max(listfile.MAX_BYTES, MAX_CONFIG_BYTES, MAX_CATALOG_BYTES) + REQUEST_OVERHEAD_BYTES
+)
 
 
 class BodySizeLimitMiddleware:

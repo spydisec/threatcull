@@ -5,8 +5,20 @@ from collections.abc import Iterator
 from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 
+from threatcull.catalog_update import MAX_CATALOG_BYTES
 from threatcull.listfile import MAX_BYTES
-from threatcull.web.security import MAX_REQUEST_BYTES, BodySizeLimitMiddleware
+from threatcull.store.config import MAX_CONFIG_BYTES
+from threatcull.web.security import (
+    MAX_REQUEST_BYTES,
+    REQUEST_OVERHEAD_BYTES,
+    BodySizeLimitMiddleware,
+)
+
+
+def test_the_request_limit_leaves_room_for_every_upload() -> None:
+    for upload_limit in (MAX_BYTES, MAX_CONFIG_BYTES, MAX_CATALOG_BYTES):
+        assert upload_limit + REQUEST_OVERHEAD_BYTES <= MAX_REQUEST_BYTES
+    assert MAX_REQUEST_BYTES == 1024 * 1024 + 64 * 1024  # 1 MiB plus 64 KiB, as documented
 
 
 def test_an_oversized_declared_body_is_refused_before_login(client: TestClient) -> None:
