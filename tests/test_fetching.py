@@ -8,10 +8,11 @@ import pytest
 
 from tests.factories import make_entry
 from threatcull.fetcher import FetchError, FetchResult, HttpFetcher
-from threatcull.fetching import FetchOutcome, content_digest, fetch_all, fetch_source
+from threatcull.fetching import FetchOutcome, content_digest, fetch_all, fetch_source, scan
+from threatcull.parsers import ParseError
 from threatcull.store.errors import PolicyError
 from threatcull.store.runs import recent_runs
-from threatcull.store.sources import get_source, set_enabled, sync_catalog
+from threatcull.store.sources import ParseDefinition, get_source, set_enabled, sync_catalog
 
 URL = "https://example.com/list.txt"
 
@@ -574,3 +575,36 @@ def test_csv_and_json_sources_reject_an_html_page_like_the_health_check(
     assert outcome.status == status
     if status == "failed":
         assert outcome.error == "looks like an HTML page, not a list"
+
+
+def test_scan_yields_indicators_and_counts_lines() -> None:
+    definition = ParseDefinition(URL, "plain", "ip")
+    listed = scan(FetchResult("ok", "45.9.20.1\nnot-an-ip\n45.9.20.2\n45.9.20.1\n"), definition)
+    assert not listed.html
+    assert [i.value for i in listed] == ["45.9.20.1", "45.9.20.2", "45.9.20.1"]
+    assert (listed.parsed, listed.invalid) == (4, 1)
+
+
+def test_scan_of_an_html_page_yields_nothing() -> None:
+    page = FetchResult("ok", "45.9.20.1\n", content_type="text/html; charset=utf-8")
+    listed = scan(page, ParseDefinition(URL, "plain", "ip"))
+    assert listed.html
+    assert list(listed) == []
+    assert (listed.parsed, listed.invalid) == (0, 0)
+
+
+def test_scan_of_a_csv_served_as_html_still_parses() -> None:
+    listed = scan(
+        FetchResult("ok", "45.9.20.1,x\n", content_type="text/html"),
+        ParseDefinition(URL, "csv", "ip"),
+    )
+    assert not listed.html
+    assert [i.value for i in listed] == ["45.9.20.1"]
+
+
+def test_scan_raises_parse_error_for_broken_json() -> None:
+    listed = scan(
+        FetchResult("ok", "{broken"), ParseDefinition(URL, "json", "ip", json_keys=("a",))
+    )
+    with pytest.raises(ParseError):
+        list(listed)

@@ -10,14 +10,14 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from threatcull import __version__
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
-from threatcull.indicators import Indicator, SourceKind, normalize
+from threatcull.indicators import Indicator, normalize
 from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
 from threatcull.store.errors import PolicyError
 from threatcull.store.runs import FetchCounts, finish_run, start_run
@@ -63,21 +63,49 @@ class FetchOutcome:
     error: str | None = None
 
 
-class _Tally:
-    """Counts candidates while they stream from the parser to the staging table."""
+class Scan:
+    """A download read as a list: its Indicators, one at a time, and the counts so far.
 
-    def __init__(self) -> None:
+    ``html`` is True when the download is an HTML page (an error or login page)
+    instead of a list; the Scan then yields nothing. Otherwise iterating parses
+    and normalises the download lazily, so a list of millions of lines never sits
+    in memory, and raises ParseError if the content cannot be parsed at all.
+    ``parsed`` counts candidate lines and ``invalid`` the ones that are no valid
+    Indicator; both are final once the iteration ends. Iterate a Scan once.
+    """
+
+    def __init__(self, result: FetchResult, definition: ParseDefinition) -> None:
+        self._result = result
+        self._definition = definition
+        self.html = looks_like_html(definition.format, result)
         self.parsed = 0
         self.invalid = 0
 
-    def normalised(self, candidates: Iterable[str], kind: SourceKind) -> Iterator[Indicator]:
-        for raw in candidates:
+    def __iter__(self) -> Iterator[Indicator]:
+        if self.html:
+            return
+        definition = self._definition
+        for raw in parse(
+            definition.format,
+            self._result.text_stream(),
+            csv_column=definition.csv_column,
+            json_keys=definition.json_keys,
+        ):
             self.parsed += 1
-            indicator = normalize(raw, kind)
+            indicator = normalize(raw, definition.kind)
             if indicator is None:
                 self.invalid += 1
             else:
                 yield indicator
+
+
+def scan(result: FetchResult, definition: ParseDefinition) -> Scan:
+    """Read ``result`` as the list ``definition`` describes (see :class:`Scan`).
+
+    The one place that decides what a download holds: the Fetch stages the Scan's
+    Indicators and the feed probe (``feedcheck``) counts them.
+    """
+    return Scan(result, definition)
 
 
 # The HTML check looks at this much of the download, past any leading whitespace.
@@ -115,7 +143,7 @@ def fetch_source(
     """
     run_id = start_run(conn, "fetch", now=now, source_id=source.id)
     timer = StageTimer()
-    tally = _Tally()
+    listed: Scan | None = None
     valid = 0
     result: FetchResult | None = None
     try:
@@ -141,17 +169,12 @@ def fetch_source(
             )
             finish_run(conn, run_id, "not_modified", now=now, stats=_timings(timer))
             return FetchOutcome(source.id, "not_modified")
-        error = NOT_A_LIST if looks_like_html(source.format, result) else None
+        listed = scan(result, source.parse_definition)
+        error: str | None = NOT_A_LIST if listed.html else None
         if error is None:
-            candidates = parse(
-                source.format,
-                result.text_stream(),
-                csv_column=source.csv_column,
-                json_keys=source.json_keys,
-            )
             with timer.stage("parse"):  # parse, validate and stage, one line at a time
-                valid = stage_fetched(conn, tally.normalised(candidates, source.kind))
-            error = _count_rejection(conn, source.id, valid, tally.parsed)
+                valid = stage_fetched(conn, listed)
+            error = _count_rejection(conn, source.id, valid, listed.parsed)
     except (FetchError, ParseError) as exc:
         error = str(exc)
     except Exception as exc:
@@ -162,7 +185,9 @@ def fetch_source(
             result.close()  # a spooled download's temporary file goes now
     if error is not None:
         return _fail(conn, run_id, source.id, error, now=now, timer=timer)
-    assert result is not None  # no error means the download arrived  # noqa: S101
+    # No error means the download arrived and was scanned.
+    assert result is not None  # noqa: S101
+    assert listed is not None  # noqa: S101
     try:
         with timer.stage("apply"):
             added, removed = apply_fetched(
@@ -178,9 +203,9 @@ def fetch_source(
     outcome = FetchOutcome(
         source.id,
         "ok",
-        parsed=tally.parsed,
+        parsed=listed.parsed,
         valid=valid,
-        invalid=tally.invalid,
+        invalid=listed.invalid,
         added=added,
         removed=removed,
     )

@@ -8,6 +8,7 @@ import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
+from typing import Any
 from urllib.parse import urlsplit
 
 from threatcull.catalog import CatalogEntry, Category, SourceRole
@@ -37,6 +38,11 @@ class ParseDefinition:
     kind: SourceKind
     csv_column: int = 0
     json_keys: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, source: Any) -> ParseDefinition:
+        """The parse fields of ``source``, read by name from any object that has them all."""
+        return cls(**{name: getattr(source, name) for name in _PARSE_FIELDS})
 
     def digest_parts(self) -> tuple[str, ...]:
         """The fields as strings in declaration order, with ``json_keys`` spread out."""
@@ -89,7 +95,7 @@ class Source:
     @property
     def parse_definition(self) -> ParseDefinition:
         """The fields that decide which list this Source downloads and how it parses."""
-        return ParseDefinition(self.url, self.format, self.kind, self.csv_column, self.json_keys)
+        return ParseDefinition.of(self)
 
 
 def _to_source(row: sqlite3.Row) -> Source:

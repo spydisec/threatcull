@@ -285,3 +285,10 @@ def test_any_parse_field_change_clears_the_validators(
     assert source.parse_definition == ParseDefinition(
         source.url, source.format, source.kind, source.csv_column, source.json_keys
     )
+
+
+def test_parse_definition_of_reads_the_fields_by_name() -> None:
+    entry = make_entry(url="https://f.example/x.csv", format="csv", kind="domain", csv_column=2)
+    assert ParseDefinition.of(entry) == ParseDefinition(
+        "https://f.example/x.csv", "csv", "domain", 2, ()
+    )
