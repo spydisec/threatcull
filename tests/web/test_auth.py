@@ -9,13 +9,15 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login
+from tests.web.conftest import ADMIN_PASSWORD, ADMIN_USER, csrf_from, login, replace_services
 from threatcull.store import users
+from threatcull.store.db import open_database
 from threatcull.store.users import set_password
 from threatcull.web.app import create_app
-from threatcull.web.deps import check_csrf, open_db
+from threatcull.web.deps import check_csrf
 from threatcull.web.routes import auth
 from threatcull.web.security import LoginRateLimiter, rate_limit_key
+from threatcull.web.services import app_services
 
 GENERIC_FAILURE = "Wrong username or password"
 
@@ -300,7 +302,7 @@ def test_rate_limit_lifts_after_the_window(client: TestClient, admin: str) -> No
     clock = FakeClock()
     app = client.app
     assert isinstance(app, FastAPI)
-    app.state.login_limiter = LoginRateLimiter(clock=clock)
+    replace_services(app, login_limiter=LoginRateLimiter(clock=clock))
     for _ in range(5):
         assert _post_login(client, "wrong password!!") == 401
     assert _post_login(client, ADMIN_PASSWORD) == 429
@@ -314,7 +316,7 @@ def test_a_login_refused_as_busy_does_not_use_up_an_attempt(
     app = client.app
     assert isinstance(app, FastAPI)
     slots = threading.BoundedSemaphore(1)
-    app.state.login_verify_slots = slots
+    replace_services(app, login_verify_slots=slots)
     monkeypatch.setattr(auth, "VERIFY_WAIT_SECONDS", 0.01)
     assert slots.acquire()  # every password check slot is taken
     for _ in range(6):
@@ -444,7 +446,7 @@ def test_password_verifications_never_exceed_the_concurrency_bound(
 
     monkeypatch.setattr(auth, "verify_user", slow_verify)
     app = create_app(tmp_path, start_scheduler=False)
-    app.state.login_limiter = LoginRateLimiter(max_failures=1000)
+    replace_services(app, login_limiter=LoginRateLimiter(max_failures=1000))
     clients = [TestClient(app) for _ in range(16)]
     tokens = [csrf_from(c.get("/login").text) for c in clients]
 
@@ -467,8 +469,8 @@ def test_login_is_429_when_no_verification_slot_frees_up(
     monkeypatch.setattr(auth, "VERIFY_WAIT_SECONDS", 0.01)
     app = client.app
     assert isinstance(app, FastAPI)
-    app.state.login_verify_slots = threading.BoundedSemaphore(1)
-    app.state.login_verify_slots.acquire()
+    replace_services(app, login_verify_slots=threading.BoundedSemaphore(1))
+    app_services(app).login_verify_slots.acquire()
     token = csrf_from(client.get("/login").text)
     response = client.post(
         "/login", data={"username": admin, "password": ADMIN_PASSWORD, "csrf": token}
@@ -485,7 +487,7 @@ def test_session_ends_when_the_password_changes(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     assert client.get("/api/v1/me").status_code == 200
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
     finally:
@@ -499,7 +501,7 @@ def test_session_ends_when_the_password_changes(
 def test_session_ends_when_the_user_is_deleted(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute("DELETE FROM users WHERE username = ?", (ADMIN_USER,))
     finally:
@@ -509,7 +511,7 @@ def test_session_ends_when_the_user_is_deleted(
 
 
 def test_a_rejected_session_is_cleared(client: TestClient, logged_in: str, tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         set_password(conn, ADMIN_USER, "a brand new password")
         client.get("/api/v1/me")

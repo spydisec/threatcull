@@ -8,11 +8,12 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from tests.factories import dump_yaml
+from tests.web.conftest import replace_services
 from threatcull.catalog import shipped_catalog
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchError
+from threatcull.store.db import open_database
 from threatcull.store.sources import get_source
-from threatcull.web.deps import open_db
 
 
 def _update(revision: int, extra_id: str = "fresh-list") -> str:
@@ -22,7 +23,7 @@ def _update(revision: int, extra_id: str = "fresh-list") -> str:
 
 
 def _enabled(tmp_path: Path, source_id: str) -> bool:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return get_source(conn, source_id).enabled
     finally:
@@ -41,7 +42,7 @@ def test_check_for_updates_applies_a_newer_catalog(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     newer = shipped_catalog().revision + 1
-    client.app.state.catalog_downloader = lambda: _update(newer)  # type: ignore[attr-defined]
+    replace_services(client, catalog_downloader=lambda: _update(newer))
     response = client.post(
         "/sources/catalog/update", data={"csrf": logged_in}, follow_redirects=False
     )
@@ -57,7 +58,7 @@ def test_download_failure_is_shown(client: TestClient, logged_in: str) -> None:
     def offline() -> str:
         raise FetchError("ConnectError")
 
-    client.app.state.catalog_downloader = offline  # type: ignore[attr-defined]
+    replace_services(client, catalog_downloader=offline)
     response = client.post("/sources/catalog/update", data={"csrf": logged_in})
     assert response.status_code == 400
     assert "Could not download the Catalog: ConnectError" in response.text
@@ -108,7 +109,7 @@ def test_catalog_actions_need_csrf(client: TestClient, logged_in: str) -> None:
         called.append(True)
         return ""
 
-    client.app.state.catalog_downloader = download  # type: ignore[attr-defined]
+    replace_services(client, catalog_downloader=download)
     assert client.post("/sources/catalog/update", follow_redirects=False).status_code == 403
     upload = client.post(
         "/sources/catalog/upload",

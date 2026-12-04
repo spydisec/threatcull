@@ -16,10 +16,9 @@ from threatcull.compiling import compile_outputs
 from threatcull.store import config
 from threatcull.store.api_tokens import create_api_token, verify_api_token
 from threatcull.store.config import dump_config
-from threatcull.store.db import connect
+from threatcull.store.db import connect, open_database
 from threatcull.store.outputs import rotate_token, verify_token
 from threatcull.store.users import create_user
-from threatcull.web.deps import open_db
 from threatcull.web.routes import pages
 
 
@@ -147,7 +146,7 @@ def test_settings_says_the_next_compile_counts_the_sightings(
 def test_settings_shows_the_sightings_counted_at_the_last_compile(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         _setup(conn, utcnow())
         compile_outputs(conn, tmp_path / "outputs", now=utcnow())
@@ -179,7 +178,7 @@ def _backup_with_rotated_token(tmp_path: Path) -> tuple[bytes, str]:
 
 
 def _token_ok(tmp_path: Path, raw: str) -> bool:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return verify_token(conn, "ip-high", raw)
     finally:
@@ -238,7 +237,7 @@ def test_web_restore_never_restores_api_tokens(
     assert response.status_code == 200
     assert "skipped API tokens" in response.text
     assert "threatcull config import --restore-tokens" in response.text
-    web = open_db(tmp_path)
+    web = open_database(tmp_path)
     try:
         assert verify_api_token(web, raw_api, now=utcnow()) is None
     finally:

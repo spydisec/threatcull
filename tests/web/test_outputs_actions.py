@@ -8,8 +8,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, verify_token
-from threatcull.web.deps import open_db
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
 
@@ -17,7 +17,7 @@ _QUERY_TOKEN = re.compile(r"/o/ip-high\?token=([A-Za-z0-9_-]+)")
 
 
 def _seed(tmp_path: Path) -> str:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         return create_output(conn, SPEC)
     finally:
@@ -51,7 +51,7 @@ def test_rotate_shows_the_new_token_once_and_invalidates_the_old_one(
     # Never published, so 404 - but a *different* 404 path than "wrong token"
     # would be, i.e. verify_token accepts it: check via the store directly.
     assert now_works.status_code == 404  # unpublished, not a token problem
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert verify_token(conn, SPEC.name, new_token)
         assert not verify_token(conn, SPEC.name, old_token)
@@ -72,7 +72,7 @@ def test_rotate_without_csrf_is_refused_and_does_not_rotate(
     old_token = _seed(tmp_path)
     response = client.post(f"/outputs/{SPEC.name}/rotate", data={}, follow_redirects=False)
     assert response.status_code == 403
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert verify_token(conn, SPEC.name, old_token)
     finally:
@@ -121,7 +121,7 @@ def test_create_output_with_a_hosts_format_on_an_ip_output_is_400(
     )
     assert response.status_code == 400
     assert "only suits domain Outputs" in response.text
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         rows = conn.execute("SELECT name FROM outputs").fetchall()
     finally:
@@ -221,7 +221,7 @@ def test_api_rotate_requires_csrf_header(
     assert body["name"] == SPEC.name
     assert body["token"] != old_token
 
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         assert verify_token(conn, SPEC.name, body["token"])
         assert not verify_token(conn, SPEC.name, old_token)

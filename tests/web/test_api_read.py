@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
+from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, record_published
 from threatcull.store.runs import CompileCounts, finish_run, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 SOURCE = make_entry(id="test-source", name="Test Source", default_enabled=True)
 OUTPUT_SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
@@ -74,7 +74,7 @@ SETTINGS_KEYS = {
 
 
 def _seed(tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(conn, [SOURCE])
         create_output(conn, OUTPUT_SPEC)
@@ -164,7 +164,7 @@ def test_api_runs_returns_exactly_the_allow_listed_keys(
 def test_api_runs_show_counts_and_own_network_hits(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         run_id = start_run(conn, "compile", now=utcnow())
         finish_run(
@@ -248,7 +248,7 @@ def test_api_sources_reports_a_frozen_source(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     _seed(tmp_path)
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         conn.execute(
             "UPDATE sources SET last_success_at = ?, last_changed_at = '2021-10-06T00:00:00+00:00'",

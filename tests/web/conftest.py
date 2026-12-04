@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from threatcull.clock import utcnow
+from threatcull.store.db import open_database
 from threatcull.store.users import create_user
 from threatcull.web.app import create_app
-from threatcull.web.deps import open_db
+from threatcull.web.services import WebServices, app_services, install_services
 
 ADMIN_USER = "admin"
 ADMIN_PASSWORD = "correct horse battery"  # noqa: S105 - test-only credential
@@ -24,6 +28,19 @@ def csrf_from(html: str) -> str:
     return match.group(1)
 
 
+def services_of(client: TestClient) -> WebServices:
+    """The ``WebServices`` of the app behind ``client``."""
+    assert isinstance(client.app, FastAPI)
+    return app_services(client.app)
+
+
+def replace_services(app: FastAPI | TestClient, **changes: Any) -> None:
+    """Install a copy of the app's ``WebServices`` with ``changes`` (fakes for tests)."""
+    target = app.app if isinstance(app, TestClient) else app
+    assert isinstance(target, FastAPI)
+    install_services(target, replace(app_services(target), **changes))
+
+
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
     app = create_app(tmp_path, start_scheduler=False)
@@ -34,7 +51,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
 @pytest.fixture
 def admin(tmp_path: Path) -> str:
     """Create the ``admin`` user in the test data dir; returns the username."""
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         create_user(conn, ADMIN_USER, ADMIN_PASSWORD, now=utcnow())
     finally:

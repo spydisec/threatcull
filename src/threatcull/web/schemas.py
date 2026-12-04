@@ -15,7 +15,7 @@ from threatcull.catalog import Category, SourceRole
 from threatcull.indicators import SourceKind
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
-from threatcull.store.sources import is_custom_id
+from threatcull.store.sources import CUSTOM_ID_SHAPE, is_custom_id
 from threatcull.tiers import Tier
 
 
@@ -50,10 +50,7 @@ class CustomSourceIn(BaseModel):
     def _id_shape(cls, value: str) -> str:
         value = value.strip()
         if value and not is_custom_id(value):
-            raise ValueError(
-                "ids look like custom-my-feed: lowercase letters, digits and dashes. "
-                "Leave it empty to make one from the name"
-            )
+            raise ValueError(f"ids {CUSTOM_ID_SHAPE}. Leave it empty to make one from the name")
         return value
 
 

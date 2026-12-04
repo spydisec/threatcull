@@ -16,13 +16,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
+from tests.web.conftest import replace_services
 from threatcull.clock import utcnow
 from threatcull.home_detect import Candidate
 from threatcull.store.allowlist import add_entry
 from threatcull.store.api_tokens import create_api_token
+from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.sources import sync_catalog
-from threatcull.web.deps import open_db
 
 SOURCE = make_entry(id="allowed-list", default_enabled=False)
 
@@ -44,19 +45,19 @@ def _no_candidates(**_: object) -> list[Candidate]:
 @pytest.fixture
 def seeded(client: TestClient, admin: str, tmp_path: Path) -> TestClient:
     """The ``admin`` user, a Source, default Outputs and one Allowlist entry to delete."""
-    conn = open_db(tmp_path)
+    conn = open_database(tmp_path)
     try:
         sync_catalog(conn, [SOURCE])
         ensure_default_outputs(conn)
         add_entry(conn, "5.6.7.8", "", now=utcnow())
     finally:
         conn.close()
-    client.app.state.home_detector = _no_candidates  # type: ignore[attr-defined]
+    replace_services(client, home_detector=_no_candidates)
     return client
 
 
 def _token(data_dir: Path) -> str:
-    conn = open_db(data_dir)
+    conn = open_database(data_dir)
     try:
         return create_api_token(conn, "script", "admin", now=utcnow())
     finally:
@@ -94,7 +95,7 @@ def test_bearer_post_on_a_busy_database_does_not_block_other_requests(
     client: TestClient, admin: str, tmp_path: Path
 ) -> None:
     token = _token(tmp_path)
-    holder = open_db(tmp_path)
+    holder = open_database(tmp_path)
     holder.execute("BEGIN IMMEDIATE")  # hold the write lock
     result: dict[str, int] = {}
 

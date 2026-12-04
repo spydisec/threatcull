@@ -29,11 +29,11 @@ from threatcull.fetcher import Fetcher, spooling_fetcher
 from threatcull.fetching import FetchOutcome, fetch_source, record_crashed_fetch
 from threatcull.health import stale_source_ids
 from threatcull.pipeline import failed_sources, run_pipeline
+from threatcull.store.db import open_database
 from threatcull.store.errors import NotFoundError
 from threatcull.store.runs import latest_run_id
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import get_source
-from threatcull.web.deps import open_db
 
 log = logging.getLogger(__name__)
 
@@ -167,7 +167,7 @@ class PipelineRunner:
         """Record the run that just took the lock (best effort: only the status line reads it)."""
         mark = 0
         try:
-            conn = open_db(self._data_dir)
+            conn = open_database(self._data_dir)
             try:
                 mark = latest_run_id(conn) or 0
             finally:
@@ -192,7 +192,7 @@ class PipelineRunner:
         """One Source's Fetch; the caller holds the lock. Never raises."""
         mark: int | None = None  # Runs above this id were started by this call
         try:
-            conn = open_db(self._data_dir)
+            conn = open_database(self._data_dir)
             try:
                 mark = latest_run_id(conn)
                 try:
@@ -233,7 +233,7 @@ class PipelineRunner:
     def _record_failed_fetch(self, source_id: str, error: str, mark: int | None) -> None:
         """Best effort: a crash outside ``fetch_source`` still shows up in the Runs."""
         try:
-            conn = open_db(self._data_dir)
+            conn = open_database(self._data_dir)
             try:
                 record_crashed_fetch(conn, source_id, error, now=utcnow(), after_run_id=mark)
             finally:
@@ -252,7 +252,7 @@ class PipelineRunner:
             fetched, failed = len(outcomes), failed_sources(outcomes)
 
         try:
-            conn = open_db(self._data_dir)
+            conn = open_database(self._data_dir)
             try:
                 report = run_pipeline(
                     conn,

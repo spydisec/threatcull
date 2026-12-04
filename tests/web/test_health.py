@@ -9,8 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import threatcull
-from threatcull.datadir import database_path
-from threatcull.web.app import create_app, open_db
+from threatcull.web.app import create_app
 from threatcull.web.deps import get_conn
 from threatcull.web.security import load_or_create_secret
 
@@ -99,18 +98,9 @@ def test_load_or_create_secret_rejects_a_truncated_existing_file(tmp_path: Path)
         load_or_create_secret(tmp_path)
 
 
-def test_open_db_migrates_but_does_not_seed_catalog_or_outputs(tmp_path: Path) -> None:
-    conn = open_db(tmp_path)
-    try:
-        assert database_path(tmp_path).exists()
-        assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM outputs").fetchone()[0] == 0
-    finally:
-        conn.close()
-
-
 def test_get_conn_yields_a_connection_and_closes_it_after_use(tmp_path: Path) -> None:
-    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(data_dir=tmp_path)))
+    services = SimpleNamespace(data_dir=tmp_path)
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(services=services)))
     generator = get_conn(request)
     conn = next(generator)
     assert conn.execute("SELECT 1").fetchone()[0] == 1
