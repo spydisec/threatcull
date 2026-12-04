@@ -4,6 +4,7 @@
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -11,7 +12,7 @@ from tests.factories import make_entry
 from threatcull.clock import ts
 from threatcull.store.runs import finish_run, previous_duration, runs_after, start_run
 from threatcull.store.sources import sync_catalog
-from threatcull.web.jobs import ActiveRun, PipelineRunner
+from threatcull.web.jobs import TRIGGER_LABELS, ActiveRun, PipelineRunner, Trigger
 from threatcull.web.status import build_status
 from threatcull.web.templating import _duration
 
@@ -37,6 +38,10 @@ class _BusyRunner(PipelineRunner):
 
     def is_running(self) -> bool:
         return self.active is not None
+
+
+def test_every_trigger_has_a_status_label() -> None:
+    assert set(TRIGGER_LABELS) == set(get_args(Trigger))
 
 
 def test_idle_status_lists_unpublished_outputs(seeded: sqlite3.Connection, tmp_path: Path) -> None:

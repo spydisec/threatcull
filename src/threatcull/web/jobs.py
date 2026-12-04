@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Thread
@@ -58,6 +58,14 @@ class RunResult:
 
 # What started the run in progress, for the status line.
 Trigger = Literal["run_now", "force_compile", "scheduled_fetch", "scheduled_compile"]
+
+# How the status line names each Trigger: "started by Run now".
+TRIGGER_LABELS: Mapping[Trigger, str] = {
+    "run_now": "Run now",
+    "force_compile": "Force Compile",
+    "scheduled_fetch": "the schedule",
+    "scheduled_compile": "the schedule",
+}
 
 
 @dataclass(frozen=True, slots=True)
