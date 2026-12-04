@@ -22,10 +22,9 @@ from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.source_urls import feed_label
 from threatcull.tiers import TIERS
-from threatcull.web.csrf import ensure_csrf_token
 from threatcull.web.dashboard import CATEGORY_LABELS
-from threatcull.web.deps import session_user
 from threatcull.web.feed_urls import feed_url
+from threatcull.web.session import csrf_token, pop_flash, session_user
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
@@ -168,21 +167,6 @@ _env.globals["output_group_options"] = literal_options(
 )
 templates = Jinja2Templates(env=_env)
 
-FLASH_KEY = "flash"
-
-
-def flash(request: Request, message: str) -> None:
-    """Queue a one-shot message for the next rendered page (Post/Redirect/Get).
-
-    Stored in the signed session cookie; only our own fixed strings go here.
-    """
-    request.session[FLASH_KEY] = message
-
-
-def _pop_flash(request: Request) -> str | None:
-    message = request.session.pop(FLASH_KEY, None)
-    return message if isinstance(message, str) else None
-
 
 def render(
     request: Request,
@@ -196,8 +180,8 @@ def render(
     any pending flash message (shown once, then gone)."""
     page: dict[str, Any] = {
         "user": session_user(request),
-        "csrf": ensure_csrf_token(request.session),
-        "flash": _pop_flash(request),
+        "csrf": csrf_token(request),
+        "flash": pop_flash(request),
     }
     page.update(context or {})
     return templates.TemplateResponse(request, name, page, status_code=status_code, headers=headers)
@@ -215,6 +199,6 @@ def render_fragment(
     Still carries the session ``csrf`` token, since a fragment usually
     contains its own form.
     """
-    page: dict[str, Any] = {"csrf": ensure_csrf_token(request.session)}
+    page: dict[str, Any] = {"csrf": csrf_token(request)}
     page.update(context or {})
     return HTMLResponse(_env.get_template(name).render(**page), status_code=status_code)

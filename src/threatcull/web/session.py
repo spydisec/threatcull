@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The login session: the per-install secret that signs the session cookie."""
+"""The login session: every value the signed session cookie holds, and the secret that signs it."""
 
 from __future__ import annotations
 
@@ -7,9 +7,74 @@ import os
 import secrets
 from pathlib import Path
 
+from starlette.requests import Request
+
 from threatcull.datadir import secret_key_path
+from threatcull.web.csrf import csrf_tokens_match, new_csrf_token
 
 SECRET_LENGTH = 32
+
+# The cookie's keys. A signed-in user stays signed in across an upgrade only
+# while these names stay the same.
+_USER_KEY = "user"
+_FINGERPRINT_KEY = "pwfp"
+_CSRF_KEY = "csrf"
+_FLASH_KEY = "flash"
+
+
+def start_session(request: Request, user: str, fingerprint: str) -> None:
+    """Sign ``user`` in: a fresh session with the user, the password
+    fingerprint it logged in with and a new CSRF token."""
+    request.session.clear()
+    request.session[_USER_KEY] = user
+    request.session[_FINGERPRINT_KEY] = fingerprint
+    request.session[_CSRF_KEY] = new_csrf_token()
+
+
+def end_session(request: Request) -> None:
+    """Sign out: forget everything the session held."""
+    request.session.clear()
+
+
+def session_user(request: Request) -> str | None:
+    """The username the session claims (not re-checked; for display only)."""
+    user = request.session.get(_USER_KEY)
+    return user if isinstance(user, str) else None
+
+
+def session_fingerprint(request: Request) -> str | None:
+    """The password fingerprint the session's user logged in with."""
+    held = request.session.get(_FINGERPRINT_KEY)
+    return held if isinstance(held, str) else None
+
+
+def csrf_token(request: Request) -> str:
+    """The session's CSRF token, creating one on first use."""
+    token = request.session.get(_CSRF_KEY)
+    if not isinstance(token, str) or not token:
+        token = new_csrf_token()
+        request.session[_CSRF_KEY] = token
+    return token
+
+
+def csrf_token_matches(request: Request, submitted: str | None) -> bool:
+    """Whether ``submitted`` is the session's CSRF token; a session without one matches nothing."""
+    expected = request.session.get(_CSRF_KEY)
+    return csrf_tokens_match(expected if isinstance(expected, str) else None, submitted)
+
+
+def flash(request: Request, message: str) -> None:
+    """Queue a one-shot message for the next rendered page (Post/Redirect/Get).
+
+    Stored in the signed session cookie; only our own fixed strings go here.
+    """
+    request.session[_FLASH_KEY] = message
+
+
+def pop_flash(request: Request) -> str | None:
+    """The queued flash message, removed from the session so it shows once."""
+    message = request.session.pop(_FLASH_KEY, None)
+    return message if isinstance(message, str) else None
 
 
 def _read_key(path: Path) -> bytes | None:

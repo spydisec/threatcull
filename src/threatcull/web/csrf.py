@@ -4,34 +4,24 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import MutableMapping
-from typing import Any
 
-CSRF_SESSION_KEY = "csrf"
+# Where a request carries its token: the form field of an HTML form, or the
+# header of an API call. session.py stores the token the session expects.
 CSRF_FORM_FIELD = "csrf"
 CSRF_HEADER = "X-CSRF-Token"
 
 
-def ensure_csrf_token(session: MutableMapping[str, Any]) -> str:
-    """Return the session's CSRF token, creating one on first use."""
-    token = session.get(CSRF_SESSION_KEY)
-    if not isinstance(token, str) or not token:
-        token = secrets.token_urlsafe(32)
-        session[CSRF_SESSION_KEY] = token
-    return token
+def new_csrf_token() -> str:
+    """A fresh random CSRF token."""
+    return secrets.token_urlsafe(32)
 
 
-def rotate_csrf_token(session: MutableMapping[str, Any]) -> str:
-    """Replace the session's CSRF token (done on login)."""
-    token = secrets.token_urlsafe(32)
-    session[CSRF_SESSION_KEY] = token
-    return token
+def csrf_tokens_match(expected: str | None, submitted: str | None) -> bool:
+    """Constant-time check of a submitted token against the expected one.
 
-
-def csrf_token_matches(session: MutableMapping[str, Any], submitted: str | None) -> bool:
-    """Constant-time check of a submitted token against the session's one."""
-    expected = session.get(CSRF_SESSION_KEY)
-    if not isinstance(expected, str) or not expected or not submitted:
+    An empty or missing token on either side never matches.
+    """
+    if not expected or not submitted:
         return False
     return secrets.compare_digest(expected.encode(), submitted.encode())
 

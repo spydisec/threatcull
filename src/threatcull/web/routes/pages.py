@@ -68,8 +68,9 @@ from threatcull.web.deps import (
 )
 from threatcull.web.schemas import AllowlistEntryIn, CustomSourceIn, OutputCreateIn
 from threatcull.web.services import web_services
+from threatcull.web.session import flash
 from threatcull.web.status import build_status
-from threatcull.web.templating import flash, render, render_fragment
+from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
 log = logging.getLogger(__name__)

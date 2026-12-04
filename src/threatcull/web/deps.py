@@ -19,11 +19,15 @@ from threatcull.datadir import imports_dir
 from threatcull.store.api_tokens import verify_api_token
 from threatcull.store.db import open_database
 from threatcull.store.users import password_fingerprint
-from threatcull.web.csrf import CSRF_FORM_FIELD, CSRF_HEADER, CsrfError, csrf_token_matches
+from threatcull.web.csrf import CSRF_FORM_FIELD, CSRF_HEADER, CsrfError
 from threatcull.web.services import web_services
+from threatcull.web.session import (
+    csrf_token_matches,
+    end_session,
+    session_fingerprint,
+    session_user,
+)
 
-SESSION_USER_KEY = "user"
-SESSION_FINGERPRINT_KEY = "pwfp"
 _FORM_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
 _API_PREFIX = "/api/"
 
@@ -71,12 +75,6 @@ def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-def session_user(request: Request) -> str | None:
-    """The username the session claims (not re-checked; for display only)."""
-    user = request.session.get(SESSION_USER_KEY)
-    return user if isinstance(user, str) else None
-
-
 def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
     """The logged-in username, or ``None``.
 
@@ -89,9 +87,9 @@ def current_user(request: Request, conn: sqlite3.Connection) -> str | None:
     if user is None:
         return None
     expected = password_fingerprint(conn, user)
-    held = request.session.get(SESSION_FINGERPRINT_KEY)
-    if expected is None or not isinstance(held, str) or not compare_digest(expected, held):
-        request.session.clear()
+    held = session_fingerprint(request)
+    if expected is None or held is None or not compare_digest(expected, held):
+        end_session(request)
         return None
     return user
 
@@ -205,7 +203,7 @@ async def check_csrf(
     if submitted is None and content_type.startswith(_FORM_TYPES):
         value = (await request.form()).get(CSRF_FORM_FIELD)
         submitted = value if isinstance(value, str) else None
-    if csrf_token_matches(request.session, submitted):
+    if csrf_token_matches(request, submitted):
         return
     if is_api:
         raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
