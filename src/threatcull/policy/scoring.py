@@ -41,12 +41,18 @@ TIER_RANK: dict[Tier, int] = {"low": 1, "medium": 2, "high": 3}
 #
 # A current Sighting was last seen at its Source's last successful Fetch, so the Active Window
 # and the Stale limit both test that time (store.sightings owns that encoding).
+# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
+# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
+NOT_EXCLUDED = 0
+ALLOWLISTED = 1
+HOME_NETWORK = 2
+
 _CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
     SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
         {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
-        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, 0 AS allowlisted
+        MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, {NOT_EXCLUDED:d} AS allowlisted
     FROM sightings sg
     {sightings.JOIN_SOURCES}
     JOIN indicators i ON i.id = sg.indicator_id
@@ -70,12 +76,6 @@ _SCORED_ONE = f"""
         AND {sightings.CURRENT_LAST_SEEN} >= :stale_cutoff
     GROUP BY i.id
 """  # noqa: S608 (only module constants are interpolated)
-
-# Values of ``scored.allowlisted``. An own-network entry wins over the Allowlist when both
-# match, so a row is HOME_NETWORK whenever an own-network entry matches it.
-NOT_EXCLUDED = 0
-ALLOWLISTED = 1
-HOME_NETWORK = 2
 
 # The ``scored`` columns ``to_scored`` reads.
 INDICATOR_COLUMNS = "value, kind, score, source_ids, categories, first_seen, last_seen"

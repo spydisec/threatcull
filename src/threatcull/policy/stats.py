@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from threatcull.indicators import SourceKind
-from threatcull.policy.scoring import HOME_NETWORK, Tier, tier_for
+from threatcull.policy.scoring import HOME_NETWORK, NOT_EXCLUDED, Tier, tier_for
 from threatcull.store.runs import newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
@@ -120,7 +120,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
             only[ids[0]] += n
         if row["allowlisted"] == HOME_NETWORK:
             home += n
-        elif row["allowlisted"]:
+        elif row["allowlisted"] != NOT_EXCLUDED:
             allowlisted += n
         elif row["kind"] == "cidr":
             ranges += n
