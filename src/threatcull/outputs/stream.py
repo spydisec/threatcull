@@ -11,7 +11,6 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO, cast
-from urllib.parse import urlsplit, urlunsplit
 
 from threatcull.indicators import IndicatorKind
 from threatcull.outputs.files import output_path
@@ -37,6 +36,7 @@ from threatcull.policy.scoring import (
     min_score,
     to_scored,
 )
+from threatcull.source_urls import public_url
 from threatcull.store.outputs import OUTPUT_INDICATOR_KINDS, OutputSpec
 from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
@@ -237,23 +237,4 @@ def _attributions(
     source_ids: Collection[str], sources: Mapping[str, Source]
 ) -> tuple[Attribution, ...]:
     ordered = sorted(source_ids, key=lambda source_id: sources[source_id].name)
-    return tuple(Attribution(sources[sid].name, _public_url(sources[sid].url)) for sid in ordered)
-
-
-def _public_url(url: str) -> str:
-    """A feed URL safe to publish in an Output header: never a path on the ThreatCull
-    host, and never credentials or query strings (they often carry API keys)."""
-    if url.startswith("file://"):
-        return "local file"
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        port = parts.port
-    except ValueError:
-        return "(feed URL hidden)"
-    if not host:
-        return "(feed URL hidden)"
-    netloc = f"[{host}]" if ":" in host else host
-    if port is not None:
-        netloc += f":{port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    return tuple(Attribution(sources[sid].name, public_url(sources[sid].url)) for sid in ordered)

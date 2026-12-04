@@ -17,7 +17,7 @@ from threatcull.policy.scoring import ScoredIndicator
 @dataclass(frozen=True, slots=True)
 class Attribution:
     name: str
-    url: str  # the feed URL, or "local file" for a file:// Source
+    url: str  # the feed URL as source_urls.public_url shows it
 
 
 @dataclass(frozen=True, slots=True)

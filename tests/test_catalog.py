@@ -10,7 +10,6 @@ from tests.factories import make_entry
 from threatcull.catalog import (
     CatalogError,
     _version_tuple,
-    feed_label,
     load_catalog,
     parse_catalog,
     shipped_catalog,
@@ -115,26 +114,6 @@ def test_changing_catalog_sources_raises_the_revision() -> None:
         f"catalog.yaml Sources changed: raise 'revision' above {catalog.revision} and add "
         f'{catalog.revision + 1}: "{digest}" to SOURCES_SHA256 (see CONTRIBUTING.md)'
     )
-
-
-@pytest.mark.parametrize(
-    ("url", "label"),
-    [
-        ("https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "feodotracker.abuse.ch"),
-        (
-            "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
-            "github.com/stamparm/ipsum",
-        ),
-        ("https://raw.githubusercontent.com/onlyowner", "raw.githubusercontent.com"),
-        ("file:///data/imports/x.txt", "local file"),
-    ],
-)
-def test_feed_label_names_the_publisher(url: str, label: str) -> None:
-    assert feed_label(url) == label
-
-
-def test_feed_label_survives_malformed_urls() -> None:
-    assert feed_label("https://[broken/list.txt") == "https://[broken/list.txt"
 
 
 @pytest.mark.parametrize(

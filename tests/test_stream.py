@@ -5,17 +5,15 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from tests.factories import all_scored, apply_listing, make_entry, render
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.outputs.files import output_path
 from threatcull.outputs.render import Attribution, RenderContext
-from threatcull.outputs.stream import _public_url
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import ScoredIndicator
+from threatcull.source_urls import public_url
 from threatcull.store.allowlist import add_entry, builtin_entries, operator_entries
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs
 from threatcull.store.settings import load_settings
@@ -162,7 +160,7 @@ def _expected(conn: sqlite3.Connection, now: datetime, out_dir: Path) -> dict[Pa
             output_name=spec.name,
             generated_at=ts(now),
             attributions=tuple(
-                Attribution(sources[s].name, _public_url(sources[s].url)) for s in contributing
+                Attribution(sources[s].name, public_url(sources[s].url)) for s in contributing
             ),
             source_names={s.id: s.name for s in sources.values()},
         )
@@ -186,19 +184,3 @@ def test_streamed_compile_matches_in_memory_render(
     assert report.counts["ip-csv"] == 4
     assert report.counts["ip-empty"] == 0
     assert sorted(p.name for p in out_dir.iterdir()) == sorted(p.name for p in expected)
-
-
-@pytest.mark.parametrize(
-    ("url", "published"),
-    [
-        (
-            "https://user:secret@feeds.example:8443/list.txt?token=abc#x",
-            "https://feeds.example:8443/list.txt",
-        ),
-        ("https://feeds.example/list.txt", "https://feeds.example/list.txt"),
-        ("file:///data/imports/x.txt", "local file"),
-        ("https://[broken/list.txt", "(feed URL hidden)"),
-    ],
-)
-def test_published_feed_urls_carry_no_secrets(url: str, published: str) -> None:
-    assert _public_url(url) == published

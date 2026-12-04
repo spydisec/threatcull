@@ -14,13 +14,14 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.responses import HTMLResponse, Response
 
-from threatcull.catalog import Category, SourceRole, feed_label
+from threatcull.catalog import Category, SourceRole
 from threatcull.clock import local, utcnow
 from threatcull.indicators import SourceKind
 from threatcull.lookup import LOOKUP_MAX_LENGTH
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
 from threatcull.policy.scoring import Tier
+from threatcull.source_urls import feed_label
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.deps import session_user
 from threatcull.web.feed_urls import feed_url
