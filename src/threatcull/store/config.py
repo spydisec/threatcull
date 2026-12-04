@@ -240,7 +240,7 @@ class _NoAliasLoader(yaml.SafeLoader):
 def parse_config(data: bytes) -> ConfigDocument:
     """Validate a configuration file; raises ``ConfigError`` for a file ThreatCull refuses."""
     if len(data) > MAX_CONFIG_BYTES:
-        raise ConfigError("the file is larger than 1 MiB")
+        raise ConfigError(f"the file is larger than {MAX_CONFIG_BYTES // (1024 * 1024)} MiB")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:

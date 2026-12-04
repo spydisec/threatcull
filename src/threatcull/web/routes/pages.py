@@ -33,7 +33,13 @@ from threatcull.store.allowlist import (
     set_mine,
 )
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
-from threatcull.store.config import FEEDS_EMPTY_NOTE, apply_config, dump_config, parse_config
+from threatcull.store.config import (
+    FEEDS_EMPTY_NOTE,
+    MAX_CONFIG_BYTES,
+    apply_config,
+    dump_config,
+    parse_config,
+)
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
@@ -463,11 +469,15 @@ def add_allowlist_entry_page(
     return RedirectResponse("/allowlist", status_code=303)
 
 
-def _read_upload(file: UploadFile | None) -> bytes:
-    """The uploaded list's bytes, read at most one byte past the size limit."""
+def _read_upload(file: UploadFile | None, limit: int) -> bytes:
+    """The uploaded file's bytes, read at most one byte past ``limit``.
+
+    The one extra byte lets the parser that owns ``limit`` refuse the file with its
+    own message.
+    """
     if file is None or not file.filename:
         raise ValueError("Choose a file to import.")
-    return file.file.read(MAX_BYTES + 1)
+    return file.file.read(limit + 1)
 
 
 @router.post("/allowlist/import", dependencies=[Depends(check_csrf)])
@@ -479,7 +489,7 @@ def import_allowlist_page(
     mine: Annotated[bool, Form()] = False,
 ) -> Response:
     try:
-        lines = parse_list_file(_read_upload(file))
+        lines = parse_list_file(_read_upload(file, MAX_BYTES))
     except ValueError as exc:
         return _allowlist_error(request, conn, str(exc), value="", note="", status_code=400)
     flash(request, summary(import_entries(conn, lines, mine=mine, now=utcnow())))
@@ -865,7 +875,7 @@ def import_settings(
     try:
         result = apply_config(
             conn,
-            parse_config(_read_upload(file)),
+            parse_config(_read_upload(file, MAX_CONFIG_BYTES)),
             now=utcnow(),
             url_check=lambda url: web_file_url_error(url, data_dir),
             restore_tokens=restore_tokens,
