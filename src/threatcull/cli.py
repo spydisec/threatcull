@@ -34,7 +34,7 @@ from threatcull.catalog_update import (
     download_catalog,
 )
 from threatcull.clock import TZ_ENV_VAR, display_zone, utcnow
-from threatcull.compiling import compile_outputs
+from threatcull.compiling import CompileReport, compile_outputs
 from threatcull.datadir import (
     DataDirError,
     DataDirLocked,
@@ -46,14 +46,15 @@ from threatcull.datadir import (
     outputs_dir,
     storage_bytes,
 )
-from threatcull.fetcher import FetchError, HttpFetcher
-from threatcull.fetching import fetch_all
+from threatcull.fetcher import FetchError, spooling_fetcher
+from threatcull.fetching import FetchOutcome, fetch_all
 from threatcull.health import fetch_state, is_frozen
 from threatcull.home_detect import detect_candidates, public_ip_candidate, public_ip_fetcher
 from threatcull.indicators import SourceKind, not_an_indicator
 from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
+from threatcull.pipeline import run_pipeline
 from threatcull.store.allowlist import add_entry, import_entries, operator_entries, remove_entry
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import (
@@ -552,9 +553,13 @@ def _allow_detect(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    outcomes = fetch_all(conn, spooling_fetcher(), now=utcnow(), source_ids=args.source_ids or None)
+    return _print_fetches(outcomes)
+
+
+def _print_fetches(outcomes: Sequence[FetchOutcome]) -> int:
     failed = False
-    fetcher = HttpFetcher(spool=True)  # large lists go to a temporary file, not RAM
-    for outcome in fetch_all(conn, fetcher, now=utcnow(), source_ids=args.source_ids or None):
+    for outcome in outcomes:
         if outcome.status == "failed":
             failed = True
             print(f"FAIL {outcome.source_id}: {outcome.error}", file=sys.stderr)
@@ -570,6 +575,10 @@ def _fetch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     report = compile_outputs(conn, outputs_dir(args.data_dir), now=utcnow(), force=args.force)
+    return _print_compile(report)
+
+
+def _print_compile(report: CompileReport) -> int:
     for name, count in report.counts.items():
         print(f"{name}: {count}")
     print(f"allowlisted: {report.allowlisted}")
@@ -589,10 +598,21 @@ def _compile(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 
 def _run(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    args.source_ids = []
-    fetch_code = _fetch(conn, args)
-    # Compile even after failed Fetches: their Sources keep their previous Sightings.
-    compile_code = _compile(conn, args)
+    fetch_code = EXIT_OK
+
+    def print_fetches(outcomes: tuple[FetchOutcome, ...]) -> None:
+        # Printed before the Compile starts, as `threatcull fetch` would.
+        nonlocal fetch_code
+        fetch_code = _print_fetches(outcomes)
+
+    report = run_pipeline(
+        conn,
+        outputs_dir(args.data_dir),
+        spooling_fetcher(),
+        force=args.force,
+        on_fetched=print_fetches,
+    )
+    compile_code = _print_compile(report.compile)
     return compile_code if compile_code != EXIT_OK else fetch_code
 
 

@@ -16,6 +16,10 @@ from collections.abc import Iterator
 from typing import Literal, TextIO
 
 SourceFormat = Literal["plain", "hosts", "adblock", "csv", "json"]
+# The line-oriented formats: each line is one candidate. An HTML page read as one of
+# these can still yield a few hostname-like lines, so the Fetch treats a text/html
+# reply as no list for these formats only (fetching.looks_like_html).
+LINE_FORMATS: frozenset[SourceFormat] = frozenset({"plain", "hosts", "adblock"})
 
 _COMMENT_PREFIXES = ("#", ";", "//", "!")
 _HOSTS_SKIP = frozenset(

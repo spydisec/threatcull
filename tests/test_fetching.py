@@ -8,10 +8,18 @@ import pytest
 
 from tests.factories import make_entry
 from threatcull.fetcher import FetchError, FetchResult, HttpFetcher
-from threatcull.fetching import FetchOutcome, content_digest, fetch_all, fetch_source
+from threatcull.fetching import (
+    FetchOutcome,
+    content_digest,
+    fetch_all,
+    fetch_source,
+    record_crashed_fetch,
+    scan,
+)
+from threatcull.parsers import ParseError
 from threatcull.store.errors import PolicyError
-from threatcull.store.runs import recent_runs
-from threatcull.store.sources import get_source, set_enabled, sync_catalog
+from threatcull.store.runs import latest_run_id, recent_runs, start_run
+from threatcull.store.sources import ParseDefinition, get_source, set_enabled, sync_catalog
 
 URL = "https://example.com/list.txt"
 
@@ -400,10 +408,17 @@ def test_content_digest_covers_how_the_list_is_parsed(conn: sqlite3.Connection) 
     source = get_source(conn, "src")
     body = FetchResult("ok", "1.2.3.4\n")
     more = FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
-    assert content_digest(source, body) == content_digest(source, body)
-    assert content_digest(source, body) != content_digest(source, more)
-    assert content_digest(source, body) != content_digest(replace(source, format="hosts"), body)
-    assert content_digest(source, body) != content_digest(replace(source, url=URL + "?v=2"), body)
+    definition = source.parse_definition
+    assert content_digest(definition, body) == content_digest(definition, body)
+    assert content_digest(definition, body) != content_digest(definition, more)
+    for changed in (
+        replace(definition, format="hosts"),
+        replace(definition, url=URL + "?v=2"),
+        replace(definition, kind="domain"),
+        replace(definition, csv_column=1),
+        replace(definition, json_keys=("ip",)),
+    ):
+        assert content_digest(definition, body) != content_digest(changed, body)
 
 
 def test_spooled_and_in_memory_downloads_hash_the_same(
@@ -415,8 +430,9 @@ def test_spooled_and_in_memory_downloads_hash_the_same(
     spooled = HttpFetcher(spool=True)(listing.as_uri(), etag=None, last_modified=None)
     try:
         source = get_source(conn, "src")
-        assert content_digest(source, spooled) == content_digest(
-            source, FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
+        definition = source.parse_definition
+        assert content_digest(definition, spooled) == content_digest(
+            definition, FetchResult("ok", "1.2.3.4\n5.6.7.8\n")
         )
     finally:
         spooled.close()
@@ -566,3 +582,66 @@ def test_csv_and_json_sources_reject_an_html_page_like_the_health_check(
     assert outcome.status == status
     if status == "failed":
         assert outcome.error == "looks like an HTML page, not a list"
+
+
+def test_scan_yields_indicators_and_counts_lines() -> None:
+    definition = ParseDefinition(URL, "plain", "ip")
+    listed = scan(FetchResult("ok", "45.9.20.1\nnot-an-ip\n45.9.20.2\n45.9.20.1\n"), definition)
+    assert not listed.html
+    assert [i.value for i in listed] == ["45.9.20.1", "45.9.20.2", "45.9.20.1"]
+    assert (listed.parsed, listed.invalid) == (4, 1)
+
+
+def test_scan_of_an_html_page_yields_nothing() -> None:
+    page = FetchResult("ok", "45.9.20.1\n", content_type="text/html; charset=utf-8")
+    listed = scan(page, ParseDefinition(URL, "plain", "ip"))
+    assert listed.html
+    assert list(listed) == []
+    assert (listed.parsed, listed.invalid) == (0, 0)
+
+
+def test_scan_of_a_csv_served_as_html_still_parses() -> None:
+    listed = scan(
+        FetchResult("ok", "45.9.20.1,x\n", content_type="text/html"),
+        ParseDefinition(URL, "csv", "ip"),
+    )
+    assert not listed.html
+    assert [i.value for i in listed] == ["45.9.20.1"]
+
+
+def test_scan_raises_parse_error_for_broken_json() -> None:
+    listed = scan(
+        FetchResult("ok", "{broken"), ParseDefinition(URL, "json", "ip", json_keys=("a",))
+    )
+    with pytest.raises(ParseError):
+        list(listed)
+
+
+def test_a_crashed_fetch_closes_the_run_fetch_source_started(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    older = start_run(conn, "fetch", now=now, source_id="src")  # left to the start-up sweep
+    mark = latest_run_id(conn)
+    started = start_run(conn, "fetch", now=now, source_id="src")
+    record_crashed_fetch(conn, "src", "OSError: boom", now=now, after_run_id=mark)
+    runs = {run.id: run for run in recent_runs(conn)}
+    assert len(runs) == 2
+    assert (runs[started].status, runs[started].error) == ("failed", "OSError: boom")
+    assert runs[older].status == "running"
+    assert get_source(conn, "src").last_error == "OSError: boom"
+
+
+@pytest.mark.parametrize("known_mark", [True, False])
+def test_a_crashed_fetch_without_its_run_records_a_failed_one(
+    conn: sqlite3.Connection, now: datetime, known_mark: bool
+) -> None:
+    mark = latest_run_id(conn) if known_mark else None
+    record_crashed_fetch(conn, "src", "OSError: boom", now=now, after_run_id=mark)
+    (run,) = recent_runs(conn)
+    assert (run.type, run.source_id, run.status, run.error) == (
+        "fetch",
+        "src",
+        "failed",
+        "OSError: boom",
+    )
+    assert get_source(conn, "src").last_error == "OSError: boom"

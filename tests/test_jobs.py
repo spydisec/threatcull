@@ -9,6 +9,7 @@ from typing import NoReturn
 import pytest
 
 from tests.factories import make_entry
+from threatcull import pipeline
 from threatcull.clock import utcnow
 from threatcull.fetcher import Fetcher, FetchResult
 from threatcull.store.outputs import ensure_default_outputs
@@ -105,7 +106,7 @@ def test_a_crashing_run_releases_the_lock_and_records_failure(
     _seed(tmp_path)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
     # A fetcher error is only a failed Fetch; a crash in Compile fails the run.
-    monkeypatch.setattr(jobs, "compile_outputs", _explode)
+    monkeypatch.setattr(pipeline, "compile_outputs", _explode)
     result = runner.run()
     assert result.status == "failed"
     assert result.error is not None
@@ -117,7 +118,7 @@ def test_a_crashing_run_releases_the_lock_and_records_failure(
 def test_background_crash_is_caught(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _seed(tmp_path)
     runner = PipelineRunner(tmp_path, fetcher_factory=ExplodingFetcher)
-    monkeypatch.setattr(jobs, "compile_outputs", _explode)
+    monkeypatch.setattr(pipeline, "compile_outputs", _explode)
     assert runner.start_background() is True
     assert runner.wait(WAIT)
     assert not runner.is_running()
@@ -188,7 +189,7 @@ def test_wait_returns_once_idle_after_a_blocked_compile_only(
         release.wait(WAIT)
         raise RuntimeError("slow and then broken")
 
-    monkeypatch.setattr(jobs, "compile_outputs", slow_compile)
+    monkeypatch.setattr(pipeline, "compile_outputs", slow_compile)
     try:
         worker = threading.Thread(target=runner.compile_only, daemon=True)
         worker.start()

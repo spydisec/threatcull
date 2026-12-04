@@ -7,7 +7,8 @@ import json
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from typing import Any
 from urllib.parse import urlsplit
 
 from threatcull.catalog import CatalogEntry, Category, SourceRole
@@ -21,6 +22,51 @@ _CUSTOM_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,54}$")
 _CUSTOM_SCHEMES = ("https://", "http://", "file://")
 # Source names end up in Output comment headers: a newline there could inject lines.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+@dataclass(frozen=True, slots=True)
+class ParseDefinition:
+    """Everything that decides which list a Source downloads and how that list parses.
+
+    The one owner of these fields: the Fetch's content digest covers them, and a
+    custom Source edit that changes any of them clears the stored ETag and
+    Last-Modified. A field added here reaches both without further changes.
+    """
+
+    url: str
+    format: SourceFormat
+    kind: SourceKind
+    csv_column: int = 0
+    json_keys: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, source: Any) -> ParseDefinition:
+        """The parse fields of ``source``, read by name from any object that has them all."""
+        return cls(**{name: getattr(source, name) for name in _PARSE_FIELDS})
+
+    def digest_parts(self) -> tuple[str, ...]:
+        """The fields as strings in declaration order, with ``json_keys`` spread out."""
+        parts: list[str] = []
+        for name in _PARSE_FIELDS:
+            value = getattr(self, name)
+            parts.extend(value if isinstance(value, tuple) else (str(value),))
+        return tuple(parts)
+
+    def column_values(self) -> tuple[str | int, ...]:
+        """The values as the ``sources`` table stores them, in ``_PARSE_FIELDS`` order."""
+        return tuple(
+            json.dumps(list(value)) if isinstance(value, tuple) else value
+            for value in (getattr(self, name) for name in _PARSE_FIELDS)
+        )
+
+
+# The ParseDefinition fields double as ``sources`` column names.
+_PARSE_FIELDS = tuple(f.name for f in fields(ParseDefinition))
+_CLEAR_VALIDATORS_ON_PARSE_CHANGE = f"""
+UPDATE sources SET etag = NULL, last_modified = NULL
+WHERE id = ? AND custom = 1
+  AND ({", ".join(_PARSE_FIELDS)}) IS NOT ({", ".join("?" for _ in _PARSE_FIELDS)})
+"""  # noqa: S608 (only module constants are interpolated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +91,11 @@ class Source:
     last_attempt_at: str | None
     last_error: str | None
     last_changed_at: str | None
+
+    @property
+    def parse_definition(self) -> ParseDefinition:
+        """The fields that decide which list this Source downloads and how it parses."""
+        return ParseDefinition.of(self)
 
 
 def _to_source(row: sqlite3.Row) -> Source:
@@ -255,11 +306,8 @@ def update_custom_source(
     """
     _check_custom(source_id, name, url, csv_column)
     keys = json.dumps(list(json_keys))
-    conn.execute(
-        "UPDATE sources SET etag = NULL, last_modified = NULL WHERE id = ? AND custom = 1 "
-        "AND (url, format, kind, csv_column, json_keys) IS NOT (?, ?, ?, ?, ?)",
-        (source_id, url, fmt, kind, csv_column, keys),
-    )
+    definition = ParseDefinition(url, fmt, kind, csv_column, json_keys)
+    conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (source_id, *definition.column_values()))
     updated = conn.execute(
         "UPDATE sources SET name = ?, url = ?, format = ?, kind = ?, role = ?, category = ?, "
         "csv_column = ?, json_keys = ? WHERE id = ? AND custom = 1",

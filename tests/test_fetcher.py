@@ -15,6 +15,7 @@ from threatcull.fetcher import (
     FetchResult,
     HttpFetcher,
     make_client,
+    spooling_fetcher,
 )
 
 
@@ -224,3 +225,16 @@ def test_closing_a_text_stream_leaves_the_download_readable() -> None:
             assert stream.read() == "1.2.3.4\n"
         assert result.read_text() == "1.2.3.4\n"
         result.close()
+
+
+def test_the_spooling_fetcher_keeps_a_download_in_a_file(tmp_path: Path) -> None:
+    listing = tmp_path / "list.txt"
+    listing.write_bytes(b"45.9.20.1\n")
+    result = spooling_fetcher()(listing.as_uri(), etag=None, last_modified=None)
+    try:
+        assert result.sha256 == hashlib.sha256(b"45.9.20.1\n").hexdigest()
+        assert result.read_text() == "45.9.20.1\n"
+    finally:
+        result.close()
+    with pytest.raises(ValueError, match="closed"):  # the spooled file is gone
+        result.head(16)
