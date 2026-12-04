@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 
 from tests.factories import dump_yaml
+from threatcull import catalog_update
 from threatcull.catalog import CatalogError, parse_catalog, shipped_catalog
 from threatcull.catalog_update import (
     MAX_CATALOG_BYTES,
@@ -193,3 +195,30 @@ def test_download_returns_the_body() -> None:
 
     assert download_catalog("https://feeds.example/c.yaml", fetcher=fetch) == "revision: 9\n"
     assert urls == ["https://feeds.example/c.yaml"]
+
+
+def test_a_saved_update_reaches_the_disk_before_and_after_the_rename(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = catalog_path(tmp_path)
+    events: list[tuple[str, bool]] = []
+    real_fsync = os.fsync
+
+    def fsync(fd: int) -> None:
+        events.append(("fsync", target.exists()))
+        real_fsync(fd)
+
+    def sync_directory(path: Path) -> None:
+        assert path == tmp_path
+        events.append(("sync_directory", target.exists()))
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(catalog_update, "sync_directory", sync_directory)
+    text = _catalog(_next_revision(), _source("a"))
+
+    apply_update(conn, tmp_path, text)
+
+    # The file is synced while catalog.yaml does not exist yet, the directory after the rename.
+    assert events == [("fsync", False), ("sync_directory", True)]
+    assert target.read_text() == text
+    assert not list(tmp_path.glob(".catalog.*.tmp"))
