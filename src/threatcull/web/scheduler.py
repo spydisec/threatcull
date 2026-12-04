@@ -181,6 +181,11 @@ class Scheduler:
         if self.scheduler.running:
             self.scheduler.shutdown(wait=False)
 
+    @property
+    def running(self) -> bool:
+        """Whether the background thread is running (between ``start`` and ``shutdown``)."""
+        return bool(self.scheduler.running)
+
     def rescan(self, *, catch_up: bool = True) -> None:
         """Add, update and remove per-Source Fetch jobs to match the enabled Sources.
 

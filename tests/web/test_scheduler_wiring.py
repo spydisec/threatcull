@@ -40,7 +40,7 @@ def scheduled_client(tmp_path: Path, seeded: None) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         scheduler = _scheduler(test_client)
         yield test_client
-    assert not scheduler.scheduler.running  # shut down with the app
+    assert not scheduler.running  # shut down with the app
     assert app.state.scheduler is None
 
 
@@ -56,7 +56,7 @@ def test_create_app_without_scheduler_starts_none(client: TestClient) -> None:
 
 def test_lifespan_starts_the_scheduler_and_scans_sources(scheduled_client: TestClient) -> None:
     scheduler = _scheduler(scheduled_client)
-    assert scheduler.scheduler.running
+    assert scheduler.running
     assert scheduler.scheduler.get_job(fetch_job_id("a")) is not None
     assert scheduler.scheduler.get_job(fetch_job_id("c")) is None
     assert scheduled_client.app.state.on_sources_changed == scheduler.source_changed  # type: ignore[attr-defined]

@@ -125,7 +125,7 @@ def _source_name(
 
 
 def _upcoming(scheduler: Scheduler | None, names: dict[str, str]) -> dict[str, Any]:
-    if scheduler is None or not scheduler.scheduler.running:
+    if scheduler is None or not scheduler.running:
         return {"scheduler_on": False}
     compile_at = scheduler.next_compile_at()
     fetches = scheduler.next_fetch_times()

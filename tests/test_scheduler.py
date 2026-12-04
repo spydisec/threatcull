@@ -476,7 +476,19 @@ def test_started_scheduler_survives_a_failing_job(tmp_path: Path) -> None:
         }
     finally:
         scheduler.shutdown()
-    assert not scheduler.scheduler.running
+    assert not scheduler.running
+
+
+def test_running_is_true_only_between_start_and_shutdown(tmp_path: Path) -> None:
+    _seed(tmp_path)
+    scheduler = _scheduler(tmp_path)
+    assert not scheduler.running
+    scheduler.start()
+    try:
+        assert scheduler.running
+    finally:
+        scheduler.shutdown()
+    assert not scheduler.running
 
 
 def test_next_compile_at_is_none_until_started(tmp_path: Path) -> None:
