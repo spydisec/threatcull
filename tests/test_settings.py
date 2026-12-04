@@ -39,6 +39,10 @@ def test_unknown_stored_keys_are_ignored(conn: sqlite3.Connection) -> None:
         {"max_stale_ratio": 0.0},
         {"frozen_after_days": 0},
         {"frozen_after_days": 3651},
+        {"retention_days": 3651},
+        {"active_window_days": 366, "retention_days": 400},
+        {"stale_after_hours": 8761},
+        {"tier_high": 101},
     ],
 )
 def test_invalid_settings_are_rejected(changes: dict[str, int | float]) -> None:
