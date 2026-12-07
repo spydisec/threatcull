@@ -20,8 +20,8 @@ in the web UI to see its UTC value.
 
 ## Settings
 
-The **Settings** page shows the current values under **Pipeline**. It can't change them: a
-configuration import does (see [Change a setting](#change-a-setting)).
+The **Settings** page shows the current values under **Pipeline** and can change them (see
+[Change a setting](#change-a-setting)).
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
@@ -37,6 +37,19 @@ configuration import does (see [Change a setting](#change-a-setting)).
 [Scoring](scoring.md) explains how the score and the tiers work.
 
 ## Change a setting
+
+### On the Settings page
+
+1. Open **Settings**. The **Pipeline** card shows a field for each setting, with its current value.
+2. Enter the new values. The form takes `max_shrink` and `max_stale_ratio` as whole percentages,
+   1 to 99: enter 40 for 0.4.
+3. Select **Save pipeline settings**.
+
+Any signed-in user can save the form. Saving starts no Compile: the next Compile uses the new
+values. The Sources page and the dashboard mark Stale and frozen Sources with the new values at
+once.
+
+### With a configuration import
 
 1. Export the configuration, either with **Settings > Configuration file > Export configuration**
    or with this command:
@@ -63,4 +76,4 @@ settings:
 ```
 
 ThreatCull refuses a value outside its range, or a pair of values that breaks a rule above, and
-changes nothing. The next Compile uses the new values.
+changes nothing. This holds for the form and for an import. The next Compile uses the new values.

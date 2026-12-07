@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The Settings page: API tokens and the configuration export and import."""
+"""The Settings page: Pipeline settings, API tokens, configuration export and import."""
 
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
-from typing import Annotated, Any
+from collections.abc import Mapping
+from dataclasses import asdict
+from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from starlette.responses import RedirectResponse, Response
@@ -22,7 +25,7 @@ from threatcull.store.config import (
 )
 from threatcull.store.errors import NotFoundError, NotOwnerError
 from threatcull.store.runs import compile_history
-from threatcull.store.settings import load_settings
+from threatcull.store.settings import INT_BOUNDS, Settings, load_settings, save_settings
 from threatcull.store.sources import web_file_url_error
 from threatcull.web.deps import check_csrf, get_conn, require_user
 from threatcull.web.routes._pages_common import read_upload
@@ -51,8 +54,12 @@ def _settings_context(request: Request, conn: sqlite3.Connection, **extra: Any) 
     # database with millions of Sightings, on every load of the page.
     newest = compile_history(conn, limit=1)
     stats = newest[-1].compile_stats if newest else None
+    settings = load_settings(conn)
     return {
-        "settings": load_settings(conn),
+        "settings": settings,
+        "pipeline_form": pipeline_form_values(settings),
+        "int_bounds": INT_BOUNDS,
+        "percent_bounds": _PERCENT_BOUNDS,
         "database_bytes": database,
         "outputs_bytes": outputs,
         "sighting_count": stats.sightings if stats else None,
@@ -121,6 +128,118 @@ def revoke_api_token_page(
     log.info("API token %s of user %s revoked by %s", name, user, user)  # nosemgrep
     flash(request, API_TOKEN_REVOKED)
     # No "#api-tokens" fragment: the confirmation shows at the top of the page.
+    return RedirectResponse("/settings", status_code=303)
+
+
+PIPELINE_SAVED = "Pipeline settings saved. The next Compile uses them."
+
+# The form's fields: each whole-number setting, then the two ratios as percentages.
+_PIPELINE_INTS: Final = tuple(INT_BOUNDS)
+_PIPELINE_PERCENTS: Final = ("max_shrink", "max_stale_ratio")
+_PERCENT_BOUNDS: Final = (1, 99)
+
+# How the form names each field, for the error messages.
+_PIPELINE_LABELS: Final[Mapping[str, str]] = {
+    "active_window_days": "Active window",
+    "retention_days": "Retention",
+    "stale_after_hours": "Stale after",
+    "frozen_after_days": "Frozen after",
+    "tier_high": "High tier",
+    "tier_medium": "Medium tier",
+    "max_shrink": "Shrink limit",
+    "max_stale_ratio": "Stale limit",
+}
+_PIPELINE_UNITS: Final[Mapping[str, str]] = {
+    "active_window_days": " days",
+    "retention_days": " days",
+    "stale_after_hours": " hours",
+    "frozen_after_days": " days",
+    "tier_high": " Sources",
+    "tier_medium": " Sources",
+}
+_OUT_OF_RANGE = re.compile(r"setting (\w+) must be (\d+) to (\d+)")
+_WHOLE_NUMBER = re.compile(r"[0-9]{1,9}")
+
+
+def pipeline_form_values(settings: Settings) -> dict[str, str]:
+    """The form's values for ``settings``: the ratios as whole percentages."""
+    values = {name: str(getattr(settings, name)) for name in _PIPELINE_INTS}
+    low, high = _PERCENT_BOUNDS
+    for name in _PIPELINE_PERCENTS:
+        # A ratio imported with more precision shows rounded, kept inside the form's range.
+        values[name] = str(min(max(round(getattr(settings, name) * 100), low), high))
+    return values
+
+
+def _plain_settings_error(message: str) -> str:
+    """Say a ``Settings`` ValueError in the form's own words."""
+    if match := _OUT_OF_RANGE.fullmatch(message):
+        name, low, high = match.groups()
+        label = _PIPELINE_LABELS.get(name, name)
+        return f"{label} must be {low} to {high}{_PIPELINE_UNITS.get(name, '')}."
+    if message.startswith("setting tiers"):
+        return "The Medium tier must be lower than the High tier."
+    if message.startswith("setting retention_days"):
+        return "Retention must be at least as long as the Active window."
+    if message.startswith("setting ratios"):
+        low, high = _PERCENT_BOUNDS
+        return f"The Shrink limit and the Stale limit must be {low} to {high} percent."
+    return message
+
+
+def _parse_pipeline_form(values: Mapping[str, str]) -> Settings:
+    """Build ``Settings`` from the form; raises ``ValueError`` with a message for the page."""
+    numbers: dict[str, int] = {}
+    for name in (*_PIPELINE_INTS, *_PIPELINE_PERCENTS):
+        value = values[name].strip()
+        # Digits only: int() would also take "1_0", "+5" or non-ASCII digits.
+        if not _WHOLE_NUMBER.fullmatch(value):
+            raise ValueError(f"{_PIPELINE_LABELS[name]} must be a whole number.")
+        numbers[name] = int(value)
+    shrink, stale = (numbers.pop(name) / 100 for name in _PIPELINE_PERCENTS)
+    try:
+        return Settings(**numbers, max_shrink=shrink, max_stale_ratio=stale)
+    except ValueError as exc:
+        raise ValueError(_plain_settings_error(str(exc))) from exc
+
+
+# Any logged-in user may change these, as any logged-in user may import a configuration
+# that changes them. Saving starts no Compile: the next one reads the new values.
+@router.post("/settings/pipeline", dependencies=[Depends(check_csrf)])
+def save_pipeline_settings(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    *,
+    # Strings defaulted to "", so a missing or hand-made value gets a message on the page
+    # instead of FastAPI's JSON 422.
+    active_window_days: Annotated[str, Form()] = "",
+    retention_days: Annotated[str, Form()] = "",
+    stale_after_hours: Annotated[str, Form()] = "",
+    tier_high: Annotated[str, Form()] = "",
+    tier_medium: Annotated[str, Form()] = "",
+    frozen_after_days: Annotated[str, Form()] = "",
+    max_shrink: Annotated[str, Form()] = "",
+    max_stale_ratio: Annotated[str, Form()] = "",
+) -> Response:
+    entered = {
+        "active_window_days": active_window_days,
+        "retention_days": retention_days,
+        "stale_after_hours": stale_after_hours,
+        "tier_high": tier_high,
+        "tier_medium": tier_medium,
+        "frozen_after_days": frozen_after_days,
+        "max_shrink": max_shrink,
+        "max_stale_ratio": max_stale_ratio,
+    }
+    try:
+        settings = _parse_pipeline_form(entered)
+    except ValueError as exc:
+        context = _settings_context(request, conn, pipeline_error=str(exc), pipeline_form=entered)
+        return render(request, "settings.html", context, status_code=400)
+    save_settings(conn, settings)
+    log.info("Pipeline settings changed by %s: %s", user, asdict(settings))
+    flash(request, PIPELINE_SAVED)
     return RedirectResponse("/settings", status_code=303)
 
 
