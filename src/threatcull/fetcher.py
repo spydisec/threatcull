@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import contextvars
 import hashlib
 import io
 import logging
@@ -36,14 +37,30 @@ _LEADING_SPACE = " \t\r\n\x0b\x0c\ufeff"
 _KEY_REFUSED = frozenset({401, 403})
 
 
+# Set while a keyed download runs, so the httpx log filter knows to hide the URL's path.
+_KEYED_DOWNLOAD: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "threatcull_keyed_download", default=False
+)
+
+
+def _loggable(url: httpx.URL) -> httpx.URL:
+    """``url`` without its query and fragment; only its origin during a keyed download.
+
+    A redirect on the Source's own origin may carry the key in its path, so a keyed
+    download logs the scheme, host and port alone.
+    """
+    if _KEYED_DOWNLOAD.get():
+        return httpx.URL(scheme=url.scheme, host=url.host, port=url.port, path="/")
+    return url.copy_with(query=None, fragment=None)
+
+
 class _NoQueryInLogs(logging.Filter):
-    """httpx logs every request URL at INFO level: drop the query string, where a key may sit."""
+    """httpx logs every request URL at INFO level: hide the parts where a key may sit."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
-                arg.copy_with(query=None) if isinstance(arg, httpx.URL) else arg
-                for arg in record.args
+                _loggable(arg) if isinstance(arg, httpx.URL) else arg for arg in record.args
             )
         return True
 
@@ -309,6 +326,16 @@ class HttpFetcher:
         redirect names; here each hop gets the key only when it goes to the
         origin of ``url``.
         """
+        token = _KEYED_DOWNLOAD.set(True)
+        try:
+            return self._follow_keyed(url, headers, key)
+        finally:
+            _KEYED_DOWNLOAD.reset(token)
+            # A cookie a keyed download received may hold the key or a session made
+            # with it: no later request, to this Source or another, sends it.
+            self._client.cookies.clear()
+
+    def _follow_keyed(self, url: str, headers: dict[str, str], key: SourceKey) -> FetchResult:
         request = self._client.build_request("GET", url, headers=headers)
         source_origin = origin(request.url)
         for _hop in range(self._client.max_redirects + 1):
@@ -316,6 +343,9 @@ class HttpFetcher:
                 sent = apply_to(request, key, source_origin)
             except KeyLeakError as exc:
                 raise FetchError(f"{exc} (from {url})") from None
+            # No hop sends a cookie: one set by the Source could reach another origin,
+            # or the same host over plain http, on a redirect.
+            request.headers.pop("Cookie", None)
             response = self._client.send(request, stream=True, follow_redirects=False)
             try:
                 if response.next_request is None:

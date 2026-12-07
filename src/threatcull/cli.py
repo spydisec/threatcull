@@ -519,7 +519,8 @@ def _sources_disable(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     role: SourceRole = "allowlist" if args.allowlist else "blocklist"
-    key = _key_from_args(args) if args.key_header or args.key_query else None
+    has_key = args.key_header is not None or args.key_query is not None
+    key = _key_from_args(args) if has_key else None
     if key is None and args.key_stdin:
         raise ValueError("--key-stdin needs --key-header or --key-query")
     with transaction(conn):  # the Source and its key, or neither
@@ -550,7 +551,9 @@ def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> i
 
 def _key_from_args(args: argparse.Namespace) -> SourceKey:
     """The key the flags describe, read from stdin (``--key-stdin``) or a prompt."""
-    send_as, name = ("header", args.key_header) if args.key_header else ("query", args.key_query)
+    send_as, name = (
+        ("header", args.key_header) if args.key_header is not None else ("query", args.key_query)
+    )
     if args.key_stdin:
         secret = sys.stdin.readline().rstrip("\r\n")
     else:

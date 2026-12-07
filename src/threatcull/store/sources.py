@@ -179,10 +179,12 @@ def sync_catalog(
                 """,
                 params,
             )
-        known = [entry.id for entry in entries]
+        # A Source the Catalog dropped is disabled and says so, also when the operator
+        # had already disabled it.
+        known = {entry.id for entry in entries}
         stale_ids = [
             row["id"]
-            for row in conn.execute("SELECT id FROM sources WHERE custom = 0 AND enabled = 1")
+            for row in conn.execute("SELECT id FROM sources WHERE custom = 0")
             if row["id"] not in known
         ]
         conn.executemany(

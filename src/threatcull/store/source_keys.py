@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from threatcull.clock import ts
-from threatcull.source_key import SendAs, SourceKey, check_url
+from threatcull.source_key import SendAs, SourceKey, check_url, same_origin
 from threatcull.store.db import transaction
 from threatcull.store.errors import PolicyError
 from threatcull.store.sources import get_source
@@ -67,19 +67,47 @@ def set_source_key(
             "UPDATE sources SET disabled_reason = NULL WHERE id = ? AND disabled_reason = ?",
             (source_id, NEEDS_KEY_REASON),
         )
+        _forget_validators(conn, source_id)
 
 
 def remove_source_key(conn: sqlite3.Connection, source_id: str) -> bool:
     """Remove a Source's key; False when it had none."""
-    return conn.execute("DELETE FROM source_keys WHERE source_id = ?", (source_id,)).rowcount > 0
+    with transaction(conn):
+        removed = (
+            conn.execute("DELETE FROM source_keys WHERE source_id = ?", (source_id,)).rowcount > 0
+        )
+        if removed:
+            _forget_validators(conn, source_id)
+    return removed
 
 
-def get_source_key(conn: sqlite3.Connection, source_id: str) -> SourceKey | None:
-    """The key a Fetch sends for ``source_id``, or None. Only the Fetch calls this."""
+def _forget_validators(conn: sqlite3.Connection, source_id: str) -> None:
+    """Drop the Source's ETag and Last-Modified when its key changes.
+
+    Another key can select another list behind the same URL, with its own validators:
+    the next Fetch downloads the list again instead of trusting a 304.
+    """
+    conn.execute("UPDATE sources SET etag = NULL, last_modified = NULL WHERE id = ?", (source_id,))
+
+
+def get_source_key(
+    conn: sqlite3.Connection, source_id: str, *, url: str | None = None
+) -> SourceKey | None:
+    """The key a Fetch sends for ``source_id``, or None. Only the Fetch calls this.
+
+    With ``url``, the key comes back only while the Source's stored URL has the same
+    origin as ``url``. One query reads both, so a Fetch that loaded the Source
+    earlier never sends a key set for a URL the Source was changed to meanwhile.
+    """
     row = conn.execute(
-        "SELECT send_as, name, secret FROM source_keys WHERE source_id = ?", (source_id,)
+        """
+        SELECT k.send_as, k.name, k.secret, s.url
+        FROM source_keys k JOIN sources s ON s.id = k.source_id
+        WHERE k.source_id = ?
+        """,
+        (source_id,),
     ).fetchone()
-    if row is None:
+    if row is None or (url is not None and not same_origin(row["url"], url)):
         return None
     return SourceKey(row["send_as"], row["name"], row["secret"])
 
