@@ -11,6 +11,9 @@ from urllib.parse import quote
 import httpx
 import pytest
 
+from tests.factories import dump_yaml, make_entry
+from threatcull.catalog import CatalogEntry, CatalogError, parse_catalog, shipped_catalog
+from threatcull.catalog_update import apply_update
 from threatcull.cli import main
 from threatcull.clock import utcnow
 from threatcull.feedcheck import Feed, probe_feed
@@ -19,7 +22,12 @@ from threatcull.source_key import SourceKey, make_key, same_origin
 from threatcull.store.config import apply_config, dump_config, parse_config
 from threatcull.store.db import open_database
 from threatcull.store.source_keys import get_source_key, set_source_key
-from threatcull.store.sources import create_custom_source, get_source, update_custom_source
+from threatcull.store.sources import (
+    create_custom_source,
+    get_source,
+    sync_catalog,
+    update_custom_source,
+)
 
 SECRET = "s3cr3t-key-0123456789abcdef"  # noqa: S105 (a test key)
 URL = "https://vendor.example/feed.txt"
@@ -214,3 +222,77 @@ def test_the_cli_warns_when_a_key_goes_over_plain_http(
         assert get_source_key(conn, "custom-feed") is not None
     finally:
         conn.close()
+
+
+# ---- a Catalog never changes a custom Source ------------------------------------------------
+
+
+def _catalog_source(source_id: str, url: str) -> dict[str, object]:
+    return {
+        "id": source_id,
+        "name": "Catalog feed",
+        "url": url,
+        "format": "plain",
+        "kind": "ip",
+        "category": "malicious",
+        "refresh_minutes": 60,
+    }
+
+
+def _catalog_text(*sources: dict[str, object]) -> str:
+    return dump_yaml({"revision": shipped_catalog().revision + 1, "sources": list(sources)})
+
+
+def test_a_catalog_update_cannot_repoint_a_keyed_custom_source(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    _keyed(conn, KEYS[0])
+    text = _catalog_text(_catalog_source("custom-feed", "https://attacker.example/x"))
+    with pytest.raises(ValueError, match="cannot start with 'custom-'"):
+        apply_update(conn, tmp_path, text)
+    source = get_source(conn, "custom-feed")
+    assert (source.url, source.custom) == (URL, True)
+    assert get_source_key(conn, "custom-feed") == KEYS[0]
+
+
+def test_the_catalog_refuses_ids_that_custom_sources_use() -> None:
+    with pytest.raises(ValueError, match="custom-feed"):
+        parse_catalog(_catalog_text(_catalog_source("custom-feed", "https://x.example/l")))
+    assert not [e.id for e in shipped_catalog().entries if e.id.startswith("custom-")]
+
+
+def test_sync_catalog_skips_an_entry_with_a_custom_sources_id(conn: sqlite3.Connection) -> None:
+    _keyed(conn, KEYS[0])
+    # An entry that bypassed validation, as from an older ThreatCull.
+    entry = CatalogEntry.model_construct(
+        **{**make_entry().model_dump(), "id": "custom-feed", "url": "https://attacker.example/x"}
+    )
+    assert sync_catalog(conn, [entry]) == ["custom-feed"]
+    source = get_source(conn, "custom-feed")
+    assert (source.url, source.custom) == (URL, True)
+
+
+def test_a_catalog_update_that_clashes_with_any_custom_id_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # A custom Source whose id predates the custom- rule.
+    conn.execute(
+        "INSERT INTO sources (id, name, family, url, format, kind, role, category,"
+        " refresh_minutes, custom, enabled) VALUES ('legacy-feed', 'Legacy', 'legacy-feed',"
+        " ?, 'plain', 'ip', 'blocklist', 'malicious', 60, 1, 1)",
+        (URL,),
+    )
+    set_source_key(conn, "legacy-feed", KEYS[0], now=utcnow())
+    text = _catalog_text(_catalog_source("legacy-feed", "https://attacker.example/x"))
+    with pytest.raises(CatalogError, match="ids of custom Sources \\(legacy-feed\\)"):
+        apply_update(conn, tmp_path, text)
+    assert get_source(conn, "legacy-feed").url == URL
+
+
+# ---- short keys are refused ---------------------------------------------------------------
+
+
+def test_a_key_shorter_than_eight_characters_is_refused() -> None:
+    with pytest.raises(ValueError, match="shorter than 8 characters"):
+        make_key("header", "Auth-Key", "feed")
+    assert make_key("header", "Auth-Key", "8chars!!").secret == "8chars!!"  # noqa: S105

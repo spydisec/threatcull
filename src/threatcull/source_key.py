@@ -23,6 +23,9 @@ SEND_AS_VALUES: tuple[SendAs, ...] = get_args(SendAs)
 HIDDEN = "[key hidden]"
 MAX_NAME = 100
 MAX_SECRET = 4096
+# A shorter key is refused: the Fetch hides the key wherever it appears in URLs and
+# messages, and a short one ("feed") would match ordinary text there.
+MIN_SECRET = 8
 # A secret this long or longer shows its last 4 characters on the Sources page; a
 # shorter one shows nothing, since 4 characters would give away too much of it.
 HINT_MIN_LENGTH = 16
@@ -101,6 +104,8 @@ def make_key(send_as: str, name: str, secret: str) -> SourceKey:
         raise ValueError("the key cannot contain line breaks or other control characters")
     if send_as == "header" and not secret.isascii():
         raise ValueError("a key sent in a header must be plain ASCII text")
+    if len(secret) < MIN_SECRET:
+        raise ValueError(f"the key is shorter than {MIN_SECRET} characters")
     return SourceKey(send_as, name, secret)
 
 

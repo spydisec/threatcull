@@ -67,6 +67,8 @@ def _source_row_context(conn: sqlite3.Connection, sources: Sequence[Source]) -> 
         "source_states": {s.id: source_state(s, now=now, settings=settings) for s in sources},
         "frozen_ids": frozenset(frozen_source_ids(sources, now=now, settings=settings)),
         "source_keys": key_summaries(conn),
+        # The same rule as the flash message and the CLI warning use.
+        "unencrypted_ids": frozenset(s.id for s in sources if sent_unencrypted(s.url)),
     }
 
 

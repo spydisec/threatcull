@@ -18,7 +18,7 @@
     {% set key = (source_keys if source_keys is defined else {}).get(source.id) %}
     <details class="advanced key-details">
       <summary>{% if key %}Key set: {{ key.describe() }}{% if key.hint %}, ends in {{ key.hint }}{% endif %}{% else %}Add a key{% endif %}</summary>
-      {% if source.url.startswith("http://") %}
+      {% if source.id in (unencrypted_ids if unencrypted_ids is defined else ()) %}
       <p class="sub sub-warn">This Source uses http://, so the key travels unencrypted. Use an https:// URL if the publisher offers one.</p>
       {% endif %}
       <form class="form-row" method="post" action="/sources/{{ source.id }}/key">

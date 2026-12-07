@@ -130,14 +130,14 @@ def test_the_operator_replaces_and_removes_a_key(
     _seed_keyed(tmp_path)
     response = client.post(
         "/sources/custom-keyed-feed/key",
-        data={"csrf": logged_in, "send_as": "query", "name": "apikey", "secret": "new-key"},
+        data={"csrf": logged_in, "send_as": "query", "name": "apikey", "secret": "new-key-123"},
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert _key(tmp_path) == SourceKey("query", "apikey", "new-key")
+    assert _key(tmp_path) == SourceKey("query", "apikey", "new-key-123")
     page = client.get("/sources").text
     assert "Key set: query parameter apikey" in page
-    assert "new-key" not in page
+    assert "new-key-123" not in page
     response = client.post(
         "/sources/custom-keyed-feed/key/remove", data={"csrf": logged_in}, follow_redirects=False
     )
