@@ -10,6 +10,27 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ### Added
 
+- 🔐 **Custom Sources can send a key.** For a feed that needs an account, a custom Source now
+  carries a key that ThreatCull sends with each Fetch, as a request header (`Auth-Key`,
+  `Authorization: Bearer <key>`) or as a query parameter. Add it under **Advanced** in **Add your
+  own list**, under **Add a key** on an existing custom Source, or with
+  `threatcull sources add-custom --key-header` / `--key-query` and `threatcull sources set-key`,
+  which read the key from a prompt or from stdin. After you save it, ThreatCull never shows the
+  key again: pages, the API, logs, Run errors, Outputs and the configuration export leave it out.
+  ThreatCull sends the key only to the Source's own scheme, host and port, never across a
+  redirect to another site, and a 401 or 403 says the Source refused the key. A full database
+  backup holds the key. Catalog Sources, POST APIs and paged APIs such as abuse.ch's take no key
+  for now (#116). Migration 13 adds the `source_keys` table. ThreatCull warns when a key goes to
+  an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's URL to
+  another scheme, host or port (edit or import) until you remove the key.
+
+  Upgrading: a key you put in a Source URL before this release stays where it already is: in
+  the stored URL, in old Run errors, in configuration files you exported, and in Output headers
+  if it sat in the URL's path (headers already leave out the query string and user info). Move
+  it into a key: change the URL to the one without the key (a configuration import, or add the
+  Source again), then add the key. From then on the Source's URL is the one without the key.
+  Rotate the key at the publisher if old Run errors or exports may have been seen.
+
 - 🎚️ **Change the Pipeline settings on the Settings page.** The **Pipeline** card is now a form
   for the active window, retention, Stale and frozen limits, the Confidence Tier thresholds and
   the Shrink Guard limits. The form takes the Shrink Guard limits as whole percentages, 1 to 99,

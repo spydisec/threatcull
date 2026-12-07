@@ -14,6 +14,7 @@ from threatcull import pipeline
 from threatcull.fetcher import FetchError, FetchResult
 from threatcull.fetching import FetchOutcome
 from threatcull.pipeline import failed_sources, run_pipeline
+from threatcull.source_key import SourceKey
 from threatcull.store.errors import PolicyError
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.runs import recent_runs
@@ -27,7 +28,9 @@ class Fetcher:
     def __init__(self) -> None:
         self.urls: list[str] = []
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.urls.append(url)
         if url == BAD:
             raise FetchError("HTTP 500 from bad")

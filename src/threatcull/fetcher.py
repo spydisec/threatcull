@@ -7,6 +7,7 @@ import codecs
 import contextlib
 import hashlib
 import io
+import logging
 import tempfile
 import time
 from collections.abc import Callable, Iterable
@@ -18,6 +19,7 @@ from urllib.parse import unquote, urlparse
 import httpx
 
 from threatcull import __version__
+from threatcull.source_key import KeyLeakError, SourceKey, apply_to, origin, redact
 
 USER_AGENT = f"ThreatCull/{__version__} (+https://github.com/spydisec/threatcull)"
 DEFAULT_TIMEOUT = 30.0
@@ -30,6 +32,25 @@ SPOOL_IN_MEMORY = 8 * 1024 * 1024
 _RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 # FetchResult.head skips these before the first character it returns.
 _LEADING_SPACE = " \t\r\n\x0b\x0c\ufeff"
+# The statuses that mean a keyed Source refused its key.
+_KEY_REFUSED = frozenset({401, 403})
+
+
+class _NoQueryInLogs(logging.Filter):
+    """httpx logs every request URL at INFO level: drop the query string, where a key may sit."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.copy_with(query=None) if isinstance(arg, httpx.URL) else arg
+                for arg in record.args
+            )
+        return True
+
+
+_HTTPX_LOG = logging.getLogger("httpx")
+if not any(isinstance(existing, _NoQueryInLogs) for existing in _HTTPX_LOG.filters):
+    _HTTPX_LOG.addFilter(_NoQueryInLogs())
 
 
 class FetchError(Exception):
@@ -181,12 +202,20 @@ class Fetcher(Protocol):
 
     ``etag`` and ``last_modified`` are the validators of the last download; a
     fetcher that gets them may answer with a ``not_modified`` FetchResult, which
-    carries no content. Anything that stops the download (network, HTTP status,
-    size limit) raises FetchError. The caller owns the returned FetchResult and
-    must close it.
+    carries no content. ``key`` is the Source's key, if it has one: it goes with
+    the request, never into an error message. Anything that stops the download
+    (network, HTTP status, size limit) raises FetchError. The caller owns the
+    returned FetchResult and must close it.
     """
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult: ...
+    def __call__(
+        self,
+        url: str,
+        *,
+        etag: str | None,
+        last_modified: str | None,
+        key: SourceKey | None = None,
+    ) -> FetchResult: ...
 
 
 class HttpFetcher:
@@ -197,6 +226,11 @@ class HttpFetcher:
     ``retry_delays``, and raises FetchError for any other status but 200 and 304,
     or once the body passes ``max_bytes``. ``spool=True`` keeps the body in a
     spooled temporary file instead of one string (see :func:`spooling_fetcher`).
+
+    With a ``key`` it follows redirects itself, so the key goes only to the
+    origin (scheme, host and port) of ``url``: a redirect to another origin
+    gets the request without it. A 401 or 403 then says the key was refused,
+    and no error message holds the key.
     """
 
     def __init__(
@@ -217,7 +251,14 @@ class HttpFetcher:
         # the public-IP lookup) keep spool=False and read ``text``.
         self._spool = spool
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self,
+        url: str,
+        *,
+        etag: str | None,
+        last_modified: str | None,
+        key: SourceKey | None = None,
+    ) -> FetchResult:
         if url.startswith("file://"):
             return _read_file(url, self._max_bytes, spool=self._spool)
         headers: dict[str, str] = {}
@@ -225,18 +266,29 @@ class HttpFetcher:
             headers["If-None-Match"] = etag
         if last_modified:
             headers["If-Modified-Since"] = last_modified
+        if key is None:
+            return self._retrying(url, headers, None)
+        try:
+            return self._retrying(url, headers, key)
+        except FetchError as exc:
+            # No chained cause: an httpx exception could name the request URL.
+            raise FetchError(redact(str(exc), key)) from None
+
+    def _retrying(self, url: str, headers: dict[str, str], key: SourceKey | None) -> FetchResult:
         for delay in self._retry_delays:
             try:
-                return self._get(url, headers)
+                return self._get(url, headers, key)
             except _RetryableError:
                 self._sleep(delay)
         try:
-            return self._get(url, headers)
+            return self._get(url, headers, key)
         except _RetryableError as exc:
             raise FetchError(str(exc)) from exc
 
-    def _get(self, url: str, headers: dict[str, str]) -> FetchResult:
+    def _get(self, url: str, headers: dict[str, str], key: SourceKey | None) -> FetchResult:
         try:
+            if key is not None:
+                return self._get_keyed(url, headers, key)
             with self._client.stream("GET", url, headers=headers) as response:
                 return self._read(url, response)
         except httpx.TransportError as exc:
@@ -245,14 +297,47 @@ class HttpFetcher:
             # Non-transport request errors (e.g. DecodingError, TooManyRedirects) are
             # not transient, so fail immediately instead of retrying.
             raise FetchError(f"{type(exc).__name__} fetching {url}: {exc}") from exc
+        except (httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict) as exc:
+            # Not RequestErrors: a bad redirect Location raises InvalidURL inside send().
+            # Callers only expect FetchError.
+            raise FetchError(f"{type(exc).__name__} fetching {url}: {exc}") from exc
 
-    def _read(self, url: str, response: httpx.Response) -> FetchResult:
+    def _get_keyed(self, url: str, headers: dict[str, str], key: SourceKey) -> FetchResult:
+        """Download ``url`` with ``key``, following redirects one hop at a time.
+
+        httpx would carry a custom header such as ``Auth-Key`` to any host a
+        redirect names; here each hop gets the key only when it goes to the
+        origin of ``url``.
+        """
+        request = self._client.build_request("GET", url, headers=headers)
+        source_origin = origin(request.url)
+        for _hop in range(self._client.max_redirects + 1):
+            try:
+                sent = apply_to(request, key, source_origin)
+            except KeyLeakError as exc:
+                raise FetchError(f"{exc} (from {url})") from None
+            response = self._client.send(request, stream=True, follow_redirects=False)
+            try:
+                if response.next_request is None:
+                    # A 401 or 403 blames the key only when this request carried it.
+                    return self._read(url, response, keyed=sent)
+                request = response.next_request
+            finally:
+                response.close()
+        raise FetchError(f"too many redirects fetching {url}")
+
+    def _read(self, url: str, response: httpx.Response, *, keyed: bool = False) -> FetchResult:
         etag = response.headers.get("ETag")
         last_modified = response.headers.get("Last-Modified")
         if response.status_code == httpx.codes.NOT_MODIFIED:
             return FetchResult("not_modified", etag=etag, last_modified=last_modified)
         if response.status_code in _RETRY_STATUSES:
             raise _RetryableError(f"HTTP {response.status_code} from {url}")
+        if keyed and response.status_code in _KEY_REFUSED:
+            raise FetchError(
+                f"HTTP {response.status_code} from {url}: the Source refused its key "
+                "(check the key, or replace it on the Sources page)"
+            )
         if response.status_code != httpx.codes.OK:
             raise FetchError(f"HTTP {response.status_code} from {url}")
         content_type = response.headers.get("Content-Type")

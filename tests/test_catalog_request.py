@@ -12,6 +12,7 @@ import pytest
 
 from threatcull.catalog import parse_catalog, shipped_catalog
 from threatcull.fetcher import FetchError, FetchResult
+from threatcull.source_key import SourceKey
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -65,7 +66,9 @@ _No response_
 
 
 def _fetch(text: str = "45.9.20.1\n45.9.20.2\nnot-an-ip\n192.168.1.1\n") -> object:
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         return FetchResult("ok", text)
 
     return fetch
@@ -123,7 +126,9 @@ def test_probe_feed_counts_what_threatcull_would_keep() -> None:
     empty = cr.probe_feed(entry, _fetch("<html>not a list</html>\n"))
     assert empty.valid == 0
 
-    def down(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def down(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise FetchError("ConnectError")
 
     assert cr.probe_feed(entry, down).error == "ConnectError"

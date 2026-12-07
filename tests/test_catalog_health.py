@@ -13,6 +13,7 @@ import httpx
 
 from tests.factories import make_entry
 from threatcull.fetcher import FetchError, FetchResult
+from threatcull.source_key import SourceKey
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -41,7 +42,9 @@ VENDOR = make_entry(
 def _serve(**bodies: str | Exception) -> object:
     """A fetcher answering each URL's host part (``feeds``, ``vendor``) with text or an error."""
 
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         body = bodies[url.split("//")[1].split(".", maxsplit=1)[0]]
         if isinstance(body, Exception):
             raise body
@@ -237,7 +240,9 @@ def test_render_escapes_table_breaking_characters() -> None:
 
 
 def test_one_source_crashing_does_not_stop_the_others() -> None:
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         if "feeds" in url:
             raise RuntimeError("boom")
         return FetchResult("ok", "45.9.21.0/24\n", content_type="text/plain")

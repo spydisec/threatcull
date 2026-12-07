@@ -18,6 +18,7 @@ from threatcull import fetching
 from threatcull.clock import utcnow
 from threatcull.fetcher import FetchResult
 from threatcull.fetching import FetchOutcome, fetch_source
+from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import add_entry, operator_entries
 from threatcull.store.db import connect
 from threatcull.store.sources import get_source, sync_catalog
@@ -26,7 +27,9 @@ WAIT = 10.0  # seconds; every wait is bounded
 URL = "https://a.example/list.txt"
 
 
-def _fetcher(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+def _fetcher(
+    url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+) -> FetchResult:
     return FetchResult("ok", "unused: the parser is replaced\n")
 
 

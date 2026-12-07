@@ -14,6 +14,37 @@
   <td data-label="Feed">
     {% if source.url.startswith("http") %}
     <a href="{{ source.url }}" rel="noopener noreferrer">{{ source.url | feed_label }}</a>
+    {% if source.custom %}
+    {% set key = (source_keys if source_keys is defined else {}).get(source.id) %}
+    <details class="advanced key-details">
+      <summary>{% if key %}Key set: {{ key.describe() }}{% if key.hint %}, ends in {{ key.hint }}{% endif %}{% else %}Add a key{% endif %}</summary>
+      {% if source.id in (unencrypted_ids if unencrypted_ids is defined else ()) %}
+      <p class="sub sub-warn">This Source uses http://, so the key travels unencrypted. Use an https:// URL if the publisher offers one.</p>
+      {% endif %}
+      <form class="form-row" method="post" action="/sources/{{ source.id }}/key">
+        {{ csrf_input() }}
+        <label>Send as
+          <select name="send_as">
+            <option value="header"{% if key and key.send_as == "header" %} selected{% endif %}>Header</option>
+            <option value="query"{% if key and key.send_as == "query" %} selected{% endif %}>Query parameter</option>
+          </select>
+        </label>
+        <label>Name
+          <input type="text" name="name" value="{{ key.name if key else '' }}" placeholder="Auth-Key" required autocomplete="off">
+        </label>
+        <label>{{ "New key" if key else "Key" }}
+          <input type="password" name="secret" required autocomplete="new-password">
+        </label>
+        <button type="submit" class="btn-secondary">{{ "Replace key" if key else "Save key" }}</button>
+      </form>
+      {% if key %}
+      <form method="post" action="/sources/{{ source.id }}/key/remove">
+        {{ csrf_input() }}
+        <button type="submit" class="btn-secondary">Remove key</button>
+      </form>
+      {% endif %}
+    </details>
+    {% endif %}
     {% else %}
     <span class="muted">local file</span>
     {% endif %}

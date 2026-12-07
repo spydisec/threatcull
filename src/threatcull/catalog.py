@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from threatcull import __version__
 from threatcull.indicators import SourceKind
@@ -22,6 +22,9 @@ Category = Literal[
 ]
 SourceRole = Literal["blocklist", "allowlist"]
 SLUG_PATTERN = r"^[a-z0-9][a-z0-9-]{0,62}$"
+# Ids that start with this belong to custom Sources; the Catalog never uses them, so a
+# Catalog update can't overwrite a custom Source (or the key it carries).
+CUSTOM_ID_PREFIX = "custom-"
 # Source fields removed in 2.0; older Catalog and configuration files still load.
 LEGACY_FIELDS = frozenset({"licence", "licence_url", "licence_class", "business_use"})
 
@@ -46,6 +49,16 @@ class CatalogEntry(BaseModel):
     csv_column: int = Field(default=0, ge=0)
     json_keys: tuple[str, ...] = ()
     notes: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _not_a_custom_id(cls, value: str) -> str:
+        if value.startswith(CUSTOM_ID_PREFIX):
+            raise ValueError(
+                f"{value!r}: Catalog Source ids cannot start with {CUSTOM_ID_PREFIX!r}, "
+                "which custom Sources use"
+            )
+        return value
 
     @model_validator(mode="before")
     @classmethod
