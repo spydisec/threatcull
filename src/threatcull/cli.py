@@ -55,6 +55,7 @@ from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
 from threatcull.pipeline import run_pipeline
+from threatcull.source_key import SourceKey, make_key
 from threatcull.store.allowlist import add_entry, import_entries, operator_entries, remove_entry
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import (
@@ -64,12 +65,13 @@ from threatcull.store.config import (
     dump_config,
     parse_config,
 )
-from threatcull.store.db import SCHEMA_VERSION, open_database
+from threatcull.store.db import SCHEMA_VERSION, open_database, transaction
 from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.maintenance import compact
 from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotate_token
 from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
+from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
 from threatcull.store.sources import (
     create_custom_source,
     list_sources,
@@ -248,7 +250,9 @@ def _add_config_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser])
 
 
 def _add_sources_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    sources = sub.add_parser("sources", help="List, enable, disable or add Sources")
+    sources = sub.add_parser(
+        "sources", help="List, enable, disable or add Sources, or set a custom Source's key"
+    )
     src = sources.add_subparsers(dest="action", required=True)
     src_list = src.add_parser("list")
     src_list.add_argument("--enabled", action="store_true")
@@ -276,6 +280,36 @@ def _add_sources_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     custom.add_argument("--csv-column", type=int, default=0)
     custom.add_argument("--json-key", dest="json_keys", action="append", default=[])
+    _add_key_arguments(custom, required=False, prefix="key-")
+    set_key = src.add_parser(
+        "set-key", help="Set or replace a custom Source's key (prompts for it, or reads stdin)"
+    )
+    set_key.add_argument("source_id")
+    _add_key_arguments(set_key, required=True, prefix="")
+    src.add_parser("remove-key", help="Remove a custom Source's key").add_argument("source_id")
+
+
+def _add_key_arguments(parser: argparse.ArgumentParser, *, required: bool, prefix: str) -> None:
+    """The flags that say how a key is sent. The key itself never goes on the command line,
+    where ``ps`` and the shell history would show it: it comes from a prompt or stdin."""
+    where = parser.add_mutually_exclusive_group(required=required)
+    where.add_argument(
+        f"--{prefix}header",
+        dest="key_header",
+        metavar="NAME",
+        help="send the key in this request header (e.g. Auth-Key or Authorization)",
+    )
+    where.add_argument(
+        f"--{prefix}query",
+        dest="key_query",
+        metavar="NAME",
+        help="send the key as this query parameter",
+    )
+    parser.add_argument(
+        "--key-stdin",
+        action="store_true",
+        help="read the key from one line of stdin instead of prompting for it",
+    )
 
 
 def _add_catalog_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -450,6 +484,7 @@ def _init(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     settings, now = load_settings(conn), utcnow()
+    keys = key_summaries(conn)
     for s in list_sources(conn, enabled_only=args.enabled):
         state = "on " if s.enabled else "off"
         # The CLI lists the Fetch outcome of disabled Sources too, so it asks
@@ -464,6 +499,8 @@ def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         if is_frozen(s, now=now, settings=settings):
             health += " FROZEN"
         note = f" ({s.disabled_reason})" if s.disabled_reason else ""
+        if s.id in keys:
+            note += f" [key: {keys[s.id].describe()}]"
         print(f"{state}  {s.id:<30} {s.role:<9} {s.kind:<6} {s.category:<14} {health}{note}")
     return EXIT_OK
 
@@ -481,20 +518,53 @@ def _sources_disable(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     role: SourceRole = "allowlist" if args.allowlist else "blocklist"
-    source = create_custom_source(
-        conn,
-        source_id=args.source_id,
-        name=args.name,
-        url=args.url,
-        fmt=args.fmt,
-        kind=args.kind,
-        category=args.category,
-        csv_column=args.csv_column,
-        json_keys=tuple(args.json_keys),
-        role=role,
-        enabled=False,  # the operator enables it with `sources enable`
+    key = _key_from_args(args) if args.key_header or args.key_query else None
+    if key is None and args.key_stdin:
+        raise ValueError("--key-stdin needs --key-header or --key-query")
+    with transaction(conn):  # the Source and its key, or neither
+        source = create_custom_source(
+            conn,
+            source_id=args.source_id,
+            name=args.name,
+            url=args.url,
+            fmt=args.fmt,
+            kind=args.kind,
+            category=args.category,
+            csv_column=args.csv_column,
+            json_keys=tuple(args.json_keys),
+            role=role,
+            enabled=False,  # the operator enables it with `sources enable`
+        )
+        if key is not None:
+            set_source_key(conn, source.id, key, now=utcnow())
+    with_key = " with its key" if key is not None else ""
+    print(
+        f"added {source.id}{with_key} "
+        f"(disabled; enable it with `threatcull sources enable {source.id}`)"
     )
-    print(f"added {source.id} (disabled; enable it with `threatcull sources enable {source.id}`)")
+    return EXIT_OK
+
+
+def _key_from_args(args: argparse.Namespace) -> SourceKey:
+    """The key the flags describe, read from stdin (``--key-stdin``) or a prompt."""
+    send_as, name = ("header", args.key_header) if args.key_header else ("query", args.key_query)
+    if args.key_stdin:
+        secret = sys.stdin.readline().rstrip("\r\n")
+    else:
+        secret = getpass.getpass("Key (not shown): ")
+    return make_key(send_as, name, secret)
+
+
+def _sources_set_key(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    set_source_key(conn, args.source_id, _key_from_args(args), now=utcnow())
+    print(f"saved the key of {args.source_id}; the next Fetch sends it")
+    return EXIT_OK
+
+
+def _sources_remove_key(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    if not remove_source_key(conn, args.source_id):
+        raise NotFoundError(f"{args.source_id} has no key")
+    print(f"removed the key of {args.source_id}")
     return EXIT_OK
 
 
@@ -827,6 +897,8 @@ _HANDLERS: dict[tuple[str, str | None], Handler] = {
     ("sources", "enable"): _sources_enable,
     ("sources", "disable"): _sources_disable,
     ("sources", "add-custom"): _sources_add_custom,
+    ("sources", "set-key"): _sources_set_key,
+    ("sources", "remove-key"): _sources_remove_key,
     ("allow", "add"): _allow_add,
     ("allow", "remove"): _allow_remove,
     ("allow", "list"): _allow_list,
