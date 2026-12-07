@@ -20,6 +20,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from tests.factories import make_entry
 from threatcull.clock import ts, utcnow
 from threatcull.fetcher import Fetcher, FetchResult
+from threatcull.source_key import SourceKey
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.runs import finish_run, recent_runs, start_run
@@ -38,7 +39,9 @@ from threatcull.web.scheduler import (
 WAIT = 10.0  # seconds; every wait in these tests is bounded
 
 
-def _ok_fetcher(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+def _ok_fetcher(
+    url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+) -> FetchResult:
     return FetchResult("ok", "45.9.20.1\n")
 
 
@@ -201,7 +204,9 @@ class BlockingFetcher:
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.entered.set()
         self.release.wait(WAIT)
         return FetchResult("ok", "45.9.20.1\n")

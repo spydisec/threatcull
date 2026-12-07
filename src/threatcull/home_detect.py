@@ -20,6 +20,7 @@ import httpx
 from threatcull.fetcher import Fetcher, FetchError, FetchResult, HttpFetcher, make_client
 from threatcull.indicators import normalize
 from threatcull.policy.allowlist import Allowlist
+from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import AllowlistEntry, normalize_allow_value
 
 IPIFY_URL = "https://api.ipify.org"
@@ -164,9 +165,11 @@ def public_ip_fetcher() -> Fetcher:
     client = _public_ip_client()
     fetch = HttpFetcher(client, max_bytes=_PUBLIC_IP_MAX_BYTES, retry_delays=())
 
-    def fetcher(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetcher(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         try:
-            return fetch(url, etag=etag, last_modified=last_modified)
+            return fetch(url, etag=etag, last_modified=last_modified, key=key)
         finally:
             client.close()
 

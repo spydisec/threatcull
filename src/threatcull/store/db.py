@@ -205,6 +205,18 @@ _MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX sightings_indicator ON sightings (indicator_id);
     PRAGMA user_version = 12;
     """,
+    # Keys for custom Sources (#116), in their own table so that reading a Source never
+    # reads its key. Deleting a Source deletes its key.
+    """
+    CREATE TABLE source_keys (
+        source_id TEXT PRIMARY KEY REFERENCES sources (id) ON DELETE CASCADE,
+        send_as TEXT NOT NULL CHECK (send_as IN ('header', 'query')),
+        name TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    PRAGMA user_version = 13;
+    """,
 )
 
 SCHEMA_VERSION = len(_MIGRATIONS)

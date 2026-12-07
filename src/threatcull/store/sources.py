@@ -16,6 +16,7 @@ from threatcull.catalog import CatalogEntry, Category, SourceRole
 from threatcull.datadir import imports_dir
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
+from threatcull.source_key import url_names_parameter
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
@@ -375,6 +376,13 @@ def update_custom_source(
     instead of accepting a 304 for Sightings parsed the old way.
     """
     _check_custom(source_id, name, url, csv_column)
+    query_key = conn.execute(
+        "SELECT name FROM source_keys WHERE source_id = ? AND send_as = 'query'", (source_id,)
+    ).fetchone()
+    if query_key is not None and url_names_parameter(url, query_key["name"]):
+        raise ValueError(
+            f"remove the {query_key['name']} parameter from the URL: ThreatCull adds the key itself"
+        )
     keys = json.dumps(list(json_keys))
     definition = ParseDefinition(url, fmt, kind, csv_column, json_keys)
     conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (source_id, *definition.column_values()))

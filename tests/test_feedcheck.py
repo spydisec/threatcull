@@ -5,12 +5,15 @@ import io
 
 from threatcull.feedcheck import Feed, probe_feed
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
+from threatcull.source_key import SourceKey
 
 FEED = Feed("https://feeds.example/list.txt", "plain", "ip")
 
 
 def _fetch(text: str, content_type: str | None = "text/plain") -> Fetcher:
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         return FetchResult("ok", text, content_type=content_type)
 
     return fetch
@@ -42,7 +45,9 @@ def test_an_html_page_is_flagged_not_parsed() -> None:
 
 
 def test_a_download_error_is_reported() -> None:
-    def down(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def down(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise FetchError("ConnectError")
 
     assert probe_feed(FEED, down).error == "ConnectError"
@@ -90,7 +95,9 @@ def test_problem_names_why_a_probe_is_unusable() -> None:
         "0 valid entries (1 lines rejected)",
     )
 
-    def down(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def down(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise FetchError("HTTP 410 from x")
 
     assert probe_feed(FEED, down).problem == ("download", "HTTP 410 from x")
@@ -99,7 +106,9 @@ def test_problem_names_why_a_probe_is_unusable() -> None:
 def test_a_spooled_download_is_parsed_and_closed() -> None:
     body = io.BytesIO(b"45.9.20.1\n45.9.20.2\n")
 
-    def spooled(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def spooled(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         return FetchResult.spooled(body, "x", content_type="text/plain")
 
     probe = probe_feed(FEED, spooled)

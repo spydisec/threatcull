@@ -15,6 +15,7 @@ from threatcull.catalog import CatalogEntry
 from threatcull.fetcher import Fetcher, FetchError
 from threatcull.fetching import scan
 from threatcull.parsers import ParseError
+from threatcull.source_key import SourceKey, redact
 from threatcull.store.sources import ParseDefinition
 
 ProblemKind = Literal["download", "parse", "html", "empty"]
@@ -52,12 +53,18 @@ class FeedProbe:
         return None
 
 
-def probe_feed(entry: Feed | CatalogEntry, fetch: Fetcher) -> FeedProbe:
-    """Download the feed once and count what ThreatCull would keep from it."""
+def probe_feed(
+    entry: Feed | CatalogEntry, fetch: Fetcher, *, key: SourceKey | None = None
+) -> FeedProbe:
+    """Download the feed once and count what ThreatCull would keep from it.
+
+    ``key`` is the feed's key, if it needs one; it is sent the way a Fetch sends it
+    and never appears in the probe's error.
+    """
     try:
-        result = fetch(entry.url, etag=None, last_modified=None)
+        result = fetch(entry.url, etag=None, last_modified=None, key=key)
     except FetchError as exc:
-        return FeedProbe(0, 0, str(exc))
+        return FeedProbe(0, 0, redact(str(exc), key))
     if isinstance(entry, CatalogEntry):
         entry = ParseDefinition.of(entry)
     try:

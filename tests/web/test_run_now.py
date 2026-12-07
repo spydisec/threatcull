@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from tests.factories import make_entry
 from tests.web.conftest import replace_services, services_of
 from threatcull.fetcher import FetchResult
+from threatcull.source_key import SourceKey
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.sources import sync_catalog
@@ -25,7 +26,9 @@ class BlockingFetcher:
         self.entered = threading.Event()
         self.release = threading.Event()
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.entered.set()
         self.release.wait(WAIT)
         return FetchResult("ok", "45.9.20.1\n")

@@ -22,6 +22,7 @@ from threatcull.home_detect import (
     public_ip_fetcher,
     resolvers,
 )
+from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import AllowlistEntry
 
 # 45.9.20.1 is 2D.09.14.01; /proc/net/route stores it little-endian as 0114092D.
@@ -121,7 +122,9 @@ class _Fetcher:
         self.error = error
         self.urls: list[str] = []
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.urls.append(url)
         if self.error is not None:
             raise self.error

@@ -12,6 +12,7 @@ from tests.factories import make_entry
 from threatcull import pipeline
 from threatcull.clock import utcnow
 from threatcull.fetcher import Fetcher, FetchResult
+from threatcull.source_key import SourceKey
 from threatcull.store.db import open_database
 from threatcull.store.outputs import ensure_default_outputs
 from threatcull.store.runs import recent_runs, start_run
@@ -30,7 +31,9 @@ class BlockingFetcher:
         self.release = threading.Event()
         self.text = text
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.entered.set()
         self.release.wait(WAIT)
         return FetchResult("ok", self.text)
@@ -40,7 +43,9 @@ class BlockingFetcher:
 
 
 class ExplodingFetcher:
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise RuntimeError("boom")
 
 

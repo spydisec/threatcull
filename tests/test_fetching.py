@@ -17,6 +17,7 @@ from threatcull.fetching import (
     scan,
 )
 from threatcull.parsers import ParseError
+from threatcull.source_key import SourceKey
 from threatcull.store.errors import PolicyError
 from threatcull.store.runs import latest_run_id, recent_runs, start_run
 from threatcull.store.sources import ParseDefinition, get_source, set_enabled, sync_catalog
@@ -29,7 +30,9 @@ class FakeFetcher:
         self.results = results
         self.calls: list[tuple[str, str | None]] = []
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.calls.append((url, etag))
         result = self.results[url]
         if isinstance(result, BaseException):
@@ -522,7 +525,9 @@ def test_the_spooled_body_is_closed_after_the_fetch(
     seen: list[FetchResult] = []
     spool = HttpFetcher(spool=True)
 
-    def recording(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def recording(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         result = spool(url, etag=etag, last_modified=last_modified)
         seen.append(result)
         return result
