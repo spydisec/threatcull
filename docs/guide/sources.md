@@ -139,10 +139,13 @@ a line break or another control character is refused too.
 
 - ThreatCull sends the key only to the scheme, host and port of the Source's URL. When the feed
   redirects somewhere else, ThreatCull follows the redirect without the key. When the new
-  location still carries the key in its query string, ThreatCull stops and the Fetch fails. Use
+  location still carries the key anywhere in its URL, ThreatCull stops and the Fetch fails. Use
   an `https://` URL: a redirect from `http://` to `https://` counts as another place, and loses
-  the key.
-- A 401 or 403 answer fails the Fetch with "the Source refused its key". Check the key, or
+  the key. With an `http://` URL the key travels unencrypted; ThreatCull saves it and warns.
+- A Source with a key keeps its scheme, host and port. An edit or a configuration import that
+  points it elsewhere is refused: remove the key first, then change the URL.
+- A 401 or 403 answer to a request that carried the key fails the Fetch with "the Source
+  refused its key". Check the key, or
   replace it.
 - The key never appears on the web pages, in Run errors, in the logs, in Outputs, in
   `GET /api/v1/sources` or in the configuration export. The export says that the Source needs a
