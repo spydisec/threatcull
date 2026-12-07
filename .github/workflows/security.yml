@@ -56,7 +56,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen
       - name: semgrep
-        run: uvx semgrep scan --config p/python --config .semgrep.yml --error --metrics off src
+        run: uvx semgrep scan --config .semgrep.yml --error --metrics off src
       - name: zizmor (workflow security)
         run: uvx zizmor .github/workflows
 

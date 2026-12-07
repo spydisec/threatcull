@@ -74,8 +74,10 @@ jobs:
           docker build "${extra[@]}" --build-arg VERSION=ci -t threatcull:ci .
       - name: Smoke test (no internet needed)
         run: scripts/docker-smoke.sh threatcull:ci
-      # Fails the pull request on a high or critical CVE that already has a fix
-      # (a base-image digest bump or a dependency update usually clears it).
+      # Fails the pull request on a critical CVE that already has a fix. High findings
+      # often wait on an upstream base-image rebuild, so the weekly image-scan.yml run
+      # reports them in the Security tab instead of blocking every pull request.
+      # Python dependencies still block at high through pip-audit in security.yml.
       - name: Scan the image for known vulnerabilities (Grype)
         # Only the Docker Hardened Images build is what releases publish.
         if: env.DHI == 'true'
@@ -83,7 +85,7 @@ jobs:
         with:
           image: threatcull:ci
           fail-build: true
-          severity-cutoff: high
+          severity-cutoff: critical
           only-fixed: true
           output-format: table
 
