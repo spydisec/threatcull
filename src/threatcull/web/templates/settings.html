@@ -23,7 +23,7 @@
 <section class="card">
   <h2>Pipeline</h2>
   <p class="muted">How ThreatCull scores indicators and when a Compile keeps the previous Outputs.
-    Saving starts no Compile: the next Compile uses the new values. The Sources page and the
+    Saving changes only the values you edit, and starts no Compile: the next Compile uses the new values. The Sources page and the
     dashboard mark Stale and frozen Sources with them at once.</p>
   {% if pipeline_error is defined and pipeline_error %}
   <p class="error" role="alert">{{ pipeline_error }}</p>
@@ -31,6 +31,8 @@
   {% macro number_field(name, label, help, low, high) %}
     <label>{{ label }}
       <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required>
+      {# What the page showed: the route saves only the fields whose value differs. #}
+      <input type="hidden" name="orig_{{ name }}" value="{{ pipeline_orig[name] }}">
       <span>{{ help }}</span>
     </label>
   {% endmacro %}

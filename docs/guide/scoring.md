@@ -66,9 +66,10 @@ can't be fetched keeps counting until its last successful Fetch is older than th
 ## Change the thresholds
 
 Change them on the **Settings** page under **Pipeline**: enter the new values and select **Save
-pipeline settings**. The form takes the Shrink Guard limits as whole percentages, 1 to 99. It refuses
-a value outside its range, or a medium tier that isn't lower than the high tier, and changes
-nothing.
+pipeline settings**. The form saves the fields you changed and leaves the others as they are.
+It refuses a value outside its range, a medium tier that isn't lower than the high tier, or a
+retention shorter than the active window, and then changes nothing. The form takes the Shrink Guard
+limits as whole percentages, 1 to 99, while an import accepts any value above 0 and below 1.
 
 A configuration import changes them too. Export the configuration, edit the keys under `settings:`
 and import the file, on the **Settings** page or with `threatcull config import`. A short file that

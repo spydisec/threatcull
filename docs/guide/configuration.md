@@ -41,9 +41,14 @@ The **Settings** page shows the current values under **Pipeline** and can change
 ### On the Settings page
 
 1. Open **Settings**. The **Pipeline** card shows a field for each setting, with its current value.
-2. Enter the new values. The form takes `max_shrink` and `max_stale_ratio` as whole percentages,
-   1 to 99: enter 40 for 0.4.
+2. Change the values you want to change. The form takes `max_shrink` and `max_stale_ratio` as
+   whole percentages, 1 to 99: enter 40 for 0.4. An import accepts any value above 0 and below 1
+   for them.
 3. Select **Save pipeline settings**.
+
+The form saves the fields you changed. A field you leave alone keeps its stored value, even
+when the form shows it rounded: a `max_shrink` of 0.333 shows as 33 and stays 0.333. A value
+another user saved after you opened the page also stays, unless you changed the same field.
 
 Any signed-in user can save the form. Saving starts no Compile: the next Compile uses the new
 values. The Sources page and the dashboard mark Stale and frozen Sources with the new values at
@@ -76,4 +81,4 @@ settings:
 ```
 
 ThreatCull refuses a value outside its range, or a pair of values that breaks a rule above, and
-changes nothing. This holds for the form and for an import. The next Compile uses the new values.
+changes nothing. The next Compile uses the new values.
