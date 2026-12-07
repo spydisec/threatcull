@@ -31,6 +31,13 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   Source again), then add the key. From then on the Source's URL is the one without the key.
   Rotate the key at the publisher if old Run errors or exports may have been seen.
 
+- 🎚️ **Change the Pipeline settings on the Settings page.** The **Pipeline** card is now a form
+  for the active window, retention, Stale and frozen limits, the Confidence Tier thresholds and
+  the Shrink Guard limits. The form takes the Shrink Guard limits as whole percentages, 1 to 99,
+  while an import accepts any value above 0 and below 1. It saves the fields you change and
+  leaves the others alone, keeps what you entered when it refuses a value, and starts no Compile:
+  the next Compile uses the new values. A configuration import still changes them too.
+
 ### Changed
 
 - 📝 **A shorter README.** It keeps the overview, screenshots, Quick start and development notes.
