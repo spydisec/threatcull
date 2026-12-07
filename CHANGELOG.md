@@ -14,6 +14,13 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   Sizing, upgrades, backups, the API and the rest of the guide are on the
   [ThreatCull website](https://threatcull.com/docs/), built from `docs/guide/`.
 
+### Fixed
+
+- 🐛 **Settings explains the active window correctly.** The help text said an indicator counts
+  while a Source listed it within the window. The window applies to the Source's latest
+  successful Fetch, and an indicator the Source drops stops counting at the next Fetch. The
+  Sizing and API links on the page now open the guide on the ThreatCull website.
+
 ### Removed
 
 - 🗑️ **BlackHole TODAY IPs leaves the Catalog (revision 9).** The maintainer asked to drop

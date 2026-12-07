@@ -25,7 +25,7 @@
   <p class="muted">Read-only here; a configuration import can change them.</p>
   <dl class="settings-list">
     <dt>Active window</dt>
-    <dd><strong>{{ settings.active_window_days }} days</strong><span class="sub">An indicator counts while a Source listed it within this window.</span></dd>
+    <dd><strong>{{ settings.active_window_days }} days</strong><span class="sub">A Source counts toward the indicators on its list while its latest successful Fetch is within this window. An indicator it drops stops counting at the next Fetch.</span></dd>
     <dt>Retention</dt>
     <dd><strong>{{ settings.retention_days }} days</strong><span class="sub">Sightings older than this are deleted.</span></dd>
     <dt>Stale after</dt>
@@ -47,14 +47,14 @@
     <dt>Outputs</dt>
     <dd><strong>{{ outputs_bytes | size }}</strong><span class="sub">The published feed files.</span></dd>
   </dl>
-  <p class="muted">Sizing for different hosts: see "Sizing" in the README.</p>
+  <p class="muted">Sizing for different hosts: see <a href="https://threatcull.com/docs/sizing/" target="_blank" rel="noopener noreferrer">Sizing</a> in the guide.</p>
 </section>
 
 <section class="card" id="api-tokens">
   <h2>API tokens</h2>
   <p>A token lets a script call the API as the user it belongs to. ThreatCull stores only a hash,
     so a lost token can't be shown again: revoke it and create a new one. How to send a token:
-    <a href="https://github.com/spydisec/threatcull/blob/main/docs/API.md" target="_blank" rel="noopener noreferrer">docs/API.md</a>.</p>
+    <a href="https://threatcull.com/docs/api/" target="_blank" rel="noopener noreferrer">API</a> in the guide.</p>
   {% if api_tokens %}
   <div class="table-wrap">
   <table class="table table-stack">
