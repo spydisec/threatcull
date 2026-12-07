@@ -72,12 +72,14 @@ updates:
       - dependencies
 
   # Base images in the Dockerfile are pinned by digest; this bumps the digests.
+  # Daily, and the DHI images (named python) skip the cooldown: a DHI rebuild
+  # usually carries a security fix, so it should land within a day.
   - package-ecosystem: docker
     directory: /
     registries:
       - dhi
     schedule:
-      interval: weekly
+      interval: daily
     target-branch: dev
     groups:
       images:
@@ -88,6 +90,8 @@ updates:
       include: scope
     cooldown:
       default-days: 7
+      exclude:
+        - python
     open-pull-requests-limit: 5
     labels:
       - dependencies
