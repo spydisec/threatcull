@@ -24,8 +24,9 @@ How the maintainer builds and changes ThreatCull:
 1. Open an issue first for anything bigger than a small fix, so the approach is agreed.
 2. Branch from `dev` and open the pull request against `dev`. `main` holds releases.
 3. A fix to the user guide (`docs/guide/`) or its images (`docs/images/`) that changes no other
-   file may target `main` directly, so the ThreatCull website shows it without a release. Merge `main` back into `dev` afterwards, so the
-   next release keeps the fix. Any other change to `main` comes from a release.
+   file may target `main` directly, so the ThreatCull website shows it without a release. Merge
+   `main` back into `dev` afterwards, so the next release keeps the fix. Any other change to
+   `main` comes from a release.
 4. Run `make setup` once, then `make check` before you push. CI runs ruff (with its bandit
    rules), mypy strict, the test suite, semgrep, CodeQL, pip-audit, gitleaks, Vale and the Docker
    build with a smoke test. Each job runs only when the pull request changes files it checks. To
