@@ -96,7 +96,7 @@
         <legend>Key (for feeds that need an account)</legend>
         <p class="hint">ThreatCull sends the key with each download of this Source and never shows it again.
           Put it in a header, for example <code>Auth-Key</code> or <code>Authorization</code> (enter <code>Bearer &lt;key&gt;</code> as the key),
-          or in a query parameter. Leave the URL without the key.</p>
+          or in a query parameter. Leave the URL without the key. With an <code>http://</code> URL the key travels unencrypted: use <code>https://</code> where the publisher offers it.</p>
         <label>Send the key as
           <select name="key_send_as">
             <option value="header">Header</option>

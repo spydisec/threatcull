@@ -17,12 +17,18 @@ from threatcull.catalog_update import active_catalog, apply_update, read_catalog
 from threatcull.clock import ts, utcnow
 from threatcull.fetcher import FetchError
 from threatcull.health import frozen_source_ids, source_state
-from threatcull.source_key import SourceKey, make_key
+from threatcull.source_key import PLAIN_HTTP_WARNING, SourceKey, make_key, sent_unencrypted
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.settings import load_settings
 from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
-from threatcull.store.sources import Source, create_custom_source, list_sources, web_file_url_error
+from threatcull.store.sources import (
+    Source,
+    create_custom_source,
+    get_source,
+    list_sources,
+    web_file_url_error,
+)
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.deps import check_csrf, get_conn, require_user
 from threatcull.web.routes._pages_common import validation_message
@@ -279,10 +285,15 @@ def add_custom_source_page(
         )
     web_services(request).notify_sources_changed()
     list_name = "Allowlist" if payload.role == "allowlist" else "blocklist"
+    warning = (
+        f" Warning: {PLAIN_HTTP_WARNING}."
+        if source_key is not None and sent_unencrypted(payload.url)
+        else ""
+    )
     flash(
         request,
         f"Added {payload.name} as a {list_name} Source. "
-        "ThreatCull fetches it at the next scheduled run, or click Run now.",
+        f"ThreatCull fetches it at the next scheduled run, or click Run now.{warning}",
     )
     return RedirectResponse("/sources", status_code=303)
 
@@ -302,13 +313,15 @@ def set_source_key_page(
     try:
         key: SourceKey = make_key(send_as, name, secret)
         set_source_key(conn, source_id, key, now=utcnow())
+        url = get_source(conn, source_id).url
     except NotFoundError as exc:
         return _render_sources(request, conn, {"error": str(exc)}, status_code=404)
     except (ValueError, PolicyError) as exc:
         return _render_sources(
             request, conn, {"error": f"Key not saved for {source_id}: {exc}"}, status_code=400
         )
-    flash(request, f"Saved the key for {source_id}. The next Fetch sends it.")
+    warning = f" Warning: {PLAIN_HTTP_WARNING}." if sent_unencrypted(url) else ""
+    flash(request, f"Saved the key for {source_id}. The next Fetch sends it.{warning}")
     return RedirectResponse("/sources", status_code=303)
 
 

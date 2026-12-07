@@ -207,6 +207,9 @@ _MIGRATIONS: tuple[str, ...] = (
     """,
     # Keys for custom Sources (#116), in their own table so that reading a Source never
     # reads its key. Deleting a Source deletes its key.
+    # WARNING: a later migration that rebuilds ``sources`` (CREATE new, copy, DROP old,
+    # RENAME) runs with foreign_keys ON, so the DROP cascades and deletes every key. Copy
+    # ``source_keys`` aside first, or keep ``sources`` and use ALTER TABLE.
     """
     CREATE TABLE source_keys (
         source_id TEXT PRIMARY KEY REFERENCES sources (id) ON DELETE CASCADE,
@@ -269,6 +272,10 @@ def migrate(conn: sqlite3.Connection) -> None:
     (the server and a ``docker compose run`` CLI command after an upgrade) waits,
     then finds the migration done instead of running it again. The statements run
     one by one: ``executescript`` would commit the open transaction first.
+
+    ``connect`` turns foreign_keys ON before this runs, and SQLite ignores that pragma
+    inside a transaction: dropping a parent table here cascades to its children (a
+    rebuilt ``sources`` would delete every row of ``source_keys``).
     """
     for version, script in enumerate(_MIGRATIONS, start=1):
         if conn.execute("PRAGMA user_version").fetchone()[0] >= version:

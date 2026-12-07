@@ -108,6 +108,17 @@ def _place(send_as: str) -> str:
     return "header" if send_as == "header" else "query parameter"
 
 
+PLAIN_HTTP_WARNING = (
+    "the Source uses http://, so the key travels unencrypted; "
+    "use an https:// URL if the publisher offers one"
+)
+
+
+def sent_unencrypted(url: str) -> bool:
+    """Whether a key for ``url`` would cross the network in clear text (plain http)."""
+    return url.lower().startswith("http://")
+
+
 def url_names_parameter(url: str, name: str) -> bool:
     """Whether ``url``'s query string already has a parameter called ``name``."""
     try:
@@ -141,34 +152,56 @@ class KeyLeakError(ValueError):
     """A request to another origin would still carry the key."""
 
 
-def apply_to(request: httpx.Request, key: SourceKey, source_origin: Origin) -> None:
+def apply_to(request: httpx.Request, key: SourceKey, source_origin: Origin) -> bool:
     """Put ``key`` on ``request`` if it goes to the Source's origin; take it off if not.
 
-    The first request always goes to the Source's own URL. A redirect elsewhere drops
-    the key header and the key's query parameter. A redirect that names another
-    origin and still carries the key anywhere in its query string raises
-    ``KeyLeakError``: the Fetch stops instead of sending the key there.
+    Returns whether the request carries the key. The first request always goes to
+    the Source's own URL. A redirect elsewhere drops the key header and the key's
+    query parameter. A redirect that names another origin and still carries the key
+    anywhere in its URL (user info, path or query) raises ``KeyLeakError``: the
+    Fetch stops instead of sending the key there.
     """
     if origin(request.url) == source_origin:
         if key.send_as == "header":
             request.headers[key.name] = key.secret
         else:
             request.url = request.url.copy_set_param(key.name, key.secret)
-        return
+        return True
     if key.send_as == "header":
         request.headers.pop(key.name, None)
-    if _carries(request.url, key):
+    raw_query = request.url.query.decode("ascii", errors="replace")
+    if any(
+        unquote_plus(name) == key.name and _holds(value, key)
+        for name, _, value in (pair.partition("=") for pair in raw_query.split("&"))
+    ):
         request.url = request.url.copy_remove_param(key.name)
     if _carries(request.url, key):
         raise KeyLeakError(
             "a redirect to another site carries the key; ThreatCull did not follow it"
         )
+    return False
 
 
 def _carries(url: httpx.URL, key: SourceKey) -> bool:
-    """Whether ``url``'s query string holds the key, however it is spelled."""
-    raw = url.query.decode("ascii", errors="replace")
+    """Whether ``url`` holds the key anywhere, however it is spelled."""
+    return _holds(str(url), key)
+
+
+def _holds(raw: str, key: SourceKey) -> bool:
+    """Whether URL text holds the key, as is or percent-decoded either way."""
     return any(redact(text, key) != text for text in (raw, unquote(raw), unquote_plus(raw)))
+
+
+def same_origin(old_url: str, new_url: str) -> bool:
+    """Whether two Source URLs share scheme, host and port. A URL that does not parse,
+    or a ``file://`` URL, shares an origin with nothing."""
+    try:
+        old, new = httpx.URL(old_url), httpx.URL(new_url)
+    except httpx.InvalidURL:
+        return False
+    if "file" in (old.scheme, new.scheme):
+        return False
+    return origin(old) == origin(new)
 
 
 def redact(text: str, key: SourceKey | None) -> str:

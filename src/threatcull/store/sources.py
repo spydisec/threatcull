@@ -16,7 +16,7 @@ from threatcull.catalog import CatalogEntry, Category, SourceRole
 from threatcull.datadir import imports_dir
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
-from threatcull.source_key import url_names_parameter
+from threatcull.source_key import same_origin, url_names_parameter
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
@@ -376,12 +376,21 @@ def update_custom_source(
     instead of accepting a 304 for Sightings parsed the old way.
     """
     _check_custom(source_id, name, url, csv_column)
-    query_key = conn.execute(
-        "SELECT name FROM source_keys WHERE source_id = ? AND send_as = 'query'", (source_id,)
+    key = conn.execute(
+        "SELECT k.send_as, k.name, s.url FROM source_keys AS k JOIN sources AS s "
+        "ON s.id = k.source_id WHERE k.source_id = ?",
+        (source_id,),
     ).fetchone()
-    if query_key is not None and url_names_parameter(url, query_key["name"]):
+    # Every edit path (the import included) passes here: a Source with a key keeps
+    # its scheme, host and port, so an edit can never send the key to another site.
+    if key is not None and not same_origin(key["url"], url):
         raise ValueError(
-            f"remove the {query_key['name']} parameter from the URL: ThreatCull adds the key itself"
+            f"{source_id} has a key and the new URL points to another site, scheme or port: "
+            "remove the key first, then change the URL"
+        )
+    if key is not None and key["send_as"] == "query" and url_names_parameter(url, key["name"]):
+        raise ValueError(
+            f"remove the {key['name']} parameter from the URL: ThreatCull adds the key itself"
         )
     keys = json.dumps(list(json_keys))
     definition = ParseDefinition(url, fmt, kind, csv_column, json_keys)

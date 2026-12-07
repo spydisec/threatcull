@@ -297,6 +297,10 @@ class HttpFetcher:
             # Non-transport request errors (e.g. DecodingError, TooManyRedirects) are
             # not transient, so fail immediately instead of retrying.
             raise FetchError(f"{type(exc).__name__} fetching {url}: {exc}") from exc
+        except (httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict) as exc:
+            # Not RequestErrors: a bad redirect Location raises InvalidURL inside send().
+            # Callers only expect FetchError.
+            raise FetchError(f"{type(exc).__name__} fetching {url}: {exc}") from exc
 
     def _get_keyed(self, url: str, headers: dict[str, str], key: SourceKey) -> FetchResult:
         """Download ``url`` with ``key``, following redirects one hop at a time.
@@ -309,13 +313,14 @@ class HttpFetcher:
         source_origin = origin(request.url)
         for _hop in range(self._client.max_redirects + 1):
             try:
-                apply_to(request, key, source_origin)
+                sent = apply_to(request, key, source_origin)
             except KeyLeakError as exc:
                 raise FetchError(f"{exc} (from {url})") from None
             response = self._client.send(request, stream=True, follow_redirects=False)
             try:
                 if response.next_request is None:
-                    return self._read(url, response, keyed=True)
+                    # A 401 or 403 blames the key only when this request carried it.
+                    return self._read(url, response, keyed=sent)
                 request = response.next_request
             finally:
                 response.close()

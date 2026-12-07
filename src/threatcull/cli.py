@@ -55,7 +55,7 @@ from threatcull.listfile import ListLine, parse_list_file, report_lines
 from threatcull.lookup import lookup, output_labels
 from threatcull.parsers import SourceFormat
 from threatcull.pipeline import run_pipeline
-from threatcull.source_key import SourceKey, make_key
+from threatcull.source_key import PLAIN_HTTP_WARNING, SourceKey, make_key, sent_unencrypted
 from threatcull.store.allowlist import add_entry, import_entries, operator_entries, remove_entry
 from threatcull.store.api_tokens import create_api_token, list_api_tokens, revoke_api_token
 from threatcull.store.config import (
@@ -74,6 +74,7 @@ from threatcull.store.settings import load_settings
 from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
 from threatcull.store.sources import (
     create_custom_source,
+    get_source,
     list_sources,
     set_enabled,
     sync_catalog,
@@ -537,6 +538,8 @@ def _sources_add_custom(conn: sqlite3.Connection, args: argparse.Namespace) -> i
         )
         if key is not None:
             set_source_key(conn, source.id, key, now=utcnow())
+    if key is not None and sent_unencrypted(source.url):
+        print(f"warning: {PLAIN_HTTP_WARNING}", file=sys.stderr)
     with_key = " with its key" if key is not None else ""
     print(
         f"added {source.id}{with_key} "
@@ -557,6 +560,8 @@ def _key_from_args(args: argparse.Namespace) -> SourceKey:
 
 def _sources_set_key(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     set_source_key(conn, args.source_id, _key_from_args(args), now=utcnow())
+    if sent_unencrypted(get_source(conn, args.source_id).url):
+        print(f"warning: {PLAIN_HTTP_WARNING}", file=sys.stderr)
     print(f"saved the key of {args.source_id}; the next Fetch sends it")
     return EXIT_OK
 

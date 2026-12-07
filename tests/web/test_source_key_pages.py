@@ -203,3 +203,30 @@ def test_the_settings_export_leaves_the_key_out(
     assert response.status_code == 200
     assert "custom-keyed-feed" in response.text
     assert SECRET not in response.text
+
+
+def test_a_key_on_a_plain_http_source_is_saved_with_a_warning(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    response = client.post(
+        "/sources/custom",
+        data={
+            "csrf": logged_in,
+            "name": "Plain feed",
+            "url": "http://feeds.example/list.txt",
+            "kind": "ip",
+            "key_send_as": "header",
+            "key_name": "Auth-Key",
+            "key_secret": SECRET,
+        },
+    )
+    assert response.status_code == 200  # followed the redirect to /sources
+    assert "the key travels unencrypted" in response.text
+    assert "This Source uses http://, so the key travels unencrypted" in response.text
+    assert SECRET not in response.text
+    assert _key(tmp_path, "custom-plain-feed") == SourceKey("header", "Auth-Key", SECRET)
+    response = client.post(
+        "/sources/custom-plain-feed/key",
+        data={"csrf": logged_in, "send_as": "query", "name": "k", "secret": "other-key"},
+    )
+    assert "the key travels unencrypted" in response.text
