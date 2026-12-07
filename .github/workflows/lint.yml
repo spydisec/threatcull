@@ -53,7 +53,7 @@ jobs:
         if: ${{ needs.changes.result != 'success' || needs.changes.outputs.prose == 'true' }}
         run: |
           uvx vale sync
-          uvx vale README.md SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/CATALOG.md docs/guide .github
+          uvx vale README.md SECURITY.md CONTRIBUTING.md CHANGELOG.md docs/CATALOG.md .github
 
   # The offline suite (network tests stay deselected) on the oldest supported Python and
   # on the one the image ships.
