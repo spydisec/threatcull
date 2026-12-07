@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Changed
+
+- 📝 **A shorter README.** It keeps the overview, screenshots, Quick start and development notes.
+  Sizing, upgrades, backups, the API and the rest of the guide are on the
+  [ThreatCull website](https://threatcull.com/docs/), built from `docs/guide/`.
+
 ### Removed
 
 - 🗑️ **BlackHole TODAY IPs leaves the Catalog (revision 9).** The maintainer asked to drop
