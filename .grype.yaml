@@ -1,3 +1,53 @@
 # Grype ignore rules. Every entry names the CVE, the package and why ThreatCull is
 # not affected. Remove an entry once the base image ships the fix.
-ignore: []
+#
+# OpenSSL 3.5.9 in dhi.io/python:3.15 (packages openssl, libssl3t64 and
+# openssl-provider-legacy). OpenSSL 3.5.10 fixes all of these and OpenSSL rates each
+# one Low or Moderate; the High ratings come from NVD. ThreatCull uses OpenSSL only
+# through Python's ssl module: httpx fetches feeds over HTTP/1.1 with the default
+# context (certifi CA file, no CRL checks), and uvicorn serves plain HTTP. Each rule
+# matches only version 3.5.9-1~deb13u1+dhi2, so it stops matching when the base image
+# moves to 3.5.10; delete this block then. Advisories:
+# https://openssl-library.org/news/secadv/20261110.txt, 20261117.txt, 20261124.txt,
+# 20261201.txt
+ignore:
+  - vulnerability: CVE-2026-35190
+    package: &openssl-3-5-9
+      version: 3.5.9-1~deb13u1+dhi2
+    reason: openssl/libssl3t64/openssl-provider-legacy; TLS 1.3 server with the Suite B cert flag only. ThreatCull is a TLS client and sets no cert flags.
+  - vulnerability: CVE-2026-107493
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; PEM_X509_INFO_read_bio_ex() with a caller-supplied stack only. Python's ssl loads CA files through OpenSSL, which passes no stack.
+  - vulnerability: CVE-2026-124709
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; QUIC server only. ThreatCull uses no QUIC.
+  - vulnerability: CVE-2026-84786
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; DANE-enabled TLS clients only. Python's ssl does not enable DANE.
+  - vulnerability: CVE-2026-107494
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; QUIC only. ThreatCull uses no QUIC.
+  - vulnerability: CVE-2026-121482
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; needs X509_V_FLAG_CRL_CHECK. ThreatCull's TLS context leaves CRL checking off.
+  - vulnerability: CVE-2026-84785
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; QUIC streams only. ThreatCull uses no QUIC.
+  - vulnerability: CVE-2026-120666
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; AES-SIV with AAD after plaintext in the EVP API. TLS does not use AES-SIV and ThreatCull calls no EVP cipher API.
+  - vulnerability: CVE-2026-88822
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; QUIC only. ThreatCull uses no QUIC.
+  - vulnerability: CVE-2026-88823
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; AES-GCM-SIV in the EVP API. TLS does not use AES-GCM-SIV and ThreatCull calls no EVP cipher API.
+  - vulnerability: CVE-2026-95691
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; QUIC client only. ThreatCull uses no QUIC.
+  - vulnerability: CVE-2026-95692
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; AES-GCM-SIV in the EVP API. TLS does not use AES-GCM-SIV and ThreatCull calls no EVP cipher API.
+  - vulnerability: CVE-2026-107496
+    package: *openssl-3-5-9
+    reason: openssl/libssl3t64/openssl-provider-legacy; CMS_encrypt() only. ThreatCull does no CMS encryption.
