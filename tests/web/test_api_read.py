@@ -36,6 +36,7 @@ SOURCE_KEYS = {
     "last_success_at",
     "last_attempt_at",
     "last_error",
+    "key",
 }
 OUTPUT_KEYS = {
     "name",

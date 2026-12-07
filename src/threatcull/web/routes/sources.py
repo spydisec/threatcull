@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The Sources page: enable or disable a Source, update the Catalog and add a custom Source."""
+"""The Sources page: enable or disable a Source, update the Catalog, add a custom Source
+and set or remove a custom Source's key."""
 
 from __future__ import annotations
 
@@ -16,8 +17,11 @@ from threatcull.catalog_update import active_catalog, apply_update, read_catalog
 from threatcull.clock import ts, utcnow
 from threatcull.fetcher import FetchError
 from threatcull.health import frozen_source_ids, source_state
-from threatcull.store.errors import NotFoundError
+from threatcull.source_key import SourceKey, make_key
+from threatcull.store.db import transaction
+from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.settings import load_settings
+from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
 from threatcull.store.sources import Source, create_custom_source, list_sources, web_file_url_error
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.deps import check_csrf, get_conn, require_user
@@ -50,11 +54,13 @@ def _next_fetches(request: Request) -> dict[str, str]:
 
 
 def _source_row_context(conn: sqlite3.Connection, sources: Sequence[Source]) -> dict[str, Any]:
-    """What ``_source_row.html`` needs besides the Source: each one's state and Frozen flag."""
+    """What ``_source_row.html`` needs besides the Source: each one's state, Frozen flag
+    and key summary (how the key is sent, never the key)."""
     settings, now = load_settings(conn), utcnow()
     return {
         "source_states": {s.id: source_state(s, now=now, settings=settings) for s in sources},
         "frozen_ids": frozenset(frozen_source_ids(sources, now=now, settings=settings)),
+        "source_keys": key_summaries(conn),
     }
 
 
@@ -212,6 +218,9 @@ def add_custom_source_page(
     category: Annotated[str, Form()] = "malicious",
     csv_column: Annotated[int, Form()] = 0,
     json_keys: Annotated[str, Form()] = "",
+    key_send_as: Annotated[str, Form()] = "",
+    key_name: Annotated[str, Form()] = "",
+    key_secret: Annotated[str, Form()] = "",
 ) -> Response:
     keys = tuple(key.strip() for key in json_keys.split(",") if key.strip())
     try:
@@ -242,20 +251,26 @@ def add_custom_source_page(
             status_code=400,
         )
     try:
-        create_custom_source(
-            conn,
-            source_id=payload.id or None,
-            name=payload.name,
-            url=payload.url,
-            fmt=payload.format,
-            kind=payload.kind,
-            category=payload.category,
-            csv_column=payload.csv_column,
-            json_keys=payload.json_keys,
-            role=payload.role,
-            enabled=True,  # a Source added from the web is enabled in the same step
-        )
-    except ValueError as exc:
+        # The key section is optional; once a name or a key is typed there, both are needed.
+        wants_key = bool(key_name.strip() or key_secret.strip())
+        source_key = make_key(key_send_as, key_name, key_secret) if wants_key else None
+        with transaction(conn):  # the Source and its key, or neither
+            source = create_custom_source(
+                conn,
+                source_id=payload.id or None,
+                name=payload.name,
+                url=payload.url,
+                fmt=payload.format,
+                kind=payload.kind,
+                category=payload.category,
+                csv_column=payload.csv_column,
+                json_keys=payload.json_keys,
+                role=payload.role,
+                enabled=True,  # a Source added from the web is enabled in the same step
+            )
+            if source_key is not None:
+                set_source_key(conn, source.id, source_key, now=utcnow())
+    except (ValueError, PolicyError) as exc:
         return _render_sources(
             request,
             conn,
@@ -269,4 +284,44 @@ def add_custom_source_page(
         f"Added {payload.name} as a {list_name} Source. "
         "ThreatCull fetches it at the next scheduled run, or click Run now.",
     )
+    return RedirectResponse("/sources", status_code=303)
+
+
+@router.post("/sources/{source_id}/key", dependencies=[Depends(check_csrf)])
+def set_source_key_page(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    source_id: str,
+    *,
+    send_as: Annotated[str, Form()],
+    name: Annotated[str, Form()],
+    secret: Annotated[str, Form()],
+) -> Response:
+    """Set or replace a custom Source's key. The page never shows the key again."""
+    try:
+        key: SourceKey = make_key(send_as, name, secret)
+        set_source_key(conn, source_id, key, now=utcnow())
+    except NotFoundError as exc:
+        return _render_sources(request, conn, {"error": str(exc)}, status_code=404)
+    except (ValueError, PolicyError) as exc:
+        return _render_sources(
+            request, conn, {"error": f"Key not saved for {source_id}: {exc}"}, status_code=400
+        )
+    flash(request, f"Saved the key for {source_id}. The next Fetch sends it.")
+    return RedirectResponse("/sources", status_code=303)
+
+
+@router.post("/sources/{source_id}/key/remove", dependencies=[Depends(check_csrf)])
+def remove_source_key_page(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    source_id: str,
+) -> Response:
+    if not remove_source_key(conn, source_id):
+        return _render_sources(
+            request, conn, {"error": f"{source_id} has no key to remove"}, status_code=404
+        )
+    flash(request, f"Removed the key of {source_id}.")
     return RedirectResponse("/sources", status_code=303)

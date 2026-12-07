@@ -92,6 +92,24 @@
         <input type="text" name="id" placeholder="custom-my-blocklist">
       </label>
       <p class="hint">A <code>file://</code> URL must point inside the data directory's <code>imports/</code> folder.</p>
+      <fieldset class="key-fields">
+        <legend>Key (for feeds that need an account)</legend>
+        <p class="hint">ThreatCull sends the key with each download of this Source and never shows it again.
+          Put it in a header, for example <code>Auth-Key</code> or <code>Authorization</code> (enter <code>Bearer &lt;key&gt;</code> as the key),
+          or in a query parameter. Leave the URL without the key.</p>
+        <label>Send the key as
+          <select name="key_send_as">
+            <option value="header">Header</option>
+            <option value="query">Query parameter</option>
+          </select>
+        </label>
+        <label>Header or parameter name
+          <input type="text" name="key_name" placeholder="Auth-Key" autocomplete="off">
+        </label>
+        <label>Key
+          <input type="password" name="key_secret" autocomplete="new-password">
+        </label>
+      </fieldset>
       </div>
     </details>
     <button type="submit">Add and enable</button>
