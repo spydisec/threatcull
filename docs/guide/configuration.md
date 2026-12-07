@@ -1,0 +1,66 @@
+---
+title: Configuration
+description: Environment variables for the container, and the settings that control each Compile.
+sidebar:
+  order: 8
+---
+
+## Environment variables
+
+Set these under `environment:` in `docker-compose.yaml`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `THREATCULL_ADMIN_PASSWORD` | none | Creates the `admin` user on the first start (12 or more characters) |
+| `THREATCULL_ADMIN_PASSWORD_FILE` | none | Same, read from a file such as a Docker secret; takes precedence over `THREATCULL_ADMIN_PASSWORD` |
+| `TZ` | `UTC` | Timezone for times in the web UI, as an IANA name such as `Australia/Melbourne` |
+
+ThreatCull stores and schedules everything in UTC, so you can change `TZ` at any time. Hover a time
+in the web UI to see its UTC value.
+
+## Settings
+
+The **Settings** page shows the current values under **Pipeline**. It can't change them: a
+configuration import does (see [Change a setting](#change-a-setting)).
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| `active_window_days` | 7 | 1 to 365 | A Source counts toward an indicator's score while its last successful Fetch still lists the indicator and falls inside this window |
+| `retention_days` | 30 | 1 to 3650 | Sightings older than this are deleted. It can't be lower than `active_window_days` |
+| `stale_after_hours` | 72 | 1 to 8760 | A Source without a successful Fetch for this long stops counting |
+| `tier_high` | 3 | 1 to 100 | The lowest score in the high tier |
+| `tier_medium` | 2 | 1 to 100 | The lowest score in the medium tier. It must be lower than `tier_high` |
+| `frozen_after_days` | 30 | 1 to 3650 | A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count |
+| `max_shrink` | 0.5 | above 0, below 1 | A Compile keeps the previous Outputs when one would shrink by more than this share |
+| `max_stale_ratio` | 0.3 | above 0, below 1 | A Compile keeps the previous Outputs when this share of Sources is Stale |
+
+[Scoring](scoring.md) explains how the score and the tiers work.
+
+## Change a setting
+
+1. Export the configuration, either with **Settings > Configuration file > Export configuration**
+   or with this command:
+
+   ```bash
+   docker compose run --rm -T threatcull config export > threatcull-config.yaml
+   ```
+
+2. Edit the keys under `settings:` in the file.
+3. Import the file on the **Settings** page, or with this command:
+
+   ```bash
+   docker compose run --rm -T threatcull config import - < threatcull-config.yaml
+   ```
+
+An import adds and updates, and never deletes. A file may leave out the parts you don't want to
+change, as long as it has the line `threatcull_config: 1`. Settings you leave out keep their
+current values:
+
+```yaml
+threatcull_config: 1
+settings:
+  tier_high: 4
+```
+
+ThreatCull refuses a value outside its range, or a pair of values that breaks a rule above, and
+changes nothing. The next Compile uses the new values.
