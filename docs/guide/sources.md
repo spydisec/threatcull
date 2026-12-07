@@ -128,12 +128,14 @@ printf '%s\n' "$VENDOR_KEY" | threatcull sources set-key custom-vendor-feed \
 threatcull sources remove-key custom-vendor-feed
 ```
 
-`threatcull sources list` marks Sources that have a key. Catalog Sources take no key.
+`threatcull sources list` marks Sources that have a key. Catalog Sources take no key, and a
+Catalog update never changes a custom Source: Catalog ids can't start with `custom-`.
 
 ThreatCull refuses a header that would change how the request works: `Host`, `Content-Length`,
 `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Cookie`,
 `User-Agent`, and the `If-None-Match` and `If-Modified-Since` headers it sets itself. A key with
-a line break or another control character is refused too.
+a line break or another control character is refused too, and so is a key shorter than 8
+characters. A key sent in a header must be ASCII text.
 
 ### Where the key goes, and where it never appears
 
