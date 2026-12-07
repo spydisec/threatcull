@@ -107,6 +107,12 @@ def test_a_key_with_a_line_break_or_control_character_is_refused() -> None:
             make_key("header", "Auth-Key", bad)
 
 
+def test_a_header_key_must_be_ascii_but_a_query_key_need_not_be() -> None:
+    with pytest.raises(ValueError, match="ASCII"):
+        make_key("header", "Auth-Key", "cl\u00e9-secr\u00e8te")
+    assert make_key("query", "key", "cl\u00e9").secret == "cl\u00e9"  # noqa: S105
+
+
 def test_an_empty_or_huge_key_is_refused() -> None:
     with pytest.raises(ValueError, match="enter the key"):
         make_key("header", "Auth-Key", "   ")

@@ -99,6 +99,8 @@ def make_key(send_as: str, name: str, secret: str) -> SourceKey:
         raise ValueError(f"the key is longer than {MAX_SECRET} characters")
     if _CONTROL.search(secret):
         raise ValueError("the key cannot contain line breaks or other control characters")
+    if send_as == "header" and not secret.isascii():
+        raise ValueError("a key sent in a header must be plain ASCII text")
     return SourceKey(send_as, name, secret)
 
 
