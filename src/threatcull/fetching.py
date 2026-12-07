@@ -19,6 +19,7 @@ from threatcull import __version__
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, normalize
 from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
+from threatcull.source_key import SourceKey, redact
 from threatcull.store.errors import PolicyError
 from threatcull.store.runs import (
     FetchCounts,
@@ -37,6 +38,7 @@ from threatcull.store.sightings import (
     sightings_unchanged,
     stage_fetched,
 )
+from threatcull.store.source_keys import get_source_key
 from threatcull.store.sources import ParseDefinition, Source, get_source, list_sources
 
 _HTML_START = re.compile(r"[\s\ufeff]*<")
@@ -146,6 +148,7 @@ def fetch_source(
     - It always records one Fetch Run for the Source, finished with the same
       status as the returned FetchOutcome.
     - It always closes the download, so a spooled temporary file never outlives it.
+    - It sends the Source's key, if it has one, and no error it records holds the key.
     """
     with recorded_run(conn, "fetch", now=now, source_id=source.id) as run:
         return _fetch(conn, source, fetcher, run, now=now)
@@ -159,7 +162,9 @@ def _fetch(
     listed: Scan | None = None
     valid = 0
     result: FetchResult | None = None
+    key: SourceKey | None = None
     try:
+        key = get_source_key(conn, source.id, url=source.url)
         # A 304 only refreshes the Sightings already there: when some were pruned
         # meanwhile, ask for the whole list so they come back.
         trusted = sightings_unchanged(conn, source.id)
@@ -168,6 +173,7 @@ def _fetch(
                 source.url,
                 etag=source.etag if trusted else None,
                 last_modified=source.last_modified if trusted else None,
+                key=key,
             )
         if result.status == "not_modified":
             record_not_modified(conn, source.id, now=now)
@@ -197,7 +203,7 @@ def _fetch(
         if result is not None:
             result.close()  # a spooled download's temporary file goes now
     if error is not None:
-        return _fail(conn, run, source.id, error, now=now)
+        return _fail(conn, run, source.id, redact(error, key), now=now)
     # No error means the download arrived and was scanned.
     assert result is not None  # noqa: S101
     assert listed is not None  # noqa: S101
@@ -212,7 +218,7 @@ def _fetch(
                 content_sha256=digest,
             )
     except Exception as exc:
-        return _fail(conn, run, source.id, f"{type(exc).__name__}: {exc}", now=now)
+        return _fail(conn, run, source.id, redact(f"{type(exc).__name__}: {exc}", key), now=now)
     outcome = FetchOutcome(
         source.id,
         "ok",

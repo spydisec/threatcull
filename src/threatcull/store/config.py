@@ -2,13 +2,16 @@
 """Configuration export/import as YAML: settings, Source choices, custom Sources, the
 Allowlist (including the operator's own network) and Output definitions.
 
-A configuration file holds no passwords, no raw tokens, no session secret and no threat
-data (Sightings, Runs, Indicators). It does hold Feed Token and API token hashes, so a
-restore keeps feed URLs and API tokens working; the import adopts them only on request.
+A configuration file holds no passwords, no raw tokens, no session secret, no Source
+keys and no threat data (Sightings, Runs, Indicators). It does hold Feed Token and API
+token hashes, so a restore keeps feed URLs and API tokens working; the import adopts them
+only on request. A custom Source with a key lists how the key is sent, without the key;
+the import never changes a key already stored.
 """
 
 from __future__ import annotations
 
+import shlex
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -25,6 +28,7 @@ from threatcull.indicators import SourceKind
 from threatcull.outputs.files import output_path
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
+from threatcull.source_key import SendAs
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
@@ -38,6 +42,7 @@ from threatcull.store.outputs import (
     update_output,
 )
 from threatcull.store.settings import INT_BOUNDS, load_settings, save_settings
+from threatcull.store.source_keys import get_source_key, key_summaries, mark_needs_key
 from threatcull.store.sources import (
     add_custom_source,
     list_sources,
@@ -56,14 +61,17 @@ FEEDS_EMPTY_NOTE = (
 
 _HEADER = (
     "# ThreatCull configuration (format {version}).\n"
-    "# It contains no passwords, no raw tokens and no threat data. It holds Feed Token and\n"
-    "# API token hashes so a restore keeps feed URLs and API tokens working.\n"
+    "# It contains no passwords, no raw tokens, no Source keys and no threat data. It holds\n"
+    "# Feed Token and API token hashes so a restore keeps feed URLs and API tokens working.\n"
+    '# A custom Source with a "key" entry needs a key: where it has none, the import\n'
+    "# leaves it disabled until you add one.\n"
 )
 
 
 def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
     sources = list_sources(conn)
     hashes = feed_token_hashes(conn)
+    keys = key_summaries(conn)
     return {
         "threatcull_config": CONFIG_VERSION,
         "exported_at": ts(now),
@@ -83,6 +91,13 @@ def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
                 "csv_column": s.csv_column,
                 "json_keys": list(s.json_keys),
                 "enabled": s.enabled,
+                # How the key is sent, never the key: the import marks the Source as
+                # needing one.
+                **(
+                    {"key": {"send_as": keys[s.id].send_as, "name": keys[s.id].name}}
+                    if s.id in keys
+                    else {}
+                ),
             }
             for s in sorted(sources, key=lambda s: s.id)
             if s.custom
@@ -158,6 +173,14 @@ class _SettingsIn(_Strict):
     frozen_after_days: int | None = _bounded("frozen_after_days")
 
 
+class _KeyIn(_Strict):
+    """How a custom Source's key is sent. A file never carries the key itself: a
+    ``secret`` field is refused like any other unknown field."""
+
+    send_as: SendAs
+    name: str
+
+
 class _CustomSourceIn(_Strict):
     id: str
     name: str
@@ -169,6 +192,7 @@ class _CustomSourceIn(_Strict):
     csv_column: int = Field(default=0, ge=0)
     json_keys: list[str] = Field(default_factory=list)
     enabled: bool = False
+    key: _KeyIn | None = None  # the Source needs a key, which the file leaves out
 
     @model_validator(mode="before")
     @classmethod
@@ -369,6 +393,17 @@ def _apply_sources(
             continue
         verb = "added" if existing is None else "updated"
         result.applied.append(f"{verb} custom Source {custom.id}")
+        # The import never sets, changes or removes a key. A Source that needs one it
+        # does not have stays disabled until the operator adds it.
+        if custom.key is not None and get_source_key(conn, custom.id) is None:
+            mark_needs_key(conn, custom.id)
+            result.skipped.append(
+                f"custom Source {custom.id} needs its key ({custom.key.send_as} "
+                f"{custom.key.name}): add it on the Sources page or with "
+                f"`threatcull sources set-key {custom.id} --{custom.key.send_as} "
+                f"{shlex.quote(custom.key.name)}`; it stays disabled until then"
+            )
+            continue
         set_enabled(conn, custom.id, custom.enabled)
 
 

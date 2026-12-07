@@ -19,7 +19,13 @@ docker compose run --rm -T threatcull config export > threatcull-config.yaml
 **Settings > Configuration file > Export configuration** in the web UI does the same. The file holds
 settings, Source choices, custom Sources, the allowlist (including My network), Outputs, and the
 hashes of your Feed Tokens and API tokens (for scripts, see [API](api.md)). It never holds passwords,
-raw tokens or threat data.
+raw tokens, the keys of custom Sources or threat data.
+
+A custom Source with a key appears with a `key` entry that says how ThreatCull sends the key
+(header or query parameter, and its name), without the key. Importing the file never changes a
+key ThreatCull already stores. On a fresh install, such a Source stays disabled until you add its
+key again on the Sources page or with `threatcull sources set-key` (see
+[Private feeds](sources.md#private-feeds)), then enable it.
 
 To restore on a fresh install, start it once so the `admin` user exists. If API tokens belonged to
 users other than `admin`, create those users too. Then import the file with `--restore-tokens`:
@@ -76,6 +82,10 @@ docker compose up -d
 The backup file is private (mode 0600), so the image's user can't read it until you run
 `chmod 644`. Restore copies it into the volume, so delete your copy or set it back with `chmod 600`
 afterwards.
+
+A full backup is a copy of the database, so it holds everything the database holds: password and
+token hashes, and the keys of custom Sources in plain text. Keep it as private as the data volume.
+A restore brings the keys back with everything else.
 
 Restore refuses to run while ThreatCull runs. It checks the file first, refuses a backup from a
 newer ThreatCull, and keeps a safety copy of the current database as

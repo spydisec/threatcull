@@ -23,6 +23,7 @@ from threatcull.catalog_update import (
 )
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import FetchResult
+from threatcull.source_key import SourceKey
 from threatcull.store.sources import get_source, sync_catalog
 
 
@@ -191,7 +192,9 @@ def test_download_uses_https_only() -> None:
 def test_download_returns_the_body() -> None:
     urls: list[str] = []
 
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         urls.append(url)
         return FetchResult("ok", "revision: 9\n")
 
@@ -206,7 +209,9 @@ def test_download_closes_the_result() -> None:
         def close(self) -> None:
             closed.append(True)
 
-    def fetch(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def fetch(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         return Result("not_modified", "")
 
     with pytest.raises(CatalogError, match="returned no Catalog"):

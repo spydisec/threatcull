@@ -28,6 +28,7 @@ from threatcull.store.outputs import OutputSpec, list_outputs
 from threatcull.store.outputs import rotate_token as store_rotate_token
 from threatcull.store.runs import Run, recent_runs
 from threatcull.store.settings import Settings, load_settings
+from threatcull.store.source_keys import KeySummary, key_summaries, key_summary
 from threatcull.store.sources import Source, list_sources
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.deps import (
@@ -47,7 +48,8 @@ MIN_RUNS_LIMIT = 1
 MAX_RUNS_LIMIT = 200
 
 
-def _source_json(source: Source, *, frozen: bool) -> dict[str, Any]:
+def _source_json(source: Source, *, frozen: bool, key: KeySummary | None) -> dict[str, Any]:
+    """A Source as the API shows it. ``key`` says how its key is sent, never the key."""
     return {
         "id": source.id,
         "name": source.name,
@@ -66,6 +68,7 @@ def _source_json(source: Source, *, frozen: bool) -> dict[str, Any]:
         "last_error": source.last_error,
         "last_changed_at": source.last_changed_at,
         "frozen": frozen,
+        "key": None if key is None else {"send_as": key.send_as, "name": key.name},
     }
 
 
@@ -180,7 +183,11 @@ def api_sources(
 ) -> list[dict[str, Any]]:
     sources = list_sources(conn)
     frozen = set(frozen_source_ids(sources, now=utcnow(), settings=load_settings(conn)))
-    return [_source_json(source, frozen=source.id in frozen) for source in sources]
+    keys = key_summaries(conn)
+    return [
+        _source_json(source, frozen=source.id in frozen, key=keys.get(source.id))
+        for source in sources
+    ]
 
 
 @router.post("/sources/{source_id}", dependencies=[Depends(check_csrf)])
@@ -197,7 +204,9 @@ def api_set_source_enabled(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     web_services(request).notify_sources_changed()
     return _source_json(
-        source, frozen=is_frozen(source, now=utcnow(), settings=load_settings(conn))
+        source,
+        frozen=is_frozen(source, now=utcnow(), settings=load_settings(conn)),
+        key=key_summary(conn, source.id),
     )
 
 

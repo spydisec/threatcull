@@ -97,14 +97,78 @@ with the JSON keys `ips` and `domains`, ThreatCull reads every value in both lis
 
 ## Private feeds
 
-ThreatCull has no field for an authentication header. A private feed works in one of two ways:
+Some feeds need an account: the publisher gives you a key, and each download must send it. Give
+the custom Source a key, and ThreatCull sends it with each Fetch of that Source.
+
+### Add a key
+
+On the **Sources** page, open **Add your own list**, then **Advanced**, and fill in **Key**:
+
+- **Send the key as**: **Header** or **Query parameter**, whichever the publisher's documentation
+  asks for.
+- **Header or parameter name**: for example `Auth-Key`, `X-API-Key`, `Authorization` or `apikey`.
+- **Key**: the key itself. For `Authorization: Bearer <key>`, enter `Authorization` as the name
+  and `Bearer <key>` as the key.
+
+Enter the URL without the key. For a query parameter, ThreatCull adds `name=<key>` to the URL at
+each download, and refuses a URL that already has a parameter with that name.
+
+To add a key to a custom Source you added earlier, open **Add a key** under its Feed link. The
+same place replaces or removes the key. After you save a key, the page shows only how ThreatCull
+sends it and, for a key of 16 characters or more, its last 4 characters.
+
+On the command line, the key comes from a prompt, or from one line of standard input with
+`--key-stdin`. No option takes the key itself, so it stays out of `ps` and the shell history:
+
+```bash
+threatcull sources add-custom --name "Vendor feed" --url https://feeds.example/ips.txt \
+  --kind ip --key-header Auth-Key
+printf '%s\n' "$VENDOR_KEY" | threatcull sources set-key custom-vendor-feed \
+  --query apikey --key-stdin
+threatcull sources remove-key custom-vendor-feed
+```
+
+`threatcull sources list` marks Sources that have a key. Catalog Sources take no key, and a
+Catalog update never changes a custom Source: Catalog ids can't start with `custom-`.
+
+ThreatCull refuses a header that would change how the request works: `Host`, `Content-Length`,
+`Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Cookie`,
+`User-Agent`, and the `If-None-Match` and `If-Modified-Since` headers it sets itself. A key with
+a line break or another control character is refused too, and so is a key shorter than 8
+characters. A key sent in a header must be ASCII text.
+
+### Where the key goes, and where it never appears
+
+- ThreatCull sends the key only to the scheme, host and port of the Source's URL. When the feed
+  redirects somewhere else, ThreatCull follows the redirect without the key. When the new
+  location still carries the key anywhere in its URL, ThreatCull stops and the Fetch fails. Use
+  an `https://` URL: a redirect from `http://` to `https://` counts as another place, and loses
+  the key. With an `http://` URL the key travels unencrypted; ThreatCull saves it and warns.
+- A Source with a key keeps its scheme, host and port. An edit or a configuration import that
+  points it elsewhere is refused: remove the key first, then change the URL.
+- A 401 or 403 answer to a request that carried the key fails the Fetch with "the Source
+  refused its key". Check the key, or
+  replace it.
+- The key never appears on the web pages, in Run errors, in the logs, in Outputs, in
+  `GET /api/v1/sources` or in the configuration export. The export says that the Source needs a
+  key and how ThreatCull sends it. An import never changes a key already stored. Imported into
+  another install, the Source stays disabled until you add its key there.
+- ThreatCull stores the key in its database on the data volume, readable by whoever can read the
+  volume or a full database backup. See [Security](security.md#source-keys).
+
+ThreatCull sends the key with a GET request. APIs that need a POST body or paging, such as the
+abuse.ch APIs, don't fit a Source. For those, use a local file.
+
+### Without a key
+
+Two other ways remain:
 
 - **A local file.** Download the list yourself, for example from a script, and add it as a
   [local file](#local-files).
-- **Access in the URL.** Put a key in the query string, if the publisher supports that, or a user
-  name and password in the URL (`https://user:password@example.com/list.txt`), which ThreatCull
-  sends as basic authentication.
+- **Access in the URL.** Put a user name and password in the URL
+  (`https://user:password@example.com/list.txt`), which ThreatCull sends as basic
+  authentication.
 
-Output headers leave out the user name, password and query string. The Sources page shows the
-host as the link text, but the link itself, the configuration export and `GET /api/v1/sources`
-carry the full URL. Keep exported configuration files private.
+Output headers leave out the user name, password and query string. A URL with access in it
+appears in full in the Sources page link, the configuration export and `GET /api/v1/sources`, so
+prefer a key, and keep exported configuration files private.

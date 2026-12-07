@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The Settings page: API tokens and the configuration export and import."""
+"""The Settings page: Pipeline settings, API tokens, configuration export and import."""
 
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
-from typing import Annotated, Any
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from pydantic import BaseModel
 from starlette.responses import RedirectResponse, Response
 
 from threatcull.clock import utcnow
@@ -20,9 +24,10 @@ from threatcull.store.config import (
     dump_config,
     parse_config,
 )
+from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError, NotOwnerError
 from threatcull.store.runs import compile_history
-from threatcull.store.settings import load_settings
+from threatcull.store.settings import INT_BOUNDS, Settings, load_settings, save_settings
 from threatcull.store.sources import web_file_url_error
 from threatcull.web.deps import check_csrf, get_conn, require_user
 from threatcull.web.routes._pages_common import read_upload
@@ -51,8 +56,14 @@ def _settings_context(request: Request, conn: sqlite3.Connection, **extra: Any) 
     # database with millions of Sightings, on every load of the page.
     newest = compile_history(conn, limit=1)
     stats = newest[-1].compile_stats if newest else None
+    settings = load_settings(conn)
+    form_values = pipeline_form_values(settings)
     return {
-        "settings": load_settings(conn),
+        "settings": settings,
+        "pipeline_form": form_values,
+        "pipeline_orig": form_values,
+        "int_bounds": INT_BOUNDS,
+        "percent_bounds": PERCENT_BOUNDS,
         "database_bytes": database,
         "outputs_bytes": outputs,
         "sighting_count": stats.sightings if stats else None,
@@ -121,6 +132,156 @@ def revoke_api_token_page(
     log.info("API token %s of user %s revoked by %s", name, user, user)  # nosemgrep
     flash(request, API_TOKEN_REVOKED)
     # No "#api-tokens" fragment: the confirmation shows at the top of the page.
+    return RedirectResponse("/settings", status_code=303)
+
+
+PIPELINE_SAVED = "Pipeline settings saved. The next Compile uses them."
+PIPELINE_UNCHANGED = "Nothing to save: no Pipeline setting was changed."
+
+# The form's fields: each whole-number setting, then the two ratios as percentages.
+PIPELINE_INTS: Final = tuple(INT_BOUNDS)
+PIPELINE_PERCENTS: Final = ("max_shrink", "max_stale_ratio")
+PERCENT_BOUNDS: Final = (1, 99)
+
+# How the form names each field, for the error messages.
+PIPELINE_LABELS: Final[Mapping[str, str]] = {
+    "active_window_days": "Active window",
+    "retention_days": "Retention",
+    "stale_after_hours": "Stale after",
+    "frozen_after_days": "Frozen after",
+    "tier_high": "High tier",
+    "tier_medium": "Medium tier",
+    "max_shrink": "Shrink limit",
+    "max_stale_ratio": "Stale limit",
+}
+PIPELINE_UNITS: Final[Mapping[str, str]] = {
+    "active_window_days": " days",
+    "retention_days": " days",
+    "stale_after_hours": " hours",
+    "frozen_after_days": " days",
+    "tier_high": " Sources",
+    "tier_medium": " Sources",
+    "max_shrink": " percent",
+    "max_stale_ratio": " percent",
+}
+_OUT_OF_RANGE = re.compile(r"setting (\w+) must be (\d+) to (\d+)")
+_WHOLE_NUMBER = re.compile(r"[0-9]{1,9}")
+
+
+class PipelineFormIn(BaseModel):
+    """The Pipeline form: each value as entered, and the value the page showed.
+
+    Strings defaulted to "", so a missing or hand-made value gets a message on the page
+    instead of FastAPI's JSON 422. The ``orig_`` fields let the route apply only the
+    values the user changed.
+    """
+
+    active_window_days: str = ""
+    retention_days: str = ""
+    stale_after_hours: str = ""
+    tier_high: str = ""
+    tier_medium: str = ""
+    frozen_after_days: str = ""
+    max_shrink: str = ""
+    max_stale_ratio: str = ""
+    orig_active_window_days: str = ""
+    orig_retention_days: str = ""
+    orig_stale_after_hours: str = ""
+    orig_tier_high: str = ""
+    orig_tier_medium: str = ""
+    orig_frozen_after_days: str = ""
+    orig_max_shrink: str = ""
+    orig_max_stale_ratio: str = ""
+
+    def entered(self) -> dict[str, str]:
+        """The values in the form when the user saved it."""
+        return {name: getattr(self, name) for name in (*PIPELINE_INTS, *PIPELINE_PERCENTS)}
+
+    def shown(self) -> dict[str, str]:
+        """The values the page showed when it loaded."""
+        return {name: getattr(self, f"orig_{name}") for name in self.entered()}
+
+
+def pipeline_form_values(settings: Settings) -> dict[str, str]:
+    """The form's values for ``settings``: the ratios as whole percentages."""
+    values = {name: str(getattr(settings, name)) for name in PIPELINE_INTS}
+    low, high = PERCENT_BOUNDS
+    for name in PIPELINE_PERCENTS:
+        # Rounded half up, kept inside the form's range: an imported 0.004 shows as 1. The
+        # route leaves the stored value alone unless the user changes the field.
+        percent = int(getattr(settings, name) * 100 + 0.5)
+        values[name] = str(min(max(percent, low), high))
+    return values
+
+
+def _plain_settings_error(message: str) -> str:
+    """Say a ``Settings`` ValueError in the form's own words."""
+    if match := _OUT_OF_RANGE.fullmatch(message):
+        name, low, high = match.groups()
+        label = PIPELINE_LABELS.get(name, name)
+        return f"{label} must be {low} to {high}{PIPELINE_UNITS.get(name, '')}."
+    if message.startswith("setting tiers"):
+        return "The Medium tier must be lower than the High tier."
+    if message.startswith("setting retention_days"):
+        return "Retention must be at least as long as the Active window."
+    if message.startswith("setting ratios"):
+        low, high = PERCENT_BOUNDS
+        return f"The Shrink limit and the Stale limit must be {low} to {high} percent."
+    return message
+
+
+def _changed_values(entered: Mapping[str, str], shown: Mapping[str, str]) -> dict[str, Any]:
+    """The fields the user changed, as ``Settings`` values; raises ``ValueError``.
+
+    A field whose value still matches what the page showed is left out, so saving never
+    rewrites a value the user didn't touch: a ratio imported as 0.333 stays 0.333, and
+    a change someone else saved after this page loaded stays.
+    """
+    changed: dict[str, Any] = {}
+    for name, raw in entered.items():
+        value = raw.strip()
+        if value == shown[name].strip():
+            continue
+        # Digits only: int() would also take "1_0", "+5" or non-ASCII digits.
+        if not _WHOLE_NUMBER.fullmatch(value):
+            raise ValueError(f"{PIPELINE_LABELS[name]} must be a whole number.")
+        number = int(value)
+        # Settings checks the range: a percentage of 0 or 100 makes a ratio it refuses.
+        changed[name] = number / 100 if name in PIPELINE_PERCENTS else number
+    return changed
+
+
+# Any logged-in user may change these, as any logged-in user may import a configuration
+# that changes them. Saving starts no Compile: the next one reads the new values.
+@router.post("/settings/pipeline", dependencies=[Depends(check_csrf)])
+def save_pipeline_settings(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    form: Annotated[PipelineFormIn, Form()],
+) -> Response:
+    entered, shown = form.entered(), form.shown()
+    try:
+        changed = _changed_values(entered, shown)
+        if changed:
+            # As the configuration import does: the changed values go onto what is
+            # stored now, read and written in one transaction.
+            with transaction(conn):
+                try:
+                    merged = replace(load_settings(conn), **changed)
+                except ValueError as exc:
+                    raise ValueError(_plain_settings_error(str(exc))) from exc
+                save_settings(conn, merged)
+    except ValueError as exc:
+        context = _settings_context(
+            request, conn, pipeline_error=str(exc), pipeline_form=entered, pipeline_orig=shown
+        )
+        return render(request, "settings.html", context, status_code=400)
+    if not changed:
+        flash(request, PIPELINE_UNCHANGED)
+        return RedirectResponse("/settings", status_code=303)
+    log.info("Pipeline settings %s changed by %s", ", ".join(sorted(changed)), user)
+    flash(request, PIPELINE_SAVED)
     return RedirectResponse("/settings", status_code=303)
 
 

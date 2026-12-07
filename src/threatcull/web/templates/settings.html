@@ -22,21 +22,34 @@
 
 <section class="card">
   <h2>Pipeline</h2>
-  <p class="muted">Read-only here; a configuration import can change them.</p>
-  <dl class="settings-list">
-    <dt>Active window</dt>
-    <dd><strong>{{ settings.active_window_days }} days</strong><span class="sub">An indicator counts while a Source listed it within this window.</span></dd>
-    <dt>Retention</dt>
-    <dd><strong>{{ settings.retention_days }} days</strong><span class="sub">Sightings older than this are deleted.</span></dd>
-    <dt>Stale after</dt>
-    <dd><strong>{{ settings.stale_after_hours }} hours</strong><span class="sub">A Source without a successful Fetch for this long stops counting.</span></dd>
-    <dt>Frozen after</dt>
-    <dd><strong>{{ settings.frozen_after_days }} days</strong><span class="sub">A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count.</span></dd>
-    <dt>Confidence Tiers</dt>
-    <dd><strong>high ≥ {{ settings.tier_high }}, medium ≥ {{ settings.tier_medium }}</strong><span class="sub">Independent Sources that must list an indicator.</span></dd>
-    <dt>Shrink Guard</dt>
-    <dd><strong>{{ "{:.0%}".format(settings.max_shrink) }} shrink, {{ "{:.0%}".format(settings.max_stale_ratio) }} Stale</strong><span class="sub">A Compile keeps the previous Outputs when one would shrink more than this, or when this share of Sources is Stale.</span></dd>
-  </dl>
+  <p class="muted">How ThreatCull scores indicators and when a Compile keeps the previous Outputs.
+    Saving changes only the values you edit, and starts no Compile: the next Compile uses the new values. The Sources page and the
+    dashboard mark Stale and frozen Sources with them at once.</p>
+  {% if pipeline_error is defined and pipeline_error %}
+  <p class="error" role="alert">{{ pipeline_error }}</p>
+  {% endif %}
+  {% macro number_field(name, label, help, low, high) %}
+    <label>{{ label }}
+      <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required>
+      {# What the page showed: the route saves only the fields whose value differs. #}
+      <input type="hidden" name="orig_{{ name }}" value="{{ pipeline_orig[name] }}">
+      <span>{{ help }}</span>
+    </label>
+  {% endmacro %}
+  <form class="inline-form" method="post" action="/settings/pipeline">
+    {{ csrf_input() }}
+    {{ number_field("active_window_days", "Active window, days", "A Source counts toward the indicators on its list while its latest successful Fetch is within this window. An indicator it drops stops counting at the next Fetch.", *int_bounds.active_window_days) }}
+    {{ number_field("retention_days", "Retention, days", "Sightings older than this are deleted. At least the active window.", *int_bounds.retention_days) }}
+    {{ number_field("stale_after_hours", "Stale after, hours", "A Source without a successful Fetch for this long stops counting.", *int_bounds.stale_after_hours) }}
+    {{ number_field("frozen_after_days", "Frozen after, days", "A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count.", *int_bounds.frozen_after_days) }}
+    {{ number_field("tier_high", "High tier, Sources", "Independent Sources that must list an indicator for the high Confidence Tier.", *int_bounds.tier_high) }}
+    {{ number_field("tier_medium", "Medium tier, Sources", "The same for the medium tier. Lower than the high tier.", *int_bounds.tier_medium) }}
+    {{ number_field("max_shrink", "Shrink limit, percent", "The Shrink Guard keeps the previous Outputs when one would shrink by more than this.", *percent_bounds) }}
+    {{ number_field("max_stale_ratio", "Stale limit, percent", "The Shrink Guard keeps the previous Outputs when this share of Sources is Stale.", *percent_bounds) }}
+    <button type="submit">Save pipeline settings</button>
+  </form>
+  <p class="hint">A configuration import changes these values too. See
+    <a href="https://threatcull.com/docs/scoring/" target="_blank" rel="noopener noreferrer">Scoring</a> in the guide.</p>
 </section>
 
 <section class="card" id="storage">
@@ -47,14 +60,14 @@
     <dt>Outputs</dt>
     <dd><strong>{{ outputs_bytes | size }}</strong><span class="sub">The published feed files.</span></dd>
   </dl>
-  <p class="muted">Sizing for different hosts: see "Sizing" in the README.</p>
+  <p class="muted">Sizing for different hosts: see <a href="https://threatcull.com/docs/sizing/" target="_blank" rel="noopener noreferrer">Sizing</a> in the guide.</p>
 </section>
 
 <section class="card" id="api-tokens">
   <h2>API tokens</h2>
   <p>A token lets a script call the API as the user it belongs to. ThreatCull stores only a hash,
     so a lost token can't be shown again: revoke it and create a new one. How to send a token:
-    <a href="https://github.com/spydisec/threatcull/blob/main/docs/API.md" target="_blank" rel="noopener noreferrer">docs/API.md</a>.</p>
+    <a href="https://threatcull.com/docs/api/" target="_blank" rel="noopener noreferrer">API</a> in the guide.</p>
   {% if api_tokens %}
   <div class="table-wrap">
   <table class="table table-stack">

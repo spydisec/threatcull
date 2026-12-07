@@ -22,7 +22,7 @@ from threatcull.datadir import catalog_path
 from threatcull.fetcher import Fetcher, HttpFetcher, make_client
 from threatcull.outputs.files import sync_directory
 from threatcull.store.db import transaction
-from threatcull.store.sources import sync_catalog
+from threatcull.store.sources import custom_id_clashes, sync_catalog
 
 DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/spydisec/threatcull/main/src/threatcull/catalog.yaml"
@@ -107,6 +107,12 @@ def apply_update(conn: sqlite3.Connection, data_dir: Path, text: str) -> UpdateR
         )
     if update.revision == current.revision:
         return UpdateReport(current.revision, current.revision)
+    clashes = custom_id_clashes(conn, update.entries)
+    if clashes:
+        raise CatalogError(
+            f"this Catalog uses the ids of custom Sources ({', '.join(clashes)}); "
+            "ThreatCull never lets the Catalog change a custom Source"
+        )
     old = {entry.id: entry for entry in current.entries}
     new = {entry.id: entry for entry in update.entries}
     report = UpdateReport(

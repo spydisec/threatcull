@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -16,8 +17,11 @@ from threatcull.catalog import CatalogEntry, Category, SourceRole
 from threatcull.datadir import imports_dir
 from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
+from threatcull.source_key import same_origin, url_names_parameter
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
+
+log = logging.getLogger(__name__)
 
 REMOVED_FROM_CATALOG_REASON = "Removed from the Catalog"
 _CUSTOM_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,54}$")
@@ -127,16 +131,31 @@ def _to_source(row: sqlite3.Row) -> Source:
     )
 
 
+def custom_id_clashes(conn: sqlite3.Connection, entries: Sequence[CatalogEntry]) -> list[str]:
+    """The ids of ``entries`` that already belong to custom Sources, sorted."""
+    custom = {row["id"] for row in conn.execute("SELECT id FROM sources WHERE custom = 1")}
+    return sorted(entry.id for entry in entries if entry.id in custom)
+
+
 def sync_catalog(
     conn: sqlite3.Connection, entries: Sequence[CatalogEntry], *, enable_new: bool = True
-) -> None:
+) -> list[str]:
     """Insert new Catalog Sources and refresh metadata, never overriding operator choices.
 
     ``enable_new=False`` (a Catalog update) adds new Sources disabled even when the
     Catalog marks them ``default_enabled``: the operator decides.
+
+    A custom Source is never touched, whatever the Catalog says: an entry with a custom
+    Source's id is skipped (and logged), so a Catalog can't repoint a custom Source or
+    the key it carries. Returns the skipped ids.
     """
+    clashes = custom_id_clashes(conn, entries)
+    if clashes:
+        log.warning("Catalog entries skipped, their ids belong to custom Sources: %s", clashes)
     with transaction(conn):
         for entry in entries:
+            if entry.id in clashes:
+                continue
             enabled = entry.default_enabled and enable_new
             params = entry.model_dump(mode="json", exclude={"default_enabled", "notes"})
             params["json_keys"] = json.dumps(list(entry.json_keys))
@@ -156,19 +175,23 @@ def sync_catalog(
                     category = excluded.category, refresh_minutes = excluded.refresh_minutes,
                     csv_column = excluded.csv_column, json_keys = excluded.json_keys,
                     disabled_reason = NULLIF(disabled_reason, :removed_reason)
+                WHERE sources.custom = 0
                 """,
                 params,
             )
-        known = [entry.id for entry in entries]
+        # A Source the Catalog dropped is disabled and says so, also when the operator
+        # had already disabled it.
+        known = {entry.id for entry in entries}
         stale_ids = [
             row["id"]
-            for row in conn.execute("SELECT id FROM sources WHERE custom = 0 AND enabled = 1")
+            for row in conn.execute("SELECT id FROM sources WHERE custom = 0")
             if row["id"] not in known
         ]
         conn.executemany(
             "UPDATE sources SET enabled = 0, disabled_reason = ? WHERE id = ?",
             [(REMOVED_FROM_CATALOG_REASON, source_id) for source_id in stale_ids],
         )
+    return clashes
 
 
 def list_sources(
@@ -375,6 +398,22 @@ def update_custom_source(
     instead of accepting a 304 for Sightings parsed the old way.
     """
     _check_custom(source_id, name, url, csv_column)
+    key = conn.execute(
+        "SELECT k.send_as, k.name, s.url FROM source_keys AS k JOIN sources AS s "
+        "ON s.id = k.source_id WHERE k.source_id = ?",
+        (source_id,),
+    ).fetchone()
+    # Every edit path (the import included) passes here: a Source with a key keeps
+    # its scheme, host and port, so an edit can never send the key to another site.
+    if key is not None and not same_origin(key["url"], url):
+        raise ValueError(
+            f"{source_id} has a key and the new URL points to another site, scheme or port: "
+            "remove the key first, then change the URL"
+        )
+    if key is not None and key["send_as"] == "query" and url_names_parameter(url, key["name"]):
+        raise ValueError(
+            f"remove the {key['name']} parameter from the URL: ThreatCull adds the key itself"
+        )
     keys = json.dumps(list(json_keys))
     definition = ParseDefinition(url, fmt, kind, csv_column, json_keys)
     conn.execute(_CLEAR_VALIDATORS_ON_PARSE_CHANGE, (source_id, *definition.column_values()))

@@ -11,6 +11,7 @@ from tests.test_cli import _catalog
 from threatcull.cli import main
 from threatcull.fetcher import FetchError, FetchResult
 from threatcull.home_detect import Candidate, DetectPaths, detect_candidates
+from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import AllowlistEntry
 
 ROUTE = (
@@ -46,7 +47,9 @@ def fake_proc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 class _PublicFetcher:
     calls = 0
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         _PublicFetcher.calls += 1
         return FetchResult("ok", "45.9.20.99\n")
 
@@ -134,7 +137,9 @@ def test_detect_public_ip_failure_is_reported(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def offline(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def offline(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise FetchError("offline")
 
     monkeypatch.setattr(threatcull.cli, "public_ip_fetcher", lambda: offline)

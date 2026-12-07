@@ -16,6 +16,7 @@ from threatcull.compiling import compile_outputs
 from threatcull.fetcher import FetchError, FetchResult
 from threatcull.home_detect import Candidate
 from threatcull.indicators import Indicator
+from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import AllowlistEntry, add_entry, operator_entries
 from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output
@@ -51,7 +52,9 @@ class _PublicFetcher:
     def __init__(self) -> None:
         self.urls: list[str] = []
 
-    def __call__(self, url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def __call__(
+        self, url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         self.urls.append(url)
         return FetchResult("ok", "45.9.20.99")
 
@@ -127,7 +130,9 @@ def test_the_flag_needs_csrf(client: TestClient, logged_in: str, tmp_path: Path)
 
 
 def test_detect_public_ip_failure_is_shown(client: TestClient, logged_in: str) -> None:
-    def offline(url: str, *, etag: str | None, last_modified: str | None) -> FetchResult:
+    def offline(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
         raise FetchError("offline")
 
     replace_services(client, public_ip_fetcher_factory=lambda: offline)

@@ -55,7 +55,10 @@ The user the token belongs to: `{"username": "admin"}`.
 Every Source, enabled or not. Each entry has `id`, `name`, `family`, `url`, `format`, `kind`
 (`ip` or `domain`), `role` (`blocklist` or `allowlist`), `category`, `refresh_minutes`, `custom`,
 `enabled`, `disabled_reason`, `last_success_at`, `last_attempt_at`, `last_error`, `last_changed_at`
-(when the list last gained or lost an entry) and `frozen` (true for a Frozen Source).
+(when the list last gained or lost an entry), `frozen` (true for a Frozen Source) and `key`. For a
+custom Source with a key, `key` says how ThreatCull sends it, for example
+`{"send_as": "header", "name": "Auth-Key"}`, and is `null` otherwise. No endpoint returns the key
+itself, and the API can't set one: use the Sources page or `threatcull sources set-key`.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://<server-ip>:6969/api/v1/sources
@@ -197,5 +200,5 @@ A device given that URL gets redirected to the login page. AdGuard Home, for exa
 
 ## Health check
 
-`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.8.2"}`. The container's
+`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.9.0"}`. The container's
 health check uses it.

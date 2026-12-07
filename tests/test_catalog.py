@@ -103,6 +103,8 @@ SOURCES_SHA256 = {
     7: "a3fbd46f8c2742256e77a4a27013f89d31de2a142ca016f38fe91a6e698d11aa",
     # Phishing Army (extended) on by default: revision 7 left no default domain blocklist
     8: "dbf58aedcec2610f1c2d7a1a9ef273ef5438b0e3f86660fb744497a31b8c1097",
+    # BlackHole TODAY IPs removed at the maintainer's request
+    9: "af55aadc98a26c04016f7db2a7338fafbe13ff583a3167a9e12d4dce969d2027",
 }
 
 
