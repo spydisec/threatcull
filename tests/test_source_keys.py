@@ -367,8 +367,10 @@ def test_a_transport_error_message_never_holds_the_key() -> None:
 def test_httpx_request_logs_leave_out_the_query_string(caplog: pytest.LogCaptureFixture) -> None:
     fetcher, _ = _recording({URL: httpx.Response(200, text="45.9.20.1\n")})
     with caplog.at_level(logging.INFO, logger="httpx"):
+        fetcher(URL + "?page=2", etag=None, last_modified=None)
         fetcher(URL, etag=None, last_modified=None, key=make_key("query", "key", SECRET))
-    assert "feeds.example/list.txt" in caplog.text
+    assert "feeds.example/list.txt" in caplog.text  # a download without a key logs its path
+    assert "page=2" not in caplog.text
     assert SECRET not in caplog.text
 
 

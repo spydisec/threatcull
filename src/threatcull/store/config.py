@@ -11,6 +11,7 @@ the import never changes a key already stored.
 
 from __future__ import annotations
 
+import shlex
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
@@ -399,7 +400,8 @@ def _apply_sources(
             result.skipped.append(
                 f"custom Source {custom.id} needs its key ({custom.key.send_as} "
                 f"{custom.key.name}): add it on the Sources page or with "
-                f"`threatcull sources set-key {custom.id}`; it stays disabled until then"
+                f"`threatcull sources set-key {custom.id} --{custom.key.send_as} "
+                f"{shlex.quote(custom.key.name)}`; it stays disabled until then"
             )
             continue
         set_enabled(conn, custom.id, custom.enabled)

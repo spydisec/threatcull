@@ -164,7 +164,7 @@ def _fetch(
     result: FetchResult | None = None
     key: SourceKey | None = None
     try:
-        key = get_source_key(conn, source.id)
+        key = get_source_key(conn, source.id, url=source.url)
         # A 304 only refreshes the Sightings already there: when some were pruned
         # meanwhile, ask for the whole list so they come back.
         trusted = sightings_unchanged(conn, source.id)
