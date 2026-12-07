@@ -62,7 +62,7 @@ def test_settings_lists_every_token_without_its_value(
     assert "admin" in page.text
     assert "never" in page.text  # not used yet
     assert token not in page.text
-    assert "docs/API.md" in page.text
+    assert "https://threatcull.com/docs/api/" in page.text
 
 
 def test_settings_says_so_when_there_are_no_tokens(client: TestClient, logged_in: str) -> None:
