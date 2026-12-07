@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-07
+
+Keys for custom Sources, a Pipeline settings form, and the guide on the ThreatCull website. The
+first start after this upgrade runs migration 13, which adds one table and takes a moment. As
+with any upgrade, take a backup first: `docker compose run --rm threatcull backup create`.
+
 ### Added
 
 - 🔐 **Custom Sources can send a key.** For a feed that needs an account, a custom Source now
@@ -20,9 +26,11 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   ThreatCull sends the key only to the Source's own scheme, host and port, never across a
   redirect to another site, and a 401 or 403 says the Source refused the key. A full database
   backup holds the key. Catalog Sources, POST APIs and paged APIs such as abuse.ch's take no key
-  for now (#116). Migration 13 adds the `source_keys` table. ThreatCull warns when a key goes to
-  an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's URL to
-  another scheme, host or port (edit or import) until you remove the key.
+  for now (#116, #220). Migration 13 adds the `source_keys` table. ThreatCull warns when a key
+  goes to an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's
+  URL to another scheme, host or port (edit or import) until you remove the key. Catalog ids can't
+  start with `custom-`, so a Catalog file for `serve --catalog` that uses such an id now stops
+  ThreatCull at start-up.
 
   Upgrading: a key you put in a Source URL before this release stays where it already is: in
   the stored URL, in old Run errors, in configuration files you exported, and in Output headers
@@ -36,26 +44,26 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   the Shrink Guard limits. The form takes the Shrink Guard limits as whole percentages, 1 to 99,
   while an import accepts any value above 0 and below 1. It saves the fields you change and
   leaves the others alone, keeps what you entered when it refuses a value, and starts no Compile:
-  the next Compile uses the new values. A configuration import still changes them too.
+  the next Compile uses the new values. A configuration import still changes them too (#219).
 
 ### Changed
 
 - 📝 **A shorter README.** It keeps the overview, screenshots, Quick start and development notes.
   Sizing, upgrades, backups, the API and the rest of the guide are on the
-  [ThreatCull website](https://threatcull.com/docs/), built from `docs/guide/`.
+  [ThreatCull website](https://threatcull.com/docs/), built from `docs/guide/` (#211, #212, #218).
 
 ### Fixed
 
 - 🐛 **Settings explains the active window correctly.** The help text said an indicator counts
   while a Source listed it within the window. The window applies to the Source's latest
   successful Fetch, and an indicator the Source drops stops counting at the next Fetch. The
-  Sizing and API links on the page now open the guide on the ThreatCull website.
+  Sizing and API links on the page now open the guide on the ThreatCull website (#218).
 
 ### Removed
 
 - 🗑️ **BlackHole TODAY IPs leaves the Catalog (revision 9).** The maintainer asked to drop
   `blackhole-today-ips`. It was off by default. Use **Check for updates** on the Sources page:
-  ThreatCull disables it on an existing install and marks it removed from the Catalog.
+  ThreatCull disables it on an existing install and marks it removed from the Catalog (#203).
 
 ## [2.8.2] - 2026-12-04
 
@@ -774,7 +782,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.8.2...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/spydisec/threatcull/compare/v2.8.2...v2.9.0
 [2.8.2]: https://github.com/spydisec/threatcull/compare/v2.8.1...v2.8.2
 [2.8.1]: https://github.com/spydisec/threatcull/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/spydisec/threatcull/compare/v2.7.3...v2.8.0
