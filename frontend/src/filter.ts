@@ -2,7 +2,7 @@
 // Table search. A toolbar marked data-filter-for="<table id>" stays hidden
 // until this runs, so pages without JavaScript show the full table and no
 // dead controls. Rows can carry data-state="enabled failed ..." for the
-// optional state dropdown.
+// optional state dropdown, and data-search="..." for the text to match.
 
 const normalise = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -18,7 +18,9 @@ function apply(toolbar: HTMLElement): void {
   const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
   let shown = 0;
   for (const row of rows) {
-    const haystack = normalise(row.textContent ?? "");
+    // A row's data-search, when set, names what to match instead of all its text
+    // (the Sources rows hold a closed key form whose labels should not match).
+    const haystack = normalise(row.dataset.search ?? row.textContent ?? "");
     const states = (row.dataset.state ?? "").split(" ");
     const visible =
       words.every((word) => haystack.includes(word)) && (!wanted || states.includes(wanted));
