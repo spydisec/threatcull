@@ -281,6 +281,10 @@ def parse_config(data: bytes) -> ConfigDocument:
         raise ConfigError(_yaml_problem(exc)) from exc
     if not isinstance(raw, dict):
         raise ConfigError("the file must be a YAML mapping (key: value) at the top level")
+    if "threatcull_config" not in raw:
+        raise ConfigError(
+            "this is not a ThreatCull configuration file: it has no threatcull_config: 1 line"
+        )
     try:
         doc = ConfigDocument.model_validate(raw)
     except ValidationError as exc:
@@ -324,12 +328,16 @@ def apply_config(
     with transaction(conn):
         if doc.settings is not None:
             given = doc.settings.model_dump(exclude_none=True)
+            current = load_settings(conn)
             try:
-                merged = replace(load_settings(conn), **given)
+                merged = replace(current, **given)
             except ValueError as exc:
                 raise ConfigError(f"settings: {exc}") from exc
-            save_settings(conn, merged)
-            result.applied.append(f"updated settings: {', '.join(sorted(given)) or 'none'}")
+            # Every export carries all the settings: name only the ones this file changes.
+            changed = sorted(k for k, v in given.items() if getattr(current, k) != v)
+            if changed:
+                save_settings(conn, merged)
+                result.applied.append(f"updated settings: {', '.join(changed)}")
         _apply_sources(conn, doc, result, url_check)
         _apply_lists(conn, doc, result, now)
         stale = _apply_outputs(conn, doc, result, restore_tokens)
@@ -428,7 +436,8 @@ def _apply_lists(
         try:
             value = normalize_allow_value(entry.value).value
         except ValueError as exc:
-            result.skipped.append(f"skipped Allowlist entry {entry.value!r}: {exc}")
+            # The message starts with the value itself.
+            result.skipped.append(f"skipped Allowlist entry {exc}")
             continue
         if value in added:  # listed twice in this file: keep the "mine" flag if either has it
             if entry.mine and not added[value]:

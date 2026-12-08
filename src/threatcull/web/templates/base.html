@@ -8,6 +8,7 @@
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   {% endif %}
   <title>{% block title %}ThreatCull{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   {% if user %}
   <script src="/static/htmx.min.js"></script>
@@ -35,7 +36,7 @@
     </aside>
     <main id="main" tabindex="-1">
       {% if flash %}
-      <p class="flash" role="status">{{ flash }}</p>
+      <p class="flash{% if flash_tone == "warn" %} flash-warn{% endif %}" role="status">{{ flash }}</p>
       {% endif %}
       {% block content %}
       <h1>ThreatCull</h1>
@@ -46,7 +47,7 @@
   {% else %}
   <main class="main-anon" id="main" tabindex="-1">
     {% if flash %}
-    <p class="flash" role="status">{{ flash }}</p>
+    <p class="flash{% if flash_tone == "warn" %} flash-warn{% endif %}" role="status">{{ flash }}</p>
     {% endif %}
     {{ self.content() }}
   </main>

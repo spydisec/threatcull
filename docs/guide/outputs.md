@@ -61,10 +61,10 @@ http://<server-ip>:6969/o/<name>/<feed-token>
 http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
-ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when you click
-**Rotate token** on the **Outputs** page. A new install has no token you can read until you rotate
-one. Rotating replaces the token, and the old feed URL stops working at once, so update every
-device that uses it.
+ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when
+you tick **Confirm** and click **Rotate token** on the **Outputs** page. A new install has no token
+you can read until you rotate one. Rotating replaces the token, and the old feed URL stops working
+at once, so update every device that uses it.
 
 A wrong token, an unknown Output and an Output no Compile has written yet all return the same
 `404 not found`. [Feed URLs](api.md#feed-urls) covers caching headers and the **Download** button,

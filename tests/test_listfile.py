@@ -78,11 +78,11 @@ def test_import_adds_new_values_keeps_existing_and_reports_invalid_lines(
     }
 
 
-def test_import_counts_a_value_repeated_in_the_file_once(
+def test_import_counts_a_value_repeated_in_the_file_as_repeated(
     conn: sqlite3.Connection, now: datetime
 ) -> None:
     report = import_entries(conn, parse_list_file(b"1.1.1.1\n1.1.1.1\n"), now=now)
-    assert (report.added, report.existing) == (1, 1)
+    assert (report.added, report.existing, report.repeated) == (1, 0, 1)
     assert len(operator_entries(conn)) == 1
 
 

@@ -10,9 +10,9 @@
     {{ csrf_input() }}
     <label for="username">Username</label>
     <input id="username" name="username" type="text" value="{{ username }}"
-           autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+           autocomplete="username" autocapitalize="none" spellcheck="false" required{% if not username %} autofocus{% endif %}>
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <input id="password" name="password" type="password" autocomplete="current-password" required{% if username %} autofocus{% endif %}>
     <button type="submit">Log in</button>
   </form>
 </section>

@@ -8,6 +8,7 @@ import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -25,7 +26,7 @@ from threatcull.store.config import (
     parse_config,
 )
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError, NotOwnerError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, NotOwnerError
 from threatcull.store.runs import compile_history
 from threatcull.store.settings import INT_BOUNDS, Settings, load_settings, save_settings
 from threatcull.store.sources import web_file_url_error
@@ -38,7 +39,23 @@ from threatcull.web.templating import render
 router = APIRouter()
 log = logging.getLogger(__name__)
 
-API_TOKEN_REVOKED = "API token revoked."  # noqa: S105 - a flash message, not a secret
+API_TOKEN_REVOKED = "API token {name} revoked."  # noqa: S105 - a flash message, not a secret
+API_TOKEN_GONE = "API token {name} does not exist. It may have been revoked already."  # noqa: S105
+_TOKEN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")  # the store's name pattern
+DUPLICATE_NAME_HINT = (
+    " Its value was shown once, when it was created. If you did not copy it, revoke it and "
+    "create a new one."
+)
+
+
+# The forms post to these addresses. A refresh after the redirect, or the address typed in
+# the bar, sends a GET: it goes back to the page instead of a "Method Not Allowed".
+@router.get("/settings/api-tokens")
+@router.get("/settings/api-tokens/revoke")
+@router.get("/settings/pipeline")
+@router.get("/settings/import")
+def settings_form_address(user: Annotated[str, Depends(require_user)]) -> Response:
+    return RedirectResponse("/settings", status_code=303)
 
 
 @router.get("/settings")
@@ -87,7 +104,11 @@ def create_api_token_page(
     try:
         token = create_api_token(conn, name, user, now=utcnow())
     except (ValueError, NotFoundError) as exc:
-        context = _settings_context(request, conn, api_token_error=str(exc))
+        # A refresh of the page that showed a new token posts the same name again.
+        message = (
+            f"{exc}." + DUPLICATE_NAME_HINT if isinstance(exc, AlreadyExistsError) else str(exc)
+        )
+        context = _settings_context(request, conn, api_token_error=message)
         return render(request, "settings.html", context, status_code=400)
     # Logs the token's name, never its value: semgrep's credential-leak rule matches on
     # the word "token" in the message.
@@ -114,9 +135,12 @@ def revoke_api_token_page(
         return render(request, "settings.html", context, status_code=400)
     try:
         revoke_api_token(conn, name, owner=user)
-    except NotFoundError as exc:
-        context = _settings_context(request, conn, api_token_error=str(exc))
-        return render(request, "settings.html", context, status_code=404)
+    except NotFoundError:
+        # Gone already, as the user wanted: say so at the top of the page, not as a failure.
+        # The name came from the form: only a valid one goes into the session cookie.
+        shown = name if _TOKEN_NAME.fullmatch(name) else "with that name"
+        flash(request, API_TOKEN_GONE.format(name=shown))
+        return RedirectResponse("/settings", status_code=303)
     except NotOwnerError as exc:
         # Every user sees every token, but only its owner revokes it here. The command
         # line stays the way to revoke a token for someone else.
@@ -130,7 +154,7 @@ def revoke_api_token_page(
     # A name that existed passed the store's name pattern, so it is safe to log; the
     # value is never logged.
     log.info("API token %s of user %s revoked by %s", name, user, user)  # nosemgrep
-    flash(request, API_TOKEN_REVOKED)
+    flash(request, API_TOKEN_REVOKED.format(name=name))
     # No "#api-tokens" fragment: the confirmation shows at the top of the page.
     return RedirectResponse("/settings", status_code=303)
 
@@ -165,7 +189,29 @@ PIPELINE_UNITS: Final[Mapping[str, str]] = {
     "max_stale_ratio": " percent",
 }
 _OUT_OF_RANGE = re.compile(r"setting (\w+) must be (\d+) to (\d+)")
-_WHOLE_NUMBER = re.compile(r"[0-9]{1,9}")
+# A number as a type=number field sends it: the browser lets "31.0" or "3.1e1" through
+# a step=1 field, so those count as the whole number they are.
+_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]{1,3})?")
+_MAX_WHOLE = 999_999_999
+
+
+class PipelineFieldError(ValueError):
+    """A Pipeline value the form refuses, with the field it belongs to."""
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+def _whole_number(value: str) -> int | None:
+    """``value`` as a whole number, or ``None`` when it is not one."""
+    # ASCII digits only: int() would also take "1_0", "+5" or non-ASCII digits.
+    if not _NUMBER.fullmatch(value):
+        return None
+    number = Decimal(value)
+    if number != number.to_integral_value() or number > _MAX_WHOLE:
+        return None
+    return int(number)
 
 
 class PipelineFormIn(BaseModel):
@@ -214,12 +260,18 @@ def pipeline_form_values(settings: Settings) -> dict[str, str]:
     return values
 
 
-def _plain_settings_error(message: str) -> str:
+def _plain_settings_error(message: str) -> PipelineFieldError:
     """Say a ``Settings`` ValueError in the form's own words."""
     if match := _OUT_OF_RANGE.fullmatch(message):
         name, low, high = match.groups()
         label = PIPELINE_LABELS.get(name, name)
-        return f"{label} must be {low} to {high}{PIPELINE_UNITS.get(name, '')}."
+        units = PIPELINE_UNITS.get(name, "")
+        return PipelineFieldError(f"{label} must be {low} to {high}{units}.", name)
+    return PipelineFieldError(_plain_settings_message(message))
+
+
+def _plain_settings_message(message: str) -> str:
+    """The form's words for a ``Settings`` error that names no single field."""
     if message.startswith("setting tiers"):
         return "The Medium tier must be lower than the High tier."
     if message.startswith("setting retention_days"):
@@ -242,10 +294,9 @@ def _changed_values(entered: Mapping[str, str], shown: Mapping[str, str]) -> dic
         value = raw.strip()
         if value == shown[name].strip():
             continue
-        # Digits only: int() would also take "1_0", "+5" or non-ASCII digits.
-        if not _WHOLE_NUMBER.fullmatch(value):
-            raise ValueError(f"{PIPELINE_LABELS[name]} must be a whole number.")
-        number = int(value)
+        number = _whole_number(value)
+        if number is None:
+            raise PipelineFieldError(f"{PIPELINE_LABELS[name]} must be a whole number.", name)
         # Settings checks the range: a percentage of 0 or 100 makes a ratio it refuses.
         changed[name] = number / 100 if name in PIPELINE_PERCENTS else number
     return changed
@@ -270,11 +321,16 @@ def save_pipeline_settings(
                 try:
                     merged = replace(load_settings(conn), **changed)
                 except ValueError as exc:
-                    raise ValueError(_plain_settings_error(str(exc))) from exc
+                    raise _plain_settings_error(str(exc)) from exc
                 save_settings(conn, merged)
     except ValueError as exc:
         context = _settings_context(
-            request, conn, pipeline_error=str(exc), pipeline_form=entered, pipeline_orig=shown
+            request,
+            conn,
+            pipeline_error=str(exc),
+            pipeline_error_field=getattr(exc, "field", None),
+            pipeline_form=entered,
+            pipeline_orig=shown,
         )
         return render(request, "settings.html", context, status_code=400)
     if not changed:
@@ -327,4 +383,6 @@ def import_settings(
         import_result=result,
         feeds_empty_note=FEEDS_EMPTY_NOTE if restore_tokens else "",
     )
-    return render(request, "settings.html", context)
+    # New Feed Tokens show once, in this page: as with an API token, keep it out of caches.
+    headers = {"Cache-Control": "no-store"} if result.new_feed_tokens else None
+    return render(request, "settings.html", context, headers=headers)

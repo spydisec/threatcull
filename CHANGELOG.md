@@ -8,6 +8,39 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Fixed
+
+- 🖥️ **Pages update when a run finishes.** The Runs page swaps in its History, last-run block
+  and Force Compile card, and the Dashboard refreshes its header and tiles, without a reload.
+  The Force Compile card stays closed while a run is going and says when nothing is blocked.
+- 📊 **The Dashboard shows what devices are served.** After a Compile the Shrink Guard blocked,
+  the tiles, funnel, Output changes and trend keep the last published numbers. The 24h trend
+  now plots domains, and an unchanged Fetch no longer hides the change before it.
+- 🔒 **An expired session shows a notice.** The Dashboard refresh no longer puts the login page
+  inside the app, and a form sent after the session ended says to log in again.
+- 🧾 **Rejected forms keep what you typed.** Adding a custom Source, creating an Output and
+  adding to the allowlist keep their fields after an error and show the error next to the
+  form, in plain words.
+- 🔑 **Source keys.** A custom Source without a key shows a quiet "No key" instead of "Add a
+  key". Saving the key of a Source that needs one says it is still disabled, and the form
+  starts with how the key is sent. Remove key asks for confirmation.
+- 📚 **Catalog Sources.** A Source removed from the Catalog no longer offers Enable, which the
+  next Catalog update would undo, and the Catalog update message names the Sources it changed.
+- 🔎 **Lookup** names only published Outputs and marks sightings from disabled Sources and
+  allowlist Sources as such.
+- 🔁 **Outputs.** Rotate token asks for confirmation, a refresh after creating an Output no
+  longer shows an error, and the table shows each Output's categories.
+- ✅ **Your allowlist.** The web form refuses a value that is already on the allowlist instead of
+  wiping its note and My network flag. Detect no longer claims every address is allowlisted
+  after a failed or empty lookup, and adding one candidate keeps the rest.
+- ⚙️ **Settings.** A refresh after creating an API token or importing a file no longer posts
+  it again, pages that show a new Feed Token are not cached, and Pipeline errors point at the
+  field.
+- ♿ **Accessibility and layout.** Tables no longer push phone-width pages sideways, tags and
+  change values meet WCAG AA contrast, auto-refresh keeps keyboard focus, errors are
+  announced, and unknown pages get a proper page instead of raw JSON. The app now has a
+  favicon.
+
 ## [2.9.1] - 2026-12-08
 
 Two fixes. The first start after this upgrade runs migration 14, which adds one small table. As

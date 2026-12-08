@@ -93,7 +93,7 @@ def test_add_as_my_network_and_switch_the_flag(
     assert _entries(tmp_path) == [("shop.example.com", "vpn", True)]
     page = client.get("/allowlist").text
     assert "my network</span>" in page
-    assert "Not my network" in page
+    assert "Unmark my network" in page
 
     client.post("/allowlist/mine", data={"csrf": logged_in, "value": "shop.example.com"})
     assert _entries(tmp_path) == [("shop.example.com", "vpn", False)]
@@ -102,7 +102,7 @@ def test_add_as_my_network_and_switch_the_flag(
         data={"csrf": logged_in, "value": "45.9.20.1", "mine": "true"},
         follow_redirects=False,
     )
-    assert missing.status_code == 404
+    assert missing.status_code == 303  # flashed on /allowlist
 
 
 def test_add_private_is_400_with_explanation_and_escaped_input(
@@ -162,7 +162,7 @@ def test_detect_shows_candidates_and_adds_nothing(
     assert response.status_code == 200
     assert "default gateway (eth0)" in response.text
     assert response.text.count("Add as my network") == 2  # one Add per candidate
-    assert detector.calls == [(["45.9.22.0/24"], ["testserver"])]
+    assert detector.calls == [([], ["testserver"])]  # the page leaves out covered ones
     assert public.urls == []  # plain Detect never calls out
     assert [value for value, _, _ in _entries(tmp_path)] == ["45.9.22.0/24"]
 

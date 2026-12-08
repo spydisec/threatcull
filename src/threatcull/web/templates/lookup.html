@@ -14,7 +14,7 @@
 </section>
 
 {% if invalid %}
-<p class="error">{{ invalid }}</p>
+<p class="error" role="alert">{{ invalid }}</p>
 {% endif %}
 
 {% if result %}
@@ -22,7 +22,8 @@
   <div class="card-head">
     <h2><span class="mono">{{ result.value }}</span> <span class="badge">{{ result.kind }}</span></h2>
     {% if result.verdict == "allowlisted" %}<span class="pill pill-ok">Allowlisted</span>
-    {% elif result.verdict == "published" %}<span class="pill pill-bad">Published in {{ labels | length }} Output{{ "s" if labels | length != 1 }}</span>
+    {% elif result.verdict == "published" and published_count %}<span class="pill pill-bad">Published in {{ published_count }} Output{{ "s" if published_count != 1 }}</span>
+    {% elif result.verdict == "published" %}<span class="pill pill-warn">Qualifies, not published yet</span>
     {% elif result.verdict == "range" %}<span class="pill pill-warn">Range, left out of Outputs</span>
     {% elif result.verdict == "listed" %}<span class="pill pill-warn">Listed, in no Output</span>
     {% else %}<span class="pill pill-off">Not listed</span>{% endif %}
@@ -35,11 +36,14 @@
     <dt>Outputs</dt>
     <dd>{{ labels|join(", ") if labels else "none" }}</dd>
   </dl>
-  {% if result.kind == "cidr" %}
+  {% if result.verdict == "range" %}
   <p class="muted">Outputs list single addresses only: a blocklisted range could block many innocent hosts. Look up an address inside it to see that address.</p>
   {% endif %}
-  {% if labels %}
+  {% if capped %}
   <p class="muted">An Output with a cap may still leave this Indicator out during Compile.</p>
+  {% endif %}
+  {% if unpublished %}
+  <p class="muted">An Output marked not published yet gets this Indicator at the next Compile{% if capped %}, unless a cap leaves it out{% endif %}.</p>
   {% endif %}
 </section>
 
@@ -55,7 +59,9 @@
       {% for s in result.sightings %}
       <tr>
         <td>{{ s.source_name }}</td>
-        <td>{% if s.current %}<span class="pill pill-bad">current</span>{% else %}<span class="pill pill-off">no longer listed</span>{% endif %}</td>
+        <td>{% if s.current and not s.enabled %}<span class="pill pill-off">current, not counted</span>
+          {%- elif s.current and s.allowlist %}<span class="pill pill-ok">allowlists it</span>
+          {%- elif s.current %}<span class="pill pill-bad">current</span>{% else %}<span class="pill pill-off">no longer listed</span>{% endif %}</td>
         <td class="nowrap" data-label="First seen">{{ s.first_seen | when }}</td>
         <td class="nowrap" data-label="Last seen">{{ s.last_seen | when }}</td>
         <td data-label="Source status">{{ "enabled" if s.enabled else "Source disabled" }}</td>

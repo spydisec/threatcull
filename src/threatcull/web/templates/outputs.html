@@ -6,20 +6,20 @@
 <p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
 
 {% if error is defined and error %}
-<p class="error">{{ error }}</p>
+<p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
 {% if revealed_token is defined and revealed_token %}
-<section class="card reveal">
+<section class="card reveal" data-replace-url="/outputs">
   <h2>New Feed Token for {{ revealed_name }}</h2>
   <p class="notice notice-warn">
     This token is shown once and will not be shown again.
     {% if revealed_rotated %}The old token for {{ revealed_name }} has stopped working.{% endif %}
   </p>
-  {% if revealed_rotated %}
-  <p><strong>Copy it now: refreshing this page rotates the token again.</strong></p>
-  {% else %}
   <p><strong>Copy it now: refreshing this page won't show it again.</strong></p>
+  {% set revealed = outputs | selectattr("name", "equalto", revealed_name) | first %}
+  {% if revealed and not revealed.last_published_at %}
+  <p>This feed URL answers 404 until the next Compile publishes {{ revealed_name }}. Start one from <a href="/runs">Runs</a>.</p>
   {% endif %}
   <p class="muted">Feed URL (query string)</p>
   {{ copy_field("reveal-query", feed_url(base_url, revealed_name, revealed_token), "Feed URL with the token in the query string") }}
@@ -35,13 +35,13 @@
     <thead>
       <tr>
         <th>Output</th><th>Min Tier</th><th class="num">Cap</th>
-        <th class="num">Entries</th><th>Last published</th><th class="col-action"></th>
+        <th class="num">Entries</th><th>Last published</th><th class="col-action"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
       {% for output in outputs %}
       <tr>
-        <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }}</span>
+        <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }} · {{ output.categories | sort | join(", ") }}</span>
           <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div></td>
         <td data-label="Min Tier">{{ output.min_tier }}</td>
         <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
@@ -51,7 +51,8 @@
           {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
           <form method="post" action="/outputs/{{ output.name }}/rotate">
             {{ csrf_input() }}
-            <button type="submit" class="btn-secondary btn-small">Rotate token</button>
+            <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
+            <button type="submit" class="btn-secondary btn-small" aria-label="Rotate the token for {{ output.name }}">Rotate token</button>
           </form>
         </td>
       </tr>
@@ -64,44 +65,47 @@
   {% endif %}
 </section>
 
-<details class="card"{% if create_error is defined and create_error %} open{% endif %}>
+{% set f = form if form is defined else {} %}
+{% set bad = create_error_field if create_error is defined and create_error else "" %}
+{% macro invalid(field) %}{% if bad == field %} aria-invalid="true" aria-describedby="create-output-error" autofocus{% endif %}{% endmacro %}
+<details class="card"{% if bad %} open{% endif %}>
   <summary>Create an Output</summary>
-  {% if create_error is defined and create_error %}
-  <p class="error">{{ create_error }}</p>
+  {% if bad %}
+  <p class="error" id="create-output-error" role="alert">{{ create_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/outputs">
     {{ csrf_input() }}
     <label>Name
-      <input type="text" name="name" placeholder="my-output" required>
+      <input type="text" name="name" value="{{ f.get("name", "") }}" placeholder="my-output" required{{ invalid("name") }}>
     </label>
     <label>Kind
-      <select name="kind">
+      <select name="kind"{{ invalid("kind") }}>
         {%- for value in source_kinds %}
-        <option value="{{ value }}">{{ value }}</option>
+        <option value="{{ value }}"{% if f.get("kind", "") == value %} selected{% endif %}>{{ value }}</option>
         {%- endfor %}
       </select>
     </label>
     <label>Format
-      <select name="format">
+      <select name="format"{{ invalid("format") }}>
         {%- for value in output_formats %}
-        <option value="{{ value }}">{{ value }}</option>
+        <option value="{{ value }}"{% if f.get("format", "") == value %} selected{% endif %}>{{ value }}{% if value in domain_only_formats %} (domain only){% endif %}</option>
         {%- endfor %}
       </select>
     </label>
     <label>Min tier
-      <select name="min_tier">
+      <select name="min_tier"{{ invalid("min_tier") }}>
         {%- for value in tiers %}
-        <option value="{{ value }}">{{ value }}</option>
+        <option value="{{ value }}"{% if f.get("min_tier", "") == value %} selected{% endif %}>{{ value }}</option>
         {%- endfor %}
       </select>
     </label>
     <label>Max entries (optional)
-      <input type="text" name="max_entries" value="" placeholder="no cap">
+      <input type="text" name="max_entries" value="{{ f.get("max_entries", "") }}" placeholder="no cap" inputmode="numeric"{{ invalid("max_entries") }}>
     </label>
-    <fieldset>
-      <legend>Categories</legend>
+    <fieldset{% if bad == "categories" %} aria-describedby="create-output-error"{% endif %}>
+      <legend>Categories (at least one)</legend>
       {% for cat in categories %}
-      <label><input type="checkbox" name="categories" value="{{ cat }}"> {{ cat }}</label>
+      <label><input type="checkbox" name="categories" value="{{ cat }}"{% if cat in f.get("categories", ()) %} checked{% endif %}{% if bad == "categories" and loop.first %} aria-invalid="true" autofocus{% endif %}> {{ cat }}</label>
       {% endfor %}
     </fieldset>
     <button type="submit">Create Output</button>

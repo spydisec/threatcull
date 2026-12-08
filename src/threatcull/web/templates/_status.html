@@ -1,8 +1,10 @@
 {# Run status. htmx re-fetches this fragment and replaces it: every 3 s while a
    run is going, every 20 s while idle (so a scheduled run shows up without a
-   reload). An expired session answers 286, which stops the polling. #}
+   reload). An expired session answers 286, which stops the polling. "seen" is
+   the newest Run id shown here (0 while running): a newer one once idle makes the
+   response fire run-finished, and the page around it refreshes. #}
 {% set s = status %}
-<div id="run-status" class="run-status" hx-get="/partials/status" hx-trigger="every {{ '3s' if s.running else '20s' }}" hx-swap="outerHTML">
+<div id="run-status" class="run-status" hx-get="/partials/status?seen={{ 0 if s.running else latest_run_id }}" hx-trigger="every {{ '3s' if s.running else '20s' }}" hx-swap="outerHTML">
   {% if s.running %}
   <p>
     <strong>Running…</strong>
@@ -19,7 +21,7 @@
   {% else %}
   <p>
     Idle.
-    {% if last_result %}Last run from this server: {{ last_result.status }}, finished {{ last_result.finished_at | when }}.{% endif %}
+    {% if last_result %}Last run from this server{% if last_result.trigger %}, started by {{ trigger_labels[last_result.trigger] }}{% endif %}: {{ last_result.status }}, finished {{ last_result.finished_at | when }}.{% endif %}
     {% if s.next_fetch %}Next: Fetch of {{ s.next_fetch.source_name }} at {{ s.next_fetch.at | when }}{% if s.next_compile_at %}, Compile at {{ s.next_compile_at | when }}{% endif %}.{% elif s.next_compile_at %}Next Compile at {{ s.next_compile_at | when }}.{% endif %}
   </p>
   {% endif %}

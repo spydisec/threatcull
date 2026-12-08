@@ -21,8 +21,14 @@ from threatcull.source_key import PLAIN_HTTP_WARNING, SourceKey, make_key, sent_
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.settings import load_settings
-from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
+from threatcull.store.source_keys import (
+    key_summaries,
+    remove_source_key,
+    set_source_key,
+    wanted_keys,
+)
 from threatcull.store.sources import (
+    REMOVED_FROM_CATALOG_REASON,
     Source,
     create_custom_source,
     get_source,
@@ -31,7 +37,6 @@ from threatcull.store.sources import (
 )
 from threatcull.store.sources import set_enabled as store_set_enabled
 from threatcull.web.deps import check_csrf, get_conn, require_user
-from threatcull.web.routes._pages_common import validation_message
 from threatcull.web.schemas import CustomSourceIn
 from threatcull.web.services import web_services
 from threatcull.web.session import flash
@@ -60,16 +65,30 @@ def _next_fetches(request: Request) -> dict[str, str]:
 
 
 def _source_row_context(conn: sqlite3.Connection, sources: Sequence[Source]) -> dict[str, Any]:
-    """What ``_source_row.html`` needs besides the Source: each one's state, Frozen flag
-    and key summary (how the key is sent, never the key)."""
+    """What ``_source_row.html`` needs besides the Source: each one's state, Frozen flag,
+    key summary (how the key is sent, never the key) or the key an import left it waiting
+    for, and whether the Catalog dropped it."""
     settings, now = load_settings(conn), utcnow()
     return {
         "source_states": {s.id: source_state(s, now=now, settings=settings) for s in sources},
         "frozen_ids": frozenset(frozen_source_ids(sources, now=now, settings=settings)),
         "source_keys": key_summaries(conn),
+        "wanted_keys": wanted_keys(conn),
+        "dropped_ids": frozenset(s.id for s in sources if _dropped(s)),
         # The same rule as the flash message and the CLI warning use.
         "unencrypted_ids": frozenset(s.id for s in sources if sent_unencrypted(s.url)),
     }
+
+
+def _dropped(source: Source) -> bool:
+    """A Catalog Source the Catalog no longer lists. Enabling it would not last: every
+    Catalog sync disables it again."""
+    return not source.custom and source.disabled_reason == REMOVED_FROM_CATALOG_REASON
+
+
+def _row_link(source_id: str) -> str:
+    """The Sources page scrolled to the Source's row."""
+    return f"/sources#source-row-{source_id}"
 
 
 def _render_sources(
@@ -91,6 +110,23 @@ def _render_sources(
     return render(request, "sources.html", page, status_code=status_code)
 
 
+def _set_enabled(conn: sqlite3.Connection, source_id: str, enabled: bool) -> Source:
+    """``store.sources.set_enabled``, refusing to enable a Source the Catalog dropped.
+
+    Disabling a dropped Source leaves it as it is: it is already disabled, and clearing
+    its reason would let the next enable through.
+    """
+    source = get_source(conn, source_id)
+    if _dropped(source) and not enabled:
+        return source
+    if enabled and _dropped(source):
+        raise PolicyError(
+            f"{source_id} stays disabled: the Catalog no longer lists it. "
+            "To keep using the feed, add it as your own list."
+        )
+    return store_set_enabled(conn, source_id, enabled)
+
+
 def _apply_enabled_change(
     request: Request,
     conn: sqlite3.Connection,
@@ -100,16 +136,17 @@ def _apply_enabled_change(
     """Shared body of the enable/disable handlers below.
 
     Without htmx: ``NotFoundError`` re-renders the full Sources page with the
-    message (404), success is the usual ``303`` to ``/sources``.
+    message (404), and so does a Source the Catalog dropped (409, see :func:`_dropped`);
+    success is the usual ``303`` to ``/sources``.
 
     With htmx (``HX-Request``) the answer is always the Source's row, status
     ``200``: htmx swaps only 2xx bodies by default, and a full page can't go
-    inside a ``<tr>``. An unknown Source gets a one-cell error row.
+    inside a ``<tr>``. An unknown or dropped Source gets a one-cell error row.
     """
     htmx = request.headers.get("HX-Request") == "true"
     try:
-        source = store_set_enabled(conn, source_id, enabled)
-    except NotFoundError as exc:
+        source = _set_enabled(conn, source_id, enabled)
+    except (NotFoundError, PolicyError) as exc:
         if htmx:
             return render_fragment(
                 request, "_source_row_missing.html", {"source_id": source_id, "error": str(exc)}
@@ -118,7 +155,7 @@ def _apply_enabled_change(
             request,
             conn,
             {"error": str(exc)},
-            status_code=404,
+            status_code=404 if isinstance(exc, NotFoundError) else 409,
         )
     web_services(request).notify_sources_changed()
     if htmx:
@@ -211,6 +248,49 @@ def _catalog_error(request: Request, conn: sqlite3.Connection, message: str) -> 
     return _render_sources(request, conn, {"catalog_error": message}, status_code=400)
 
 
+# The add form's labels, for errors about a field.
+_CUSTOM_LABELS = {
+    "id": "Id",
+    "name": "Name",
+    "url": "URL",
+    "role": "Use as",
+    "format": "Format",
+    "kind": "Contains",
+    "category": "Category",
+    "csv_column": "CSV column",
+    "json_keys": "JSON keys",
+}
+
+
+def _sentence(message: str) -> str:
+    """``message`` as a sentence: a capital first letter (unless it starts with a URL
+    scheme or a name) and a full stop."""
+    first = message.split(" ", 1)[0]
+    if first.isalpha() and first.islower():
+        message = message[0].upper() + message[1:]
+    return message if message.endswith(".") else f"{message}."
+
+
+def _custom_problem(exc: ValidationError) -> str:
+    """Each field error as ``Label: message``, without pydantic's ``Value error,`` prefix."""
+    problems = []
+    for err in exc.errors():
+        field = str(err["loc"][0]) if err["loc"] else ""
+        message = str(err["msg"]).removeprefix("Value error, ")
+        label = _CUSTOM_LABELS.get(field, field)
+        problems.append(f"{label}: {message}" if label else message)
+    return _sentence("; ".join(problems))
+
+
+def _custom_error(
+    request: Request, conn: sqlite3.Connection, message: str, form: dict[str, Any]
+) -> Response:
+    """The page again with the add form open, its error and what was typed (never the key)."""
+    return _render_sources(
+        request, conn, {"custom_error": message, "custom_form": form}, status_code=400
+    )
+
+
 @router.post("/sources/custom", dependencies=[Depends(check_csrf)])
 def add_custom_source_page(
     request: Request,
@@ -230,6 +310,28 @@ def add_custom_source_page(
     key_name: Annotated[str, Form()] = "",
     key_secret: Annotated[str, Form()] = "",
 ) -> Response:
+    form = {
+        "name": name,
+        "url": url,
+        "kind": kind,
+        "id": id,
+        "role": role,
+        "format": format,
+        "category": category,
+        "csv_column": csv_column,
+        "json_keys": json_keys,
+        "key_send_as": key_send_as,
+        "key_name": key_name,
+        # The Advanced section holds these: open it when one was filled in.
+        "advanced": bool(
+            id.strip()
+            or format != "plain"
+            or csv_column
+            or json_keys.strip()
+            or key_name.strip()
+            or key_secret.strip()
+        ),
+    }
     keys = tuple(key.strip() for key in json_keys.split(",") if key.strip())
     try:
         payload = CustomSourceIn(
@@ -244,20 +346,10 @@ def add_custom_source_page(
             json_keys=keys,
         )
     except ValidationError as exc:
-        return _render_sources(
-            request,
-            conn,
-            {"custom_error": validation_message(exc)},
-            status_code=400,
-        )
+        return _custom_error(request, conn, _custom_problem(exc), form)
     refusal = web_file_url_error(payload.url, web_services(request).data_dir)
     if refusal is not None:
-        return _render_sources(
-            request,
-            conn,
-            {"custom_error": refusal},
-            status_code=400,
-        )
+        return _custom_error(request, conn, _sentence(refusal), form)
     try:
         # The key section is optional; once a name or a key is typed there, both are needed.
         wants_key = bool(key_name.strip() or key_secret.strip())
@@ -279,14 +371,9 @@ def add_custom_source_page(
             if source_key is not None:
                 set_source_key(conn, source.id, source_key, now=utcnow())
     except (ValueError, PolicyError) as exc:
-        return _render_sources(
-            request,
-            conn,
-            {"custom_error": str(exc)},
-            status_code=400,
-        )
+        return _custom_error(request, conn, _sentence(str(exc)), form)
     web_services(request).notify_sources_changed()
-    list_name = "Allowlist" if payload.role == "allowlist" else "blocklist"
+    list_name = "an Allowlist" if payload.role == "allowlist" else "a blocklist"
     warning = (
         f" Warning: {PLAIN_HTTP_WARNING}."
         if source_key is not None and sent_unencrypted(payload.url)
@@ -294,10 +381,26 @@ def add_custom_source_page(
     )
     flash(
         request,
-        f"Added {payload.name} as a {list_name} Source. "
-        f"ThreatCull fetches it at the next scheduled run, or click Run now.{warning}",
+        f"Added {payload.name} as {list_name} Source. "
+        f"ThreatCull fetches it at the next scheduled run, or use Run now on the Runs page."
+        f"{warning}",
     )
     return RedirectResponse("/sources", status_code=303)
+
+
+def _key_error(
+    request: Request,
+    conn: sqlite3.Connection,
+    source_id: str,
+    message: str,
+    *,
+    send_as: str = "",
+    name: str = "",
+) -> Response:
+    """The page again with the error in the Source's own key form, kept open with what
+    was typed (never the key)."""
+    key_error = {"source_id": source_id, "message": message, "send_as": send_as, "name": name}
+    return _render_sources(request, conn, {"key_error": key_error}, status_code=400)
 
 
 @router.post("/sources/{source_id}/key", dependencies=[Depends(check_csrf)])
@@ -315,16 +418,25 @@ def set_source_key_page(
     try:
         key: SourceKey = make_key(send_as, name, secret)
         set_source_key(conn, source_id, key, now=utcnow())
-        url = get_source(conn, source_id).url
+        source = get_source(conn, source_id)
     except NotFoundError as exc:
         return _render_sources(request, conn, {"error": str(exc)}, status_code=404)
-    except (ValueError, PolicyError) as exc:
+    except PolicyError as exc:  # a Source whose row has no key form
         return _render_sources(
             request, conn, {"error": f"Key not saved for {source_id}: {exc}"}, status_code=400
         )
-    warning = f" Warning: {PLAIN_HTTP_WARNING}." if sent_unencrypted(url) else ""
-    flash(request, f"Saved the key for {source_id}. The next Fetch sends it.{warning}")
-    return RedirectResponse("/sources", status_code=303)
+    except ValueError as exc:
+        return _key_error(
+            request, conn, source_id, f"Key not saved: {exc}", send_as=send_as, name=name
+        )
+    next_step = (
+        "The next Fetch sends it."
+        if source.enabled
+        else "The Source is still disabled: click Enable to fetch it."
+    )
+    warning = f" Warning: {PLAIN_HTTP_WARNING}." if sent_unencrypted(source.url) else ""
+    flash(request, f"Saved the key for {source_id}. {next_step}{warning}")
+    return RedirectResponse(_row_link(source_id), status_code=303)
 
 
 @router.post("/sources/{source_id}/key/remove", dependencies=[Depends(check_csrf)])
@@ -333,10 +445,20 @@ def remove_source_key_page(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_user)],
     source_id: str,
+    confirm: Annotated[str, Form()] = "",
 ) -> Response:
+    """Remove a custom Source's key, once the confirm box is ticked: the page never
+    shows the key, so it cannot be copied back."""
+    if confirm != "true":
+        return _key_error(request, conn, source_id, "Tick the confirm box to remove the key.")
     if not remove_source_key(conn, source_id):
         return _render_sources(
             request, conn, {"error": f"{source_id} has no key to remove"}, status_code=404
         )
-    flash(request, f"Removed the key of {source_id}.")
-    return RedirectResponse("/sources", status_code=303)
+    still = (
+        " It stays enabled, so the next Fetch goes out without a key."
+        if get_source(conn, source_id).enabled
+        else ""
+    )
+    flash(request, f"Removed the key of {source_id}.{still}")
+    return RedirectResponse(_row_link(source_id), status_code=303)

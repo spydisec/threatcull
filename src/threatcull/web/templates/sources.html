@@ -7,7 +7,7 @@
   the Feed link shows where each list comes from.
 </p>
 {% if error is defined and error %}
-<p class="error">{{ error }}</p>
+<p class="error" role="alert">{{ error }}</p>
 {% endif %}
 <section class="card">
   {% if sources %}
@@ -41,55 +41,57 @@
   <p class="hint">Any text list reachable by URL: one IP, CIDR or domain per line, <code>#</code> comments allowed.
     Choose <strong>Allowlist</strong> for values that must never appear in an Output.</p>
   {% if custom_error is defined and custom_error %}
-  <p class="error" role="alert">{{ custom_error }}</p>
+  <p class="error" role="alert" tabindex="-1" autofocus>{{ custom_error }}</p>
   {% endif %}
+  {# After an error the form shows what was typed again, never the key. #}
+  {% set typed = custom_form if custom_form is defined else {} %}
   <form class="inline-form" method="post" action="/sources/custom">
     {{ csrf_input() }}
     <label>Name
-      <input type="text" name="name" placeholder="My blocklist" required>
+      <input type="text" name="name" value="{{ typed.get('name', '') }}" placeholder="My blocklist" required>
     </label>
     <label>URL
-      <input type="text" name="url" placeholder="https://example.com/list.txt" required>
+      <input type="text" name="url" value="{{ typed.get('url', '') }}" placeholder="https://example.com/list.txt" required>
     </label>
     <label>Use as
       <select name="role">
         {%- for value, label in source_role_options %}
-        <option value="{{ value }}">{{ label }}</option>
+        <option value="{{ value }}"{% if typed.get('role') == value %} selected{% endif %}>{{ label }}</option>
         {%- endfor %}
       </select>
     </label>
     <label>Contains
       <select name="kind">
         {%- for value, label in source_kind_options %}
-        <option value="{{ value }}">{{ label }}</option>
+        <option value="{{ value }}"{% if typed.get('kind') == value %} selected{% endif %}>{{ label }}</option>
         {%- endfor %}
       </select>
     </label>
     <label>Category (blocklists only)
       <select name="category">
         {% for value, label in category_options %}
-        <option value="{{ value }}">{{ label }}</option>
+        <option value="{{ value }}"{% if typed.get('category') == value %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </label>
-    <details class="advanced">
+    <details class="advanced"{% if typed.get('advanced') %} open{% endif %}>
       <summary>Advanced</summary>
       <div class="advanced-fields">
       <label>Format
         <select name="format">
           {%- for value, label in source_format_options %}
-          <option value="{{ value }}">{{ label }}</option>
+          <option value="{{ value }}"{% if typed.get('format') == value %} selected{% endif %}>{{ label }}</option>
           {%- endfor %}
         </select>
       </label>
       <label>CSV column (csv format)
-        <input type="number" name="csv_column" value="0" min="0">
+        <input type="number" name="csv_column" value="{{ typed.get('csv_column', 0) }}" min="0">
       </label>
       <label>JSON keys (json format, comma-separated)
-        <input type="text" name="json_keys" value="">
+        <input type="text" name="json_keys" value="{{ typed.get('json_keys', '') }}">
       </label>
       <label>Id (made from the name when empty)
-        <input type="text" name="id" placeholder="custom-my-blocklist">
+        <input type="text" name="id" value="{{ typed.get('id', '') }}" placeholder="custom-my-blocklist">
       </label>
       <p class="hint">A <code>file://</code> URL must point inside the data directory's <code>imports/</code> folder.</p>
       <fieldset class="key-fields">
@@ -100,11 +102,11 @@
         <label>Send the key as
           <select name="key_send_as">
             <option value="header">Header</option>
-            <option value="query">Query parameter</option>
+            <option value="query"{% if typed.get('key_send_as') == "query" %} selected{% endif %}>Query parameter</option>
           </select>
         </label>
         <label>Header or parameter name
-          <input type="text" name="key_name" placeholder="Auth-Key" autocomplete="off">
+          <input type="text" name="key_name" value="{{ typed.get('key_name', '') }}" placeholder="Auth-Key" autocomplete="off">
         </label>
         <label>Key
           <input type="password" name="key_secret" autocomplete="new-password">
@@ -124,7 +126,7 @@
   <p class="hint">An update adds new Sources (disabled until you enable them), refreshes the
     details of existing ones and disables Sources the Catalog no longer lists.</p>
   {% if catalog_error is defined and catalog_error %}
-  <p class="error" role="alert">{{ catalog_error }}</p>
+  <p class="error" role="alert" tabindex="-1" autofocus>{{ catalog_error }}</p>
   {% endif %}
   <div class="grid-2 detect">
     <div>
