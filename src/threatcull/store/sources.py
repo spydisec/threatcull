@@ -369,10 +369,10 @@ def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
     """Refuse a custom Source definition every path (CLI, web, import) must refuse."""
     if not is_custom_id(source_id):
         raise ValueError(f"custom Source ids {CUSTOM_ID_SHAPE}")
-    if not name.strip():
-        raise ValueError("a custom Source needs a name")
     if _CONTROL_CHARS.search(name):
         raise ValueError("custom Source names cannot contain control characters")
+    if not name.strip():
+        raise ValueError("a custom Source needs a name")
     if not url.startswith(_CUSTOM_SCHEMES):
         raise ValueError("custom Source URLs must use https://, http:// or file://")
     try:
