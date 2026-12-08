@@ -121,8 +121,7 @@ def test_creating_a_token_name_again_explains_the_first_one_exists(
     assert first.status_code == 200
     again = client.post("/settings/api-tokens", data={"csrf": logged_in, "name": "monitoring"})
     assert again.status_code == 400
-    assert "already exists" in again.text
-    assert "shown once" in again.text.split("already exists", 1)[1].split("</p>", 1)[0]
+    assert "already exists. Its value was shown once" in again.text
 
 
 def test_revoking_a_token_that_is_gone_redirects_with_a_plain_message(

@@ -105,7 +105,9 @@ def create_api_token_page(
         token = create_api_token(conn, name, user, now=utcnow())
     except (ValueError, NotFoundError) as exc:
         # A refresh of the page that showed a new token posts the same name again.
-        message = str(exc) + (DUPLICATE_NAME_HINT if isinstance(exc, AlreadyExistsError) else "")
+        message = (
+            f"{exc}." + DUPLICATE_NAME_HINT if isinstance(exc, AlreadyExistsError) else str(exc)
+        )
         context = _settings_context(request, conn, api_token_error=message)
         return render(request, "settings.html", context, status_code=400)
     # Logs the token's name, never its value: semgrep's credential-leak rule matches on
