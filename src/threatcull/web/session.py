@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import secrets
 from pathlib import Path
+from typing import Literal
 
 from starlette.requests import Request
 
@@ -20,6 +21,7 @@ _USER_KEY = "user"
 _FINGERPRINT_KEY = "pwfp"
 _CSRF_KEY = "csrf"
 _FLASH_KEY = "flash"
+_FLASH_TONE_KEY = "flash_tone"
 
 
 def start_session(request: Request, user: str, fingerprint: str) -> None:
@@ -63,18 +65,28 @@ def csrf_token_matches(request: Request, submitted: str | None) -> bool:
     return csrf_tokens_match(expected if isinstance(expected, str) else None, submitted)
 
 
-def flash(request: Request, message: str) -> None:
+def flash(request: Request, message: str, *, tone: Literal["info", "warn"] = "info") -> None:
     """Queue a one-shot message for the next rendered page (Post/Redirect/Get).
 
-    Stored in the signed session cookie; only our own fixed strings go here.
+    Stored in the signed session cookie; only our own fixed strings go here. ``warn``
+    is for a request that did not do what was asked, such as a run already going.
     """
     request.session[_FLASH_KEY] = message
+    if tone == "info":
+        request.session.pop(_FLASH_TONE_KEY, None)
+    else:
+        request.session[_FLASH_TONE_KEY] = tone
 
 
 def pop_flash(request: Request) -> str | None:
     """The queued flash message, removed from the session so it shows once."""
     message = request.session.pop(_FLASH_KEY, None)
     return message if isinstance(message, str) else None
+
+
+def pop_flash_tone(request: Request) -> str:
+    """The queued flash message's tone, ``info`` unless it was queued as a warning."""
+    return "warn" if request.session.pop(_FLASH_TONE_KEY, None) == "warn" else "info"
 
 
 def _read_key(path: Path) -> bytes | None:

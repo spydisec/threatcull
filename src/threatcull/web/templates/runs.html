@@ -51,7 +51,7 @@
   <p>Nothing is blocked right now. A forced Compile rebuilds the Outputs without a Fetch and skips the Shrink Guard.</p>
   {% endif %}
   {% if force_error %}
-  <p class="error" id="force-error">{{ force_error }}</p>
+  <p class="error" id="force-error" role="alert">{{ force_error }}</p>
   {% endif %}
   <form class="row" method="post" action="/runs/compile-force">
     {{ csrf_input() }}

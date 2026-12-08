@@ -50,7 +50,7 @@ def run_now(
     user: Annotated[str, Depends(require_user)],
 ) -> Response:
     started = web_services(request).runner.start_background()
-    flash(request, RUN_STARTED if started else ALREADY_RUNNING)
+    flash(request, RUN_STARTED if started else ALREADY_RUNNING, tone="info" if started else "warn")
     return RedirectResponse("/runs", status_code=303)
 
 
@@ -67,5 +67,9 @@ def compile_force(
         context["force_error"] = "Tick the confirm box to force a Compile."
         return render(request, "runs.html", context, status_code=400)
     started = web_services(request).runner.start_background(force=True, fetch=False)
-    flash(request, FORCED_COMPILE_STARTED if started else ALREADY_RUNNING)
+    flash(
+        request,
+        FORCED_COMPILE_STARTED if started else ALREADY_RUNNING,
+        tone="info" if started else "warn",
+    )
     return RedirectResponse("/runs", status_code=303)

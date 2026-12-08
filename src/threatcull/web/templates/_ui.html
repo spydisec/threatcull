@@ -17,6 +17,7 @@
 <span class="copy">
   <input id="{{ id }}" class="mono" type="text" value="{{ value }}" readonly aria-label="{{ label }}">
   <button type="button" class="btn-secondary" data-copy="{{ id }}">Copy</button>
+  <span class="sr-only" role="status" data-copy-status></span>
 </span>
 {%- endmacro %}
 

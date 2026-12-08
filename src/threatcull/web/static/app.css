@@ -523,3 +523,29 @@ a.button.btn-secondary:hover { color: var(--fg); }
   .table-stack td:first-child .sub { display: block; margin-left: 0; }
   .table-wrap { overflow-x: visible; }
 }
+
+/* ---- settings-shell batch (UI audit): form alignment, narrow tables, text contrast,
+   warning flash ---- */
+/* Each Pipeline field starts at the top of its cell: a long help text no longer
+   stretches the input next to it. */
+form.inline-form label { align-content: start; }
+/* A warning flash (a run already going) is not the blue info box. */
+.flash-warn { background: var(--warn-bg); border-left: 4px solid var(--warn); }
+/* Tier and change text: darker tones than the chart colours, so the words reach 4.5:1
+   on the card and on their own tinted tag. */
+:root { --text-green: #1a6f30; --text-red: #b31d28; --text-orange: #9a4600; --text-yellow: #7d6200; }
+@media (prefers-color-scheme: dark) {
+  :root { --bad: #ff7b7b; --c-red: #ff7b7b; --text-green: var(--c-green); --text-red: #ff7b7b; --text-orange: var(--c-orange); --text-yellow: var(--c-yellow); }
+}
+.t-high, .delta-down { color: var(--text-red); }
+.t-medium { color: var(--text-orange); }
+.t-low { color: var(--text-yellow); }
+.delta-up { color: var(--text-green); }
+.tag-add { color: var(--text-green); }
+.tag-rem { color: var(--text-red); }
+.tag-net { color: var(--text-orange); }
+/* Narrow screens: only a stacked table may spill out of its wrapper; any other table
+   scrolls inside its card instead of pushing the page sideways. */
+@media (max-width: 600px) {
+  .table-wrap:not(:has(> .table-stack)) { overflow-x: auto; }
+}

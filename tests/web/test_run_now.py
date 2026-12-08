@@ -77,6 +77,8 @@ def test_run_now_twice_reports_already_running(
     page = client.get("/runs").text
     assert "A run is already in progress" in page
     assert "Run started" not in page  # the flash is one-shot
+    # A warning, not the blue info box "Run started." uses.
+    assert '<p class="flash flash-warn" role="status">A run is already in progress.' in page
 
     # While running the dashboard shows it, and the status fragment keeps polling.
     assert "Running" in client.get("/").text
