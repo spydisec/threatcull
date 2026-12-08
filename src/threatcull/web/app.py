@@ -59,7 +59,12 @@ async def _login_required_response(request: Request, exc: Exception) -> Response
 
 async def _csrf_expired_response(request: Request, exc: Exception) -> Response:
     del exc  # nothing request-specific belongs in this page
-    return render(request, "csrf_expired.html", status_code=403)
+    response = render(request, "csrf_expired.html", status_code=403)
+    if request.headers.get("HX-Request") == "true":
+        # htmx swaps no 403, so the click would do nothing visible: reload the page
+        # instead, which shows the login page when the session has expired.
+        response.headers["HX-Refresh"] = "true"
+    return response
 
 
 async def _database_busy_response(request: Request, exc: Exception) -> Response:
