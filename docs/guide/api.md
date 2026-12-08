@@ -119,7 +119,9 @@ Removes an entry: `{"value": "...", "removed": true}`, or `404` when it isn't th
 ### `POST /api/v1/allowlist/detect`
 
 Suggests your own public addresses and adds nothing: `{"candidates": [{"value": ..., "reason": ...}]}`.
-Add `?public_ip=true` to also ask `api.ipify.org` for the address your traffic leaves from.
+Add `?public_ip=true` to also ask `api.ipify.org` for the address your traffic leaves from. The
+answer then has `public_ip`: that address, or `null` when the lookup failed. An address already on
+the allowlist is in `public_ip` but not in `candidates`.
 
 ### `GET /api/v1/runs?limit=50`
 

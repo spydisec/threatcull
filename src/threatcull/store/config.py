@@ -32,7 +32,7 @@ from threatcull.source_key import SendAs
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
-from threatcull.store.errors import AlreadyExistsError, NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 from threatcull.store.outputs import (
     OutputSpec,
     create_output,
@@ -368,7 +368,11 @@ def _apply_sources(
             continue
         if source.enabled == enabled:
             continue
-        set_enabled(conn, source_id, enabled)
+        try:
+            set_enabled(conn, source_id, enabled)
+        except PolicyError as exc:
+            result.skipped.append(f"skipped Source {exc}")
+            continue
         verb = "enabled" if enabled else "disabled"
         result.applied.append(f"{verb} Source {source_id}")
     seen: set[str] = set()
@@ -419,7 +423,10 @@ def _apply_sources(
                 f"{shlex.quote(custom.key.name)}`; it stays disabled until then"
             )
             continue
-        set_enabled(conn, custom.id, custom.enabled)
+        try:
+            set_enabled(conn, custom.id, custom.enabled)
+        except PolicyError as exc:
+            result.skipped.append(f"skipped custom Source {exc}")
 
 
 def _apply_lists(
@@ -430,7 +437,7 @@ def _apply_lists(
         *doc.allowlist,
         *(_AllowIn(value=h.value, note=h.note, mine=True) for h in doc.home_network),
     ]
-    allowed = {e.value for e in operator_entries(conn)}
+    allowed = {e.value: e.mine for e in operator_entries(conn)}
     added: dict[str, bool] = {}
     for entry in wanted:
         try:
@@ -444,11 +451,16 @@ def _apply_lists(
                 set_mine(conn, value, True)
                 added[value] = True
             continue
-        if value not in allowed:
-            add_entry(conn, entry.value, entry.note, mine=entry.mine, now=now)
-            added[value] = entry.mine
-            label = "My network entry" if entry.mine else "Allowlist entry"
-            result.applied.append(f"added {label} {value}")
+        if value in allowed:  # keep its note; only ever add the "mine" flag
+            if entry.mine and not allowed[value]:
+                set_mine(conn, value, True)
+                allowed[value] = True
+                result.applied.append(f"flagged {value} as My network")
+            continue
+        add_entry(conn, entry.value, entry.note, mine=entry.mine, now=now)
+        added[value] = entry.mine
+        label = "My network entry" if entry.mine else "Allowlist entry"
+        result.applied.append(f"added {label} {value}")
 
 
 def _apply_outputs(
@@ -495,8 +507,9 @@ def _apply_outputs(
         if token_hash is None:
             if _definition(current) != _definition(spec):
                 result.skipped.append(
-                    f"skipped Output {spec.name}: exists with a different definition; "
-                    "edit it on the Outputs page"
+                    f"skipped Output {spec.name}: exists with a different definition; to "
+                    "replace it, import a file with its Feed Token (Restore Feed Tokens "
+                    "from the file, or --restore-tokens), or give it another name"
                 )
             continue
         if _definition(current) != _definition(spec):

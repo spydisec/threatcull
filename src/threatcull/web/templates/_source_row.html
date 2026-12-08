@@ -99,7 +99,7 @@
       {#- The same id on both buttons: htmx moves focus to the new one after the swap. #}
       <button type="submit" id="source-toggle-{{ source.id }}">Disable</button>
     </form>
-    {% elif not dropped %}
+    {% elif not dropped and not (wanted and not key) %}
     <form method="post" action="/sources/{{ source.id }}/enable"
           hx-post="/sources/{{ source.id }}/enable"
           hx-target="#source-row-{{ source.id }}" hx-swap="outerHTML">

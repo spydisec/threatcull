@@ -71,7 +71,12 @@ from threatcull.store.maintenance import compact
 from threatcull.store.outputs import ensure_default_outputs, list_outputs, rotate_token
 from threatcull.store.runs import fail_interrupted_runs
 from threatcull.store.settings import load_settings
-from threatcull.store.source_keys import key_summaries, remove_source_key, set_source_key
+from threatcull.store.source_keys import (
+    key_summaries,
+    remove_source_key,
+    set_source_key,
+    wanted_keys,
+)
 from threatcull.store.sources import (
     create_custom_source,
     get_source,
@@ -86,7 +91,7 @@ from threatcull.web.routes.feeds import install_feed_token_redaction
 
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.
-LOCKING_COMMANDS = frozenset({"serve", "run", "db"})
+LOCKING_COMMANDS = frozenset({"serve", "run", "fetch", "compile", "db"})
 MINE_HELP = "your own network: never published, and flagged when a Source lists it"
 ADMIN_ENV_VAR = "THREATCULL_ADMIN_PASSWORD"
 ADMIN_FILE_ENV_VAR = "THREATCULL_ADMIN_PASSWORD_FILE"  # a Docker secret; wins over the above
@@ -485,7 +490,7 @@ def _init(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     settings, now = load_settings(conn), utcnow()
-    keys = key_summaries(conn)
+    keys, wanted = key_summaries(conn), wanted_keys(conn)
     for s in list_sources(conn, enabled_only=args.enabled):
         state = "on " if s.enabled else "off"
         # The CLI lists the Fetch outcome of disabled Sources too, so it asks
@@ -502,6 +507,10 @@ def _sources_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         note = f" ({s.disabled_reason})" if s.disabled_reason else ""
         if s.id in keys:
             note += f" [key: {keys[s.id].describe()}]"
+        elif s.id in wanted:
+            send_as, key_name = wanted[s.id]
+            how = "header" if send_as == "header" else "query parameter"
+            note += f" [needs key: {how} {key_name}]"
         print(f"{state}  {s.id:<30} {s.role:<9} {s.kind:<6} {s.category:<14} {health}{note}")
     return EXIT_OK
 

@@ -15,5 +15,6 @@ In Docker, run any `threatcull <command>` shown in these docs as
 - **Frozen Sources:** a blocklist Source whose list has not gained or lost an entry for 30 days
   (`frozen_after_days`) shows as **frozen** on the Sources page and the dashboard. Its entries still
   count; check the Source's URL and disable the Source if the publisher stopped updating it.
-- **Scheduling:** `serve` runs each Fetch and Compile itself. `threatcull run` refuses to start while
-  `serve` runs on the same data directory, so don't schedule it from `cron` as well.
+- **Scheduling:** `serve` runs each Fetch and Compile itself. `threatcull run`, `fetch` and
+  `compile` refuse to start while `serve` runs on the same data directory, so don't schedule them
+  from `cron` as well. While it runs, use **Run now** or **Force Compile** on the Runs page.
