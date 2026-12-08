@@ -18,7 +18,9 @@ function apply(toolbar: HTMLElement): void {
   const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
   let shown = 0;
   for (const row of rows) {
-    const haystack = normalise(row.textContent ?? "");
+    // Search the row's data, not its button labels ("Remove", "My network").
+    const cells = Array.from(row.cells).filter((cell) => !cell.classList.contains("actions"));
+    const haystack = normalise(cells.map((cell) => cell.textContent ?? "").join(" "));
     const states = (row.dataset.state ?? "").split(" ");
     const visible =
       words.every((word) => haystack.includes(word)) && (!wanted || states.includes(wanted));
@@ -26,8 +28,9 @@ function apply(toolbar: HTMLElement): void {
     if (visible) shown += 1;
   }
   if (count) {
-    count.textContent =
-      words.length || wanted ? `${shown} of ${rows.length}` : `${rows.length} total`;
+    const filtering = words.length > 0 || wanted !== "";
+    const matched = shown ? `${shown} of ${rows.length}` : `No matches (0 of ${rows.length})`;
+    count.textContent = filtering ? matched : `${rows.length} total`;
   }
 }
 

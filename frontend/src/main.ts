@@ -4,6 +4,7 @@ import { initCharts } from "./charts";
 import { initCopy } from "./copy";
 import { initCsrf } from "./csrf";
 import { initElapsed } from "./elapsed";
+import { initFileSize } from "./filesize";
 import { initFilters } from "./filter";
 
 initCsrf();
@@ -11,3 +12,4 @@ initCopy();
 initFilters();
 initCharts();
 initElapsed();
+initFileSize();
