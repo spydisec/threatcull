@@ -6,6 +6,7 @@ import { initCsrf } from "./csrf";
 import { initElapsed } from "./elapsed";
 import { initFilters } from "./filter";
 import { initRefresh } from "./refresh";
+import { initReveal } from "./reveal";
 
 initCsrf();
 initCopy();
@@ -13,3 +14,4 @@ initFilters();
 initCharts();
 initElapsed();
 initRefresh();
+initReveal();

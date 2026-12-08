@@ -10,8 +10,8 @@ from tests.factories import make_entry
 from threatcull.clock import utcnow
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import open_database
-from threatcull.store.outputs import ensure_default_outputs
-from threatcull.store.sources import sync_catalog
+from threatcull.store.outputs import OutputSpec, create_output, ensure_default_outputs
+from threatcull.store.sources import set_enabled, sync_catalog
 from threatcull.web.jobs import PipelineRunner
 
 
@@ -71,7 +71,7 @@ def test_lookup_page_shows_the_cap_like_the_cli(
     assert "ip-medium (cap 25000)" in page
 
 
-@pytest.mark.parametrize("value", ["192.168.1.10", "not a thing", "   "])
+@pytest.mark.parametrize("value", ["192.168.1.10", "not a thing"])
 def test_lookup_page_is_friendly_about_bad_values(
     client: TestClient, logged_in: str, value: str
 ) -> None:
@@ -122,3 +122,131 @@ def test_lookup_page_caps_the_query_length_like_the_api(client: TestClient, logg
     assert "too long" in page.text
     assert "512" in page.text
     assert client.get("/api/v1/lookup", params={"q": long_value}).status_code == 422
+
+
+@pytest.fixture
+def seeded_roles(tmp_path: Path) -> None:
+    """Source A (blocklist) lists two addresses, Vendor (allowlist) lists a range."""
+    feeds = tmp_path / "feeds"
+    feeds.mkdir()
+    (feeds / "a.txt").write_text("45.9.20.1\n45.9.23.3\n")
+    (feeds / "b.txt").write_text("45.9.20.1\n")
+    (feeds / "vendor.txt").write_text("45.9.40.0/24\n")
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(
+            conn,
+            [
+                make_entry(
+                    id="a", url=(feeds / "a.txt").as_uri(), default_enabled=True, name="Source A"
+                ),
+                make_entry(
+                    id="b", url=(feeds / "b.txt").as_uri(), default_enabled=True, name="Source B"
+                ),
+                make_entry(
+                    id="vendor",
+                    url=(feeds / "vendor.txt").as_uri(),
+                    default_enabled=True,
+                    name="Vendor ranges",
+                    role="allowlist",
+                    category="infrastructure",
+                ),
+            ],
+        )
+        ensure_default_outputs(conn)
+        create_output(
+            conn, OutputSpec("ip-low", "ip", frozenset({"malicious"}), "low", None, "plain")
+        )
+        add_entry(conn, "45.9.22.8", "", now=utcnow())
+    finally:
+        conn.close()
+    result = PipelineRunner(tmp_path).run()  # real fetcher, file:// only: no network
+    assert result.status == "ok", result
+
+
+def _row_of(page: str, source_name: str) -> str:
+    rows = page.rsplit("<tbody>", maxsplit=1)[-1].split("<tr>")
+    return next(row for row in rows if source_name in row)
+
+
+def test_lookup_page_does_not_call_an_unpublished_output_published(
+    client: TestClient, logged_in: str, seeded_roles: None, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        create_output(
+            conn, OutputSpec("ip-new", "ip", frozenset({"malicious"}), "low", None, "plain")
+        )
+    finally:
+        conn.close()
+    page = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    # ip-low is published and holds it; ip-new qualifies but has never been published.
+    assert "Published in 1 Output<" in page
+    assert "ip-new (not published yet)" in page
+
+
+def test_lookup_page_with_only_unpublished_outputs_says_not_published_yet(
+    client: TestClient, logged_in: str, tmp_path: Path, seeded_roles: None
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        conn.execute("UPDATE outputs SET last_published_at = NULL, last_count = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+    page = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    assert "Published in" not in page
+    assert "Qualifies, not published yet" in page
+
+
+def test_lookup_page_mutes_a_current_sighting_of_a_disabled_source(
+    client: TestClient, logged_in: str, seeded_roles: None, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        set_enabled(conn, "b", False)
+    finally:
+        conn.close()
+    page = client.get("/lookup", params={"q": "45.9.20.1"}).text
+    disabled = _row_of(page, "Source B")
+    assert "pill-bad" not in disabled
+    assert "not counted" in disabled
+    assert "pill-bad" in _row_of(page, "Source A")
+
+
+def test_lookup_page_shows_an_allowlist_source_as_allowlisting(
+    client: TestClient, logged_in: str, seeded_roles: None
+) -> None:
+    page = client.get("/lookup", params={"q": "45.9.40.0/24"}).text
+    assert "Allowlisted" in page
+    row = _row_of(page, "Vendor ranges")
+    assert "pill-bad" not in row
+    assert "allowlists it" in row
+    # The "a blocklisted range could block many innocent hosts" note is for listed ranges.
+    assert "innocent hosts" not in page
+
+
+def test_lookup_page_allowlist_entry_without_a_note_has_no_trailing_colon(
+    client: TestClient, logged_in: str, seeded_roles: None
+) -> None:
+    page = client.get("/lookup", params={"q": "45.9.22.8"}).text
+    assert "allowlisted by 45.9.22.8<" in page
+
+
+def test_lookup_page_cap_note_shows_only_for_a_capped_output(
+    client: TestClient, logged_in: str, seeded_roles: None
+) -> None:
+    capped = client.get("/lookup", params={"q": "45.9.20.1"}).text
+    assert "ip-medium (cap 25000)" in capped
+    assert "An Output with a cap" in capped
+    uncapped = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    assert "ip-low" in uncapped
+    assert "An Output with a cap" not in uncapped
+
+
+def test_lookup_page_treats_whitespace_as_no_value(client: TestClient, logged_in: str) -> None:
+    page = client.get("/lookup", params={"q": "   "}).text
+    assert "&#39;&#39; is not" not in page
+    assert "'' is not" not in page
+    assert "Enter an IP, CIDR or domain." in page
+    assert 'role="alert"' in page
