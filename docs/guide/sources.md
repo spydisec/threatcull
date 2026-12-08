@@ -35,6 +35,7 @@ New Sources and corrections reach you between releases:
 
 - **Web UI:** Sources page, **Catalog** card, **Check for updates**.
 - **CLI:** `threatcull catalog update`, and `threatcull catalog show` for the revision in use.
+  [How it behaves](how-it-behaves.md) shows how to run a command in Docker.
 - **No internet access:** upload a newer `catalog.yaml` on the same card, or run
   `threatcull catalog update --file catalog.yaml`.
 
@@ -48,7 +49,8 @@ To suggest a Source for the Catalog, see [Suggest a Source](../CATALOG.md#sugges
 
 ## Your own Sources
 
-Add a custom Source on the **Sources** page under **Add your own list**, or on the command line:
+Add a custom Source on the **Sources** page under **Add your own list**, or on the command line.
+In Docker, put `docker exec threatcull` in front of each `threatcull` command shown here:
 
 ```bash
 threatcull sources add-custom --name "My blocklist" --url https://example.com/list.txt --kind ip
@@ -56,7 +58,8 @@ threatcull sources enable custom-my-blocklist
 ```
 
 The web form enables the Source when it adds it. The command adds it disabled, and prints the
-command that enables it. Each custom Source is its own family, so it counts once in the score.
+command that enables it. ThreatCull fetches a custom Source every 60 minutes. Each custom Source is
+its own family, so it counts once in the score.
 Add `--allowlist` to make it an allowlist Source, and `--category` to file a blocklist under
 another category (the default is `malicious`).
 
@@ -120,7 +123,9 @@ same place replaces the key, or removes it once you tick **Confirm**. After you 
 sends it and, for a key of 16 characters or more, its last 4 characters.
 
 On the command line, the key comes from a prompt, or from one line of standard input with
-`--key-stdin`. No option takes the key itself, so it stays out of `ps` and the shell history:
+`--key-stdin`. No option takes the key itself, so it stays out of `ps` and the shell history. In
+Docker, use `docker exec -it threatcull threatcull ...` for the prompt, and `docker exec -i` when
+you pipe the key in:
 
 ```bash
 threatcull sources add-custom --name "Vendor feed" --url https://feeds.example/ips.txt \
@@ -146,8 +151,8 @@ characters. A key sent in a header must be ASCII text.
   location still carries the key anywhere in its URL, ThreatCull stops and the Fetch fails. Use
   an `https://` URL: a redirect from `http://` to `https://` counts as another place, and loses
   the key. With an `http://` URL the key travels unencrypted; ThreatCull saves it and warns.
-- A Source with a key keeps its scheme, host and port. An edit or a configuration import that
-  points it elsewhere is refused: remove the key first, then change the URL.
+- A Source with a key keeps its scheme, host and port. ThreatCull refuses a configuration import
+  that points it elsewhere: remove the key first, then change the URL.
 - A 401 or 403 answer to a request that carried the key fails the Fetch with "the Source
   refused its key". Check the key, or
   replace it.

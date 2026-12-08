@@ -1,6 +1,6 @@
 ---
 title: Security
-description: How the image is hardened, and how to run ThreatCull behind a TLS reverse proxy.
+description: How the image is hardened, running behind a TLS reverse proxy, users and passwords, login limits and Source keys.
 sidebar:
   order: 13
 ---
@@ -12,6 +12,33 @@ sidebar:
 - **Reverse proxy with TLS:** add
   `command: serve --host 0.0.0.0 --port 6969 --secure-cookies --trusted-proxy <proxy-ip>` to the
   service in `docker-compose.yaml`. Without Docker, pass the two flags to `serve`.
+
+## Users and passwords
+
+The web UI can't change a password or add a user, and ThreatCull reads
+`THREATCULL_ADMIN_PASSWORD` only on the first start. Use the command line instead. To reset a
+forgotten password:
+
+```bash
+docker compose run --rm threatcull user set-password admin
+```
+
+The command asks for the new password twice (12 or more characters) and signs the user out of
+every web session. `user create <name>` adds a user, and `user list` lists them. Add
+`--password-stdin` to `create` or `set-password` to read the password from one line of standard
+input, for a script:
+
+```bash
+printf '%s\n' "$NEW_PASSWORD" | \
+  docker compose run --rm -T threatcull user set-password admin --password-stdin
+```
+
+## Login limits
+
+ThreatCull allows 5 failed logins in 5 minutes from one client address, then refuses logins from
+it for up to 5 minutes. A successful login clears the count. An IPv6 client counts per /64.
+Behind a reverse proxy, set `--trusted-proxy` (see above): without it, ThreatCull sees every login
+come from the proxy, so all users share one budget.
 
 ## Source keys
 
