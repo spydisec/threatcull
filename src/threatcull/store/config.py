@@ -32,7 +32,7 @@ from threatcull.source_key import SendAs
 from threatcull.store.allowlist import add_entry, normalize_allow_value, operator_entries, set_mine
 from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, import_api_token
 from threatcull.store.db import transaction
-from threatcull.store.errors import AlreadyExistsError, NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 from threatcull.store.outputs import (
     OutputSpec,
     create_output,
@@ -368,7 +368,11 @@ def _apply_sources(
             continue
         if source.enabled == enabled:
             continue
-        set_enabled(conn, source_id, enabled)
+        try:
+            set_enabled(conn, source_id, enabled)
+        except PolicyError as exc:
+            result.skipped.append(f"skipped Source {exc}")
+            continue
         verb = "enabled" if enabled else "disabled"
         result.applied.append(f"{verb} Source {source_id}")
     seen: set[str] = set()
@@ -419,7 +423,10 @@ def _apply_sources(
                 f"{shlex.quote(custom.key.name)}`; it stays disabled until then"
             )
             continue
-        set_enabled(conn, custom.id, custom.enabled)
+        try:
+            set_enabled(conn, custom.id, custom.enabled)
+        except PolicyError as exc:
+            result.skipped.append(f"skipped custom Source {exc}")
 
 
 def _apply_lists(

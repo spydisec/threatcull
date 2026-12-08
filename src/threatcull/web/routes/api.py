@@ -23,7 +23,7 @@ from threatcull.indicators import NOT_AN_INDICATOR
 from threatcull.lookup import LOOKUP_MAX_LENGTH, LookupResult, lookup
 from threatcull.store.allowlist import AllowlistEntry, add_entry, builtin_entries, operator_entries
 from threatcull.store.allowlist import remove_entry as store_remove_entry
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import NotFoundError, PolicyError
 from threatcull.store.outputs import OutputSpec, list_outputs
 from threatcull.store.outputs import rotate_token as store_rotate_token
 from threatcull.store.runs import Run, recent_runs
@@ -202,6 +202,8 @@ def api_set_source_enabled(
         source = store_set_enabled(conn, source_id, body.enabled)
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     web_services(request).notify_sources_changed()
     return _source_json(
         source,

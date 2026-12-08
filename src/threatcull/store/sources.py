@@ -19,7 +19,7 @@ from threatcull.indicators import SourceKind
 from threatcull.parsers import SourceFormat
 from threatcull.source_key import same_origin, url_names_parameter
 from threatcull.store.db import transaction
-from threatcull.store.errors import AlreadyExistsError, NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 
 log = logging.getLogger(__name__)
 
@@ -216,12 +216,45 @@ def get_source(conn: sqlite3.Connection, source_id: str) -> Source:
 
 
 def set_enabled(conn: sqlite3.Connection, source_id: str, enabled: bool) -> Source:
-    get_source(conn, source_id)  # NotFoundError for an unknown id
+    """Enable or disable a Source; every path (web, API, CLI, config import) comes here.
+
+    ``NotFoundError`` for an unknown id. ``PolicyError`` for enabling a Source the Catalog
+    dropped (the next Catalog sync would disable it again) or a custom Source still waiting
+    for the key an import asked for (it would fetch without it). Disabling a dropped Source
+    leaves it as it is, so its reason, and the refusal, stay.
+    """
+    source = get_source(conn, source_id)
+    dropped = not source.custom and source.disabled_reason == REMOVED_FROM_CATALOG_REASON
+    if dropped and not enabled:
+        return source
+    if enabled and dropped:
+        raise PolicyError(
+            f"{source_id} stays disabled: the Catalog no longer lists it. "
+            "To keep using the feed, add it as your own list."
+        )
+    if enabled and _waiting_for_key(conn, source_id):
+        raise PolicyError(
+            f"{source_id} needs its key first: add it with "
+            f"`threatcull sources set-key {source_id}` or on the Sources page, then enable it."
+        )
     conn.execute(
         "UPDATE sources SET enabled = ?, disabled_reason = NULL WHERE id = ?",
         (int(enabled), source_id),
     )
     return get_source(conn, source_id)
+
+
+def _waiting_for_key(conn: sqlite3.Connection, source_id: str) -> bool:
+    """Whether an import asked for this Source's key and none is stored yet.
+
+    Reads ``store.source_keys``' tables directly: that module imports this one.
+    """
+    row = conn.execute(
+        "SELECT 1 FROM wanted_source_keys w WHERE w.source_id = ? "
+        "AND NOT EXISTS (SELECT 1 FROM source_keys k WHERE k.source_id = w.source_id)",
+        (source_id,),
+    ).fetchone()
+    return row is not None
 
 
 def add_custom_source(
