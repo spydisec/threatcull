@@ -35,12 +35,15 @@ def runs_page(
 
 
 def _runs_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
+    # The status (with the newest Run id the next poll compares against) is read first:
+    # a run that ends while the rest is read then still fires run-finished on that poll.
+    status = run_status_context(conn, web_services(request))
     last_compile = last_run(conn, "compile")
     return {
         "runs": recent_runs(conn, RUNS_PAGE_LIMIT),
         "last_compile_status": last_compile.status if last_compile else None,
         "source_names": {source.id: source.name for source in list_sources(conn)},
-        **run_status_context(conn, web_services(request)),
+        **status,
     }
 
 

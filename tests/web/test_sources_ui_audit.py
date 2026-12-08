@@ -85,6 +85,22 @@ def test_enabling_a_source_the_catalog_dropped_is_refused(
         conn.close()
 
 
+def test_disabling_a_dropped_source_keeps_it_from_being_enabled(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _drop_from_catalog(tmp_path)
+    client.post("/sources/dropped-list/disable", data={"csrf": logged_in})
+    response = client.post(
+        "/sources/dropped-list/enable", data={"csrf": logged_in}, follow_redirects=False
+    )
+    assert response.status_code == 409
+    conn = open_database(tmp_path)
+    try:
+        assert get_source(conn, "dropped-list").enabled is False
+    finally:
+        conn.close()
+
+
 # ---- keys --------------------------------------------------------------------------------
 
 

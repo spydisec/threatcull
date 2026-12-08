@@ -111,8 +111,15 @@ def _render_sources(
 
 
 def _set_enabled(conn: sqlite3.Connection, source_id: str, enabled: bool) -> Source:
-    """``store.sources.set_enabled``, refusing to enable a Source the Catalog dropped."""
-    if enabled and _dropped(get_source(conn, source_id)):
+    """``store.sources.set_enabled``, refusing to enable a Source the Catalog dropped.
+
+    Disabling a dropped Source leaves it as it is: it is already disabled, and clearing
+    its reason would let the next enable through.
+    """
+    source = get_source(conn, source_id)
+    if _dropped(source) and not enabled:
+        return source
+    if enabled and _dropped(source):
         raise PolicyError(
             f"{source_id} stays disabled: the Catalog no longer lists it. "
             "To keep using the feed, add it as your own list."

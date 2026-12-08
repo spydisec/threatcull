@@ -185,6 +185,20 @@ def test_lookup_page_does_not_call_an_unpublished_output_published(
     assert "ip-new (not published yet)" in page
 
 
+def test_lookup_page_next_compile_promise_allows_for_a_cap(
+    client: TestClient, logged_in: str, seeded_roles: None, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        create_output(
+            conn, OutputSpec("ip-new", "ip", frozenset({"malicious"}), "low", 10, "plain")
+        )
+    finally:
+        conn.close()
+    page = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    assert "gets this Indicator at the next Compile, unless a cap leaves it out." in page
+
+
 def test_lookup_page_with_only_unpublished_outputs_says_not_published_yet(
     client: TestClient, logged_in: str, tmp_path: Path, seeded_roles: None
 ) -> None:

@@ -65,14 +65,12 @@
     <h2>History</h2>
     <span class="muted" id="runs-count">{% if runs | length == 1 %}The last Run.{% else %}The last {{ runs | length }} Runs.{% endif %}</span>
   </div>
-  {% if runs %}
   <div class="table-tools" data-filter-for="runs-table" hidden>
     <input type="search" data-filter-text placeholder="Search Runs  ( / )" aria-label="Search Runs">
     <select data-filter-state aria-label="Show"><option value="">All</option><option value="fetch">Fetches</option><option value="compile">Compiles</option><option value="ok">ok</option><option value="not_modified">unchanged</option><option value="failed">failed</option><option value="blocked">blocked</option><option value="running">running</option></select>
     <span class="muted" data-filter-count aria-live="polite"></span>
     <span class="muted" data-filter-empty hidden>No Runs match.</span>
   </div>
-  {% endif %}
   <div id="runs-history">
   {% if runs %}
   <div class="table-wrap" tabindex="0" role="region" aria-label="Run history">

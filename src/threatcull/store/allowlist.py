@@ -51,6 +51,13 @@ def _is_private(text: str) -> bool:
         return False
 
 
+_INSERT = "INSERT INTO allowlist (value, kind, note, created_at, mine) VALUES (?, ?, ?, ?, ?) "
+_INSERT_OR_UPDATE = (
+    _INSERT + "ON CONFLICT (value) DO UPDATE SET note = excluded.note, mine = excluded.mine"
+)
+_INSERT_IF_NEW = _INSERT + "ON CONFLICT (value) DO NOTHING"
+
+
 def add_entry(
     conn: sqlite3.Connection,
     raw: str,
@@ -63,18 +70,16 @@ def add_entry(
     """Add an entry; one already present takes the new note and flag, unless ``replace`` is
     False, which raises ``AlreadyExistsError`` and leaves the entry as it is."""
     indicator = normalize_allow_value(raw)
-    if (
-        not replace
-        and conn.execute("SELECT 1 FROM allowlist WHERE value = ?", (indicator.value,)).fetchone()
-    ):
+    # One statement either way, so two requests adding the same new value cannot both pass
+    # a separate existence check and have the second overwrite the first.
+    added = conn.execute(
+        _INSERT_OR_UPDATE if replace else _INSERT_IF_NEW,
+        (indicator.value, indicator.kind, note, ts(now), int(mine)),
+    )
+    if not replace and added.rowcount == 0:
         raise AlreadyExistsError(
             f"{indicator.value} is already on the allowlist; remove it first to change its note"
         )
-    conn.execute(
-        "INSERT INTO allowlist (value, kind, note, created_at, mine) VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT (value) DO UPDATE SET note = excluded.note, mine = excluded.mine",
-        (indicator.value, indicator.kind, note, ts(now), int(mine)),
-    )
     return AllowlistEntry(indicator.value, indicator.kind, note, "operator", mine)
 
 

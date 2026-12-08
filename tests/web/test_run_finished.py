@@ -173,3 +173,12 @@ def test_runs_history_copy_filter_and_scroll_region(
     assert re.search(r'<div class="table-wrap" tabindex="0" role="region" aria-label="[^"]+"', page)
     compile_run(conn, "ok", 5, minutes_ago=0)
     assert "The last 2 Runs." in client.get("/runs").text
+
+
+def test_runs_search_toolbar_is_there_before_the_first_run(
+    client: TestClient, logged_in: str
+) -> None:
+    # The run-finished refresh swaps the History in, not the toolbar above it, so the
+    # toolbar must exist even while there is nothing to search yet.
+    page = client.get("/runs").text
+    assert 'data-filter-for="runs-table"' in page

@@ -43,7 +43,7 @@
   <p class="muted">An Output with a cap may still leave this Indicator out during Compile.</p>
   {% endif %}
   {% if unpublished %}
-  <p class="muted">An Output marked not published yet gets this Indicator at the next Compile.</p>
+  <p class="muted">An Output marked not published yet gets this Indicator at the next Compile{% if capped %}, unless a cap leaves it out{% endif %}.</p>
   {% endif %}
 </section>
 
