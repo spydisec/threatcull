@@ -507,8 +507,9 @@ def _apply_outputs(
         if token_hash is None:
             if _definition(current) != _definition(spec):
                 result.skipped.append(
-                    f"skipped Output {spec.name}: exists with a different definition; "
-                    "edit it on the Outputs page"
+                    f"skipped Output {spec.name}: exists with a different definition; to "
+                    "replace it, import a file with its Feed Token (Restore Feed Tokens "
+                    "from the file, or --restore-tokens), or give it another name"
                 )
             continue
         if _definition(current) != _definition(spec):

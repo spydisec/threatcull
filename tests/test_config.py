@@ -286,6 +286,8 @@ def test_import_skips_what_it_cannot_apply_and_applies_the_rest(
     assert "cat-a: id belongs to a Catalog Source" in skipped
     assert "not a value" in skipped
     assert "ips: exists with a different definition" in skipped
+    assert "Outputs page" not in skipped  # that page cannot edit an Output
+    assert "Restore Feed Tokens" in skipped
     exported = export_config(conn, now=now)
     assert exported["catalog_sources"] == {"cat-a": False}
     assert exported["allowlist"] == [{"value": "8.8.8.8", "note": "dns", "mine": False}]
