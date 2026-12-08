@@ -220,6 +220,17 @@ _MIGRATIONS: tuple[str, ...] = (
     );
     PRAGMA user_version = 13;
     """,
+    # How the key an imported custom Source still needs is sent (#224), never a secret:
+    # an export then keeps the key entry until the operator adds the key. The same
+    # WARNING as ``source_keys`` applies to a rebuild of ``sources``.
+    """
+    CREATE TABLE wanted_source_keys (
+        source_id TEXT PRIMARY KEY REFERENCES sources (id) ON DELETE CASCADE,
+        send_as TEXT NOT NULL CHECK (send_as IN ('header', 'query')),
+        name TEXT NOT NULL
+    );
+    PRAGMA user_version = 14;
+    """,
 )
 
 SCHEMA_VERSION = len(_MIGRATIONS)

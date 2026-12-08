@@ -67,6 +67,7 @@ def set_source_key(
             "UPDATE sources SET disabled_reason = NULL WHERE id = ? AND disabled_reason = ?",
             (source_id, NEEDS_KEY_REASON),
         )
+        forget_wanted_key(conn, source_id)
         _forget_validators(conn, source_id)
 
 
@@ -126,9 +127,36 @@ def key_summary(conn: sqlite3.Connection, source_id: str) -> KeySummary | None:
     return key_summaries(conn).get(source_id)
 
 
-def mark_needs_key(conn: sqlite3.Connection, source_id: str) -> None:
-    """Disable a Source that needs a key it does not have, saying why."""
+def key_specs(conn: sqlite3.Connection) -> dict[str, tuple[SendAs, str]]:
+    """How each Source's key is sent, by Source id: ``(send_as, name)``, never a secret.
+
+    Covers the Sources with a key and those an import left waiting for one, so a
+    configuration export keeps the key entry either way.
+    """
+    specs: dict[str, tuple[SendAs, str]] = {
+        row["source_id"]: (row["send_as"], row["name"])
+        for row in conn.execute("SELECT source_id, send_as, name FROM wanted_source_keys")
+    }
+    for source_id, summary in key_summaries(conn).items():
+        specs[source_id] = (summary.send_as, summary.name)
+    return specs
+
+
+def mark_needs_key(conn: sqlite3.Connection, source_id: str, send_as: SendAs, name: str) -> None:
+    """Disable a Source that needs a key it does not have, saying why.
+
+    Remembers how the key is sent until :func:`set_source_key` adds it.
+    """
     conn.execute(
         "UPDATE sources SET enabled = 0, disabled_reason = ? WHERE id = ?",
         (NEEDS_KEY_REASON, source_id),
     )
+    conn.execute(
+        "INSERT OR REPLACE INTO wanted_source_keys (source_id, send_as, name) VALUES (?, ?, ?)",
+        (source_id, send_as, name),
+    )
+
+
+def forget_wanted_key(conn: sqlite3.Connection, source_id: str) -> None:
+    """The Source no longer waits for a key (it has one, or an import dropped the entry)."""
+    conn.execute("DELETE FROM wanted_source_keys WHERE source_id = ?", (source_id,))

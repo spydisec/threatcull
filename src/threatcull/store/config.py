@@ -42,7 +42,12 @@ from threatcull.store.outputs import (
     update_output,
 )
 from threatcull.store.settings import INT_BOUNDS, load_settings, save_settings
-from threatcull.store.source_keys import get_source_key, key_summaries, mark_needs_key
+from threatcull.store.source_keys import (
+    forget_wanted_key,
+    get_source_key,
+    key_specs,
+    mark_needs_key,
+)
 from threatcull.store.sources import (
     add_custom_source,
     list_sources,
@@ -71,7 +76,7 @@ _HEADER = (
 def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
     sources = list_sources(conn)
     hashes = feed_token_hashes(conn)
-    keys = key_summaries(conn)
+    keys = key_specs(conn)
     return {
         "threatcull_config": CONFIG_VERSION,
         "exported_at": ts(now),
@@ -92,9 +97,9 @@ def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
                 "json_keys": list(s.json_keys),
                 "enabled": s.enabled,
                 # How the key is sent, never the key: the import marks the Source as
-                # needing one.
+                # needing one. A Source still waiting for its key keeps the entry.
                 **(
-                    {"key": {"send_as": keys[s.id].send_as, "name": keys[s.id].name}}
+                    {"key": {"send_as": keys[s.id][0], "name": keys[s.id][1]}}
                     if s.id in keys
                     else {}
                 ),
@@ -395,8 +400,10 @@ def _apply_sources(
         result.applied.append(f"{verb} custom Source {custom.id}")
         # The import never sets, changes or removes a key. A Source that needs one it
         # does not have stays disabled until the operator adds it.
-        if custom.key is not None and get_source_key(conn, custom.id) is None:
-            mark_needs_key(conn, custom.id)
+        if custom.key is None:
+            forget_wanted_key(conn, custom.id)
+        elif get_source_key(conn, custom.id) is None:
+            mark_needs_key(conn, custom.id, custom.key.send_as, custom.key.name)
             result.skipped.append(
                 f"custom Source {custom.id} needs its key ({custom.key.send_as} "
                 f"{custom.key.name}): add it on the Sources page or with "

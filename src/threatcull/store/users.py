@@ -70,25 +70,36 @@ def create_user(conn: sqlite3.Connection, username: str, password: str, *, now: 
 
 
 def verify_user(conn: sqlite3.Connection, username: str, password: str) -> bool:
-    """True only for a known user with the right password.
+    """True only for a known user with the right password."""
+    return login_fingerprint(conn, username, password) is not None
 
-    An unknown username still costs one Argon2 verify (against a dummy hash), so
-    response time does not reveal which usernames exist.
+
+def login_fingerprint(conn: sqlite3.Connection, username: str, password: str) -> str | None:
+    """The fingerprint of the hash ``password`` matched, or None when it matched nothing.
+
+    A login stores this in its session. It comes from the hash that was verified, not
+    from a second read: a password reset during the slow Argon2 check then ends the
+    session, as any reset does. An unknown username still costs one Argon2 verify
+    (against a dummy hash), so response time does not reveal which usernames exist.
     """
     row = conn.execute("SELECT password_hash FROM users WHERE username = ?", (username,)).fetchone()
     stored: str = row["password_hash"] if row is not None else _dummy_hash()
     try:
         _HASHER.verify(stored, password)
     except (VerificationError, InvalidHashError):
-        return False
+        return None
     if row is None:  # someone guessed the dummy password; still no such user
-        return False
+        return None
     if _HASHER.check_needs_rehash(stored):
-        conn.execute(
-            "UPDATE users SET password_hash = ? WHERE username = ?",
-            (_HASHER.hash(password), username),
+        rehashed = _HASHER.hash(password)
+        # Only replace the hash that was verified: a reset that landed meanwhile wins.
+        updated = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE username = ? AND password_hash = ?",
+            (rehashed, username, stored),
         )
-    return True
+        if updated.rowcount:
+            return _fingerprint(rehashed)
+    return _fingerprint(stored)
 
 
 def count_users(conn: sqlite3.Connection) -> int:

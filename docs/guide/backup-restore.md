@@ -25,7 +25,8 @@ A custom Source with a key appears with a `key` entry that says how ThreatCull s
 (header or query parameter, and its name), without the key. Importing the file never changes a
 key ThreatCull already stores. On a fresh install, such a Source stays disabled until you add its
 key again on the Sources page or with `threatcull sources set-key` (see
-[Private feeds](sources.md#private-feeds)), then enable it.
+[Private feeds](sources.md#private-feeds)), then enable it. Until then, an export from that
+install keeps the Source's `key` entry, so the next import asks for the key too.
 
 To restore on a fresh install, start it once so the `admin` user exists. If API tokens belonged to
 users other than `admin`, create those users too. Then import the file with `--restore-tokens`:
