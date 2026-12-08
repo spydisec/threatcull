@@ -35,7 +35,7 @@
     </aside>
     <main id="main" tabindex="-1">
       {% if flash %}
-      <p class="flash" role="status">{{ flash }}</p>
+      <p class="flash{% if flash_tone == "warn" %} flash-warn{% endif %}" role="status">{{ flash }}</p>
       {% endif %}
       {% block content %}
       <h1>ThreatCull</h1>
@@ -46,7 +46,7 @@
   {% else %}
   <main class="main-anon" id="main" tabindex="-1">
     {% if flash %}
-    <p class="flash" role="status">{{ flash }}</p>
+    <p class="flash{% if flash_tone == "warn" %} flash-warn{% endif %}" role="status">{{ flash }}</p>
     {% endif %}
     {{ self.content() }}
   </main>

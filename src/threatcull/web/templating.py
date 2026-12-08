@@ -25,7 +25,7 @@ from threatcull.tiers import TIERS
 from threatcull.web.csrf import CSRF_FORM_FIELD
 from threatcull.web.dashboard import CATEGORY_LABELS
 from threatcull.web.feed_urls import feed_url
-from threatcull.web.session import csrf_token, pop_flash, session_user
+from threatcull.web.session import csrf_token, pop_flash, pop_flash_tone, session_user
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
@@ -192,6 +192,7 @@ def render(
         "user": session_user(request),
         "csrf": csrf_token(request),
         "flash": pop_flash(request),
+        "flash_tone": pop_flash_tone(request),
     }
     page.update(context or {})
     return templates.TemplateResponse(request, name, page, status_code=status_code, headers=headers)
