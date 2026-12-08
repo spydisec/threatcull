@@ -23,6 +23,21 @@ Rotate token and Remove key now ask for a confirm tick.
 
 ### Fixed
 
+- 🚦 **Enabling a Source follows the same rules everywhere.** The CLI, the API and a config
+  import no longer enable a Source the Catalog dropped, or a custom Source still waiting for its
+  key: the API answers `409`, the CLI exits `1` and the import lists it as skipped. Disabling a
+  dropped Source keeps its reason, and the Sources page hides Enable until the key is added.
+  `threatcull sources list` marks each Source that waits for a key.
+- 🔐 **`threatcull fetch` and `compile` refuse to run next to `serve`,** as `run` does, so a
+  manual Compile can't write the same Output files as a scheduled one. Use Run now or Force
+  Compile on the Runs page while ThreatCull runs.
+- 🏠 **A config import keeps My network.** An allowlist entry that is already listed gets the
+  My network flag from the file, and keeps its note.
+- 🧩 **A custom Source is checked the same way on every path.** The CLI refuses a blank name, and
+  a config import files an allowlist Source as infrastructure, as the web form does.
+- 💬 **Clearer import and API answers.** A config import that skips an Output names the ways to
+  replace it, since the Outputs page can't edit one. `POST /api/v1/allowlist/detect` with
+  `public_ip=true` returns `public_ip`, or `null` when the lookup failed.
 - 🖥️ **Pages update when a run finishes.** The Runs page swaps in its History, last-run block
   and Force Compile card, and the Dashboard refreshes its header and tiles, without a reload.
   The Force Compile card stays closed while a run is going and says when nothing is blocked.
