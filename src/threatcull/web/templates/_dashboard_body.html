@@ -1,7 +1,8 @@
 {# The whole dashboard. htmx swaps a fresh copy in every minute (/partials/dashboard),
-   and the Chart.js island redraws the charts from #chart-data after each swap. #}
+   and as soon as the status line reports a finished run (run-finished). The Chart.js
+   island redraws the charts from #chart-data after each swap. #}
 {% from "_ui.html" import pill %}
-<div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every 60s" hx-swap="outerHTML">
+<div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every 60s, run-finished from:body" hx-swap="outerHTML">
 
 <header class="card dash-head">
   <div>

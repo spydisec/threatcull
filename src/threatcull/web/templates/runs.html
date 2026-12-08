@@ -2,21 +2,29 @@
 {% from "_ui.html" import pill, counts %}
 {% block title %}Runs · ThreatCull{% endblock %}
 {% block content %}
+{%- set force_error = force_error if force_error is defined else none -%}
+{%- set blocked = last_compile_status == "blocked" -%}
 <h1>Runs</h1>
+{# The status line fires run-finished when a run ends: fetch this page again and
+   swap in the parts that depend on it (the search toolbar stays as it is). #}
+<div hidden hx-get="/runs" hx-trigger="run-finished from:body" hx-select-oob="#run-result,#force-compile,#runs-count,#runs-history" hx-swap="none"></div>
 
 <section class="card">
   <h2>Run now</h2>
   {% include "_status.html" %}
+  <div id="run-result">
   {% if last_result and not running %}
   <dl class="stats">
+    {% if last_result.trigger == "run_now" or last_result.fetched or last_result.failed_sources %}
     <dt>Sources fetched</dt>
     <dd>{{ last_result.fetched }}</dd>
     <dt>Failed Sources</dt>
     <dd>{{ last_result.failed_sources|join(", ") if last_result.failed_sources else "none" }}</dd>
+    {% endif %}
     <dt>Counts</dt>
     <dd>{{ counts(last_result.counts) if last_result.counts else "none" }}</dd>
     {% for reason in last_result.reasons %}
-    <dt>Guard</dt>
+    <dt>{{ "Guard overridden" if last_result.status == "ok" else "Guard" }}</dt>
     <dd>{{ reason }}</dd>
     {% endfor %}
     {% if last_result.error %}
@@ -25,6 +33,7 @@
     {% endif %}
   </dl>
   {% endif %}
+  </div>
   <div class="row">
     <form method="post" action="/runs/now">
       {{ csrf_input() }}
@@ -34,15 +43,19 @@
   </div>
 </section>
 
-<details class="card danger" id="force-compile"{% if (force_error is defined and force_error) or (last_compile_status is defined and last_compile_status == "blocked") %} open{% endif %}>
+<details class="card danger" id="force-compile"{% if force_error or (blocked and not running) %} open{% endif %}>
   <summary>Force Compile</summary>
+  {% if blocked %}
   <p>A Compile blocked by the Shrink Guard keeps the previous Outputs. Force one to publish anyway (no Fetch).</p>
-  {% if force_error is defined and force_error %}
-  <p class="error">{{ force_error }}</p>
+  {% else %}
+  <p>Nothing is blocked right now. A forced Compile rebuilds the Outputs without a Fetch and skips the Shrink Guard.</p>
+  {% endif %}
+  {% if force_error %}
+  <p class="error" id="force-error">{{ force_error }}</p>
   {% endif %}
   <form class="row" method="post" action="/runs/compile-force">
     {{ csrf_input() }}
-    <label class="check"><input type="checkbox" name="confirm" value="true" required> I understand this publishes Outputs the guard blocked</label>
+    <label class="check"><input type="checkbox" name="confirm" value="true" required{% if force_error %} autofocus aria-invalid="true" aria-describedby="force-error"{% endif %}> {% if blocked %}I understand this publishes Outputs the guard blocked{% else %}I understand this skips the Shrink Guard{% endif %}</label>
     <button type="submit" class="btn-danger">Force Compile</button>
   </form>
 </details>
@@ -50,15 +63,19 @@
 <section class="card">
   <div class="card-head">
     <h2>History</h2>
-    <span class="muted">The last {{ runs|length }} Runs.</span>
+    <span class="muted" id="runs-count">{% if runs | length == 1 %}The last Run.{% else %}The last {{ runs | length }} Runs.{% endif %}</span>
   </div>
   {% if runs %}
   <div class="table-tools" data-filter-for="runs-table" hidden>
     <input type="search" data-filter-text placeholder="Search Runs  ( / )" aria-label="Search Runs">
-    <select data-filter-state aria-label="Show"><option value="">All</option><option value="fetch">Fetches</option><option value="compile">Compiles</option><option value="ok">ok</option><option value="failed">failed</option><option value="blocked">blocked</option></select>
+    <select data-filter-state aria-label="Show"><option value="">All</option><option value="fetch">Fetches</option><option value="compile">Compiles</option><option value="ok">ok</option><option value="not_modified">unchanged</option><option value="failed">failed</option><option value="blocked">blocked</option><option value="running">running</option></select>
     <span class="muted" data-filter-count aria-live="polite"></span>
+    <span class="muted" data-filter-empty hidden>No Runs match.</span>
   </div>
-  <div class="table-wrap">
+  {% endif %}
+  <div id="runs-history">
+  {% if runs %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Run history">
   <table class="table table-stack" id="runs-table">
     <thead>
       <tr>
@@ -68,10 +85,11 @@
     </thead>
     <tbody>
       {% for run in runs %}
+      {% set source_name = source_names.get(run.source_id) if run.source_id else none %}
       <tr data-state="{{ run.type }} {{ run.status }}">
         <td><span class="badge">{{ run.type }}</span></td>
-        <td class="nowrap mono">{{ run.source_id or "" }}</td>
-        <td>{{ pill(run.status) }}</td>
+        <td>{% if source_name and source_name != run.source_id %}{{ source_name }}<div class="sub mono">{{ run.source_id }}</div>{% else %}<span class="mono">{{ run.source_id or "" }}</span>{% endif %}</td>
+        <td>{{ pill(run.status) }}{% if run.status == "not_modified" %}<div class="sub">unchanged upstream</div>{% endif %}</td>
         <td class="nowrap" data-label="Started">{{ run.started_at | when }}</td>
         <td class="nowrap" data-label="Finished">{{ run.finished_at | when("running") }}</td>
         <td data-label="Took">
@@ -90,5 +108,6 @@
   {% else %}
   <p>No Runs yet.</p>
   {% endif %}
+  </div>
 </section>
 {% endblock %}

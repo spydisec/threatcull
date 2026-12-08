@@ -18,13 +18,23 @@ from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
 
+# htmx stops polling when a response has this status (and still swaps the body).
+HTMX_STOP_POLLING = 286
+
+# The event the status line fires (HX-Trigger) when a run finished since the page
+# rendered it; the dashboard body and the Runs page listen for it to refresh.
+RUN_FINISHED_EVENT = "run-finished"
+
 
 @router.get("/partials/dashboard")
 def dashboard_fragment(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-    user: Annotated[str, Depends(require_user)],
 ) -> Response:
+    """The dashboard body, swapped in every minute; an expired session gets the
+    one-line notice (as the status line does), never the login page."""
+    if current_user(request, conn) is None:
+        return render_fragment(request, "_session_expired.html", status_code=HTMX_STOP_POLLING)
     return render_fragment(
         request, "_dashboard_body.html", build_dashboard(conn, web_services(request), utcnow())
     )
@@ -39,20 +49,23 @@ def dashboard(
     return render(request, "dashboard.html", build_dashboard(conn, web_services(request), utcnow()))
 
 
-# htmx stops polling when a response has this status (and still swaps the body).
-HTMX_STOP_POLLING = 286
-
-
 @router.get("/partials/status")
 def status_fragment(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    seen: int | None = None,
 ) -> Response:
     """Run status for the dashboard; while a run is going it re-polls itself every 3 s.
 
     An expired session gets a one-line notice (status 286, so htmx stops
     polling) instead of the login page being swapped into the dashboard.
+    ``seen`` is the newest Run id the page showed (0 while a run was going): once
+    idle with a newer Run, the response fires ``run-finished`` so the page refreshes.
     """
     if current_user(request, conn) is None:
         return render_fragment(request, "_session_expired.html", status_code=HTMX_STOP_POLLING)
-    return render_fragment(request, "_status.html", run_status_context(conn, web_services(request)))
+    context = run_status_context(conn, web_services(request))
+    response = render_fragment(request, "_status.html", context)
+    if seen is not None and not context["running"] and context["latest_run_id"] > seen:
+        response.headers["HX-Trigger"] = RUN_FINISHED_EVENT
+    return response

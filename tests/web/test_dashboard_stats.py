@@ -175,7 +175,7 @@ def test_dashboard_fragment_is_only_the_dashboard_body(client: TestClient, logge
     assert response.status_code == 200
     assert "<html" not in response.text
     assert 'id="dashboard-body"' in response.text
-    assert 'hx-trigger="every 60s"' in response.text
+    assert 'hx-trigger="every 60s, run-finished from:body"' in response.text
 
 
 def test_a_blocked_compile_explains_itself_and_links_to_force_compile(

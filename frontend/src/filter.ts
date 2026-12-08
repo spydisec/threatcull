@@ -2,7 +2,7 @@
 // Table search. A toolbar marked data-filter-for="<table id>" stays hidden
 // until this runs, so pages without JavaScript show the full table and no
 // dead controls. Rows can carry data-state="enabled failed ..." for the
-// optional state dropdown.
+// optional state dropdown, and a [data-filter-empty] note shows when no row matches.
 
 const normalise = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -12,6 +12,7 @@ function apply(toolbar: HTMLElement): void {
   const text = toolbar.querySelector<HTMLInputElement>("[data-filter-text]");
   const state = toolbar.querySelector<HTMLSelectElement>("[data-filter-state]");
   const count = toolbar.querySelector<HTMLElement>("[data-filter-count]");
+  const empty = toolbar.querySelector<HTMLElement>("[data-filter-empty]");
   const words = normalise(text?.value ?? "").split(" ").filter(Boolean);
   const wanted = state?.value ?? "";
 
@@ -25,6 +26,7 @@ function apply(toolbar: HTMLElement): void {
     row.hidden = !visible;
     if (visible) shown += 1;
   }
+  if (empty) empty.hidden = shown > 0 || rows.length === 0;
   if (count) {
     count.textContent =
       words.length || wanted ? `${shown} of ${rows.length}` : `${rows.length} total`;

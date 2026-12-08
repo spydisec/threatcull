@@ -5,9 +5,11 @@ import { initCopy } from "./copy";
 import { initCsrf } from "./csrf";
 import { initElapsed } from "./elapsed";
 import { initFilters } from "./filter";
+import { initRefresh } from "./refresh";
 
 initCsrf();
 initCopy();
 initFilters();
 initCharts();
 initElapsed();
+initRefresh();

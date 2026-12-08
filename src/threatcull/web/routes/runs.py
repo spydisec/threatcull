@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from starlette.responses import RedirectResponse, Response
 
 from threatcull.store.runs import last_run, recent_runs
+from threatcull.store.sources import list_sources
 from threatcull.web.deps import check_csrf, get_conn, require_user
 from threatcull.web.services import web_services
 from threatcull.web.session import flash
@@ -38,6 +39,7 @@ def _runs_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
     return {
         "runs": recent_runs(conn, RUNS_PAGE_LIMIT),
         "last_compile_status": last_compile.status if last_compile else None,
+        "source_names": {source.id: source.name for source in list_sources(conn)},
         **run_status_context(conn, web_services(request)),
     }
 
