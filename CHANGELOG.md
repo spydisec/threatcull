@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-08
+
+UI fixes from a browser audit of every page (#229). No migration. The allowlist page now refuses a
+value that is already on the allowlist instead of replacing its note; the API and CLI still
+replace it. Rotate token and Remove key now ask for a confirm tick.
+
 ### Fixed
 
 - 🖥️ **Pages update when a run finishes.** The Runs page swaps in its History, last-run block
@@ -832,7 +838,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.2...HEAD
+[2.9.2]: https://github.com/spydisec/threatcull/compare/v2.9.1...v2.9.2
 [2.9.1]: https://github.com/spydisec/threatcull/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/spydisec/threatcull/compare/v2.8.2...v2.9.0
 [2.8.2]: https://github.com/spydisec/threatcull/compare/v2.8.1...v2.8.2
