@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% from "_ui.html" import copy_field %}
+{# The store's messages start in lower case, for the command line. A message that starts
+   with a key from the file, such as "outputs.0.name:", keeps it as written. #}
+{% macro sentence(text) -%}
+{%- if ":" in text.split(" ", 1)[0] %}{{ text }}{% else %}{{ text[:1] | upper }}{{ text[1:] }}{% endif -%}
+{%- endmacro %}
 {% block title %}Settings · ThreatCull{% endblock %}
 {% block content %}
 <h1>Settings</h1>
@@ -26,11 +31,12 @@
     Saving changes only the values you edit, and starts no Compile: the next Compile uses the new values. The Sources page and the
     dashboard mark Stale and frozen Sources with them at once.</p>
   {% if pipeline_error is defined and pipeline_error %}
-  <p class="error" role="alert">{{ pipeline_error }}</p>
+  <p class="error" role="alert" id="pipeline-error">{{ pipeline_error }}</p>
   {% endif %}
   {% macro number_field(name, label, help, low, high) %}
     <label>{{ label }}
-      <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required>
+      {% set invalid = pipeline_error_field is defined and pipeline_error_field == name %}
+      <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required{% if invalid %} aria-invalid="true" aria-describedby="pipeline-error" autofocus{% endif %}>
       {# What the page showed: the route saves only the fields whose value differs. #}
       <input type="hidden" name="orig_{{ name }}" value="{{ pipeline_orig[name] }}">
       <span>{{ help }}</span>
@@ -86,7 +92,7 @@
           <form method="post" action="/settings/api-tokens/revoke">
             {{ csrf_input() }}
             <input type="hidden" name="name" value="{{ token.name }}">
-            <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
+            <label><input type="checkbox" name="confirm" value="true" required aria-label="Confirm revoking API token {{ token.name }}"> Confirm</label>
             <button type="submit" class="btn-small" aria-label="Revoke API token {{ token.name }}">Revoke</button>
           </form>
           {% else %}
@@ -118,11 +124,33 @@
   <p>Settings, Source choices, custom Sources, the allowlist (including your network) and
     Output definitions, plus the hashes of your Feed Tokens and API tokens. No passwords, raw tokens or threat data.</p>
   <p><a class="button btn-secondary" href="/settings/export" download>Export configuration</a></p>
-  <h3>Import</h3>
+  <h3 id="import">Import</h3>
   {% if import_error is defined and import_error %}
-  <p class="error" role="alert">{{ import_error }}</p>
+  <p class="error" role="alert">{{ sentence(import_error) }}</p>
   {% endif %}
-  <form class="form-row" method="post" action="/settings/import" enctype="multipart/form-data">
+  {% if import_result is defined and import_result %}
+  <div class="import-result" role="status">
+    {% if import_result.new_feed_tokens %}
+    <div class="notice notice-warn">
+      <p><strong>Copy these now: each new Feed Token is shown once, and refreshing this page won't show them again.</strong></p>
+      {% for name, token in import_result.new_feed_tokens.items() %}
+      <p>New Feed Token for {{ name }}:
+        {{ copy_field("new-feed-token-" ~ loop.index, token, "New Feed Token for " ~ name) }}</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% for lines, extra in [(import_result.restored, ""), (import_result.applied, ""), (import_result.skipped, " skipped")] if lines %}
+    <ul class="result-list{{ extra }}">{% for line in lines %}<li>{{ sentence(line) }}</li>{% endfor %}</ul>
+    {% endfor %}
+    {% if not import_result.applied and not import_result.restored and not import_result.skipped %}
+    <p class="muted">Nothing to change: this install already matches the file.</p>
+    {% endif %}
+    {% if feeds_empty_note is defined and feeds_empty_note %}
+    <p class="muted">{{ feeds_empty_note }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  <form class="form-row" method="post" action="/settings/import#import" enctype="multipart/form-data">
     {{ csrf_input() }}
     <label>A ThreatCull .yaml file, up to 1 MiB
       <input type="file" name="file" accept=".yaml,.yml,application/yaml,text/yaml" required>
@@ -137,32 +165,5 @@
     The restore box brings back Feed Tokens; tick it only for a file you exported from your own install: with it, the file's
     feed URLs work on this install, and a file from someone else would let them read your feeds.
     API tokens are restored only on the command line: <code>threatcull config import --restore-tokens</code>.</p>
-  {% if import_result is defined and import_result %}
-  <div class="import-result" role="status">
-    {% if import_result.new_feed_tokens %}
-    <div class="notice notice-warn">
-      <p><strong>Copy these now: each new Feed Token is shown once.</strong></p>
-      {% for name, token in import_result.new_feed_tokens.items() %}
-      <p>New Feed Token for {{ name }}: <code>{{ token }}</code></p>
-      {% endfor %}
-    </div>
-    {% endif %}
-    {% if import_result.restored %}
-    <ul class="result-list">{% for line in import_result.restored %}<li>{{ line }}</li>{% endfor %}</ul>
-    {% endif %}
-    {% if import_result.applied %}
-    <ul class="result-list">{% for line in import_result.applied %}<li>{{ line }}</li>{% endfor %}</ul>
-    {% endif %}
-    {% if import_result.skipped %}
-    <ul class="result-list skipped">{% for line in import_result.skipped %}<li>{{ line }}</li>{% endfor %}</ul>
-    {% endif %}
-    {% if not import_result.applied and not import_result.restored and not import_result.skipped %}
-    <p class="muted">Nothing to change: this install already matches the file.</p>
-    {% endif %}
-    {% if feeds_empty_note is defined and feeds_empty_note %}
-    <p class="muted">{{ feeds_empty_note }}</p>
-    {% endif %}
-  </div>
-  {% endif %}
 </section>
 {% endblock %}

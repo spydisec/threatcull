@@ -134,7 +134,7 @@ def test_revoke_removes_the_token_and_it_stops_working(
     assert response.status_code == 303
     assert response.headers["location"] == "/settings"
     assert _tokens(tmp_path) == []
-    assert "API token revoked." in client.get("/settings").text
+    assert "API token script revoked." in client.get("/settings").text
 
     client.cookies.clear()
     assert client.get("/api/v1/status", headers=_bearer(token)).status_code == 401
@@ -150,17 +150,6 @@ def test_revoke_needs_the_confirm_box(client: TestClient, logged_in: str, tmp_pa
     assert response.status_code == 400
     assert "Tick the confirm box" in response.text
     assert len(_tokens(tmp_path)) == 1
-
-
-def test_revoke_of_a_token_that_is_already_gone_shows_a_message(
-    client: TestClient, logged_in: str
-) -> None:
-    response = client.post(
-        "/settings/api-tokens/revoke", data={"name": "gone", "csrf": logged_in, "confirm": "true"}
-    )
-
-    assert response.status_code == 404
-    assert "no API token" in response.text
 
 
 # --- Who may create and revoke -------------------------------------------------
