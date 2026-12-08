@@ -132,15 +132,27 @@ class SourceChange:
 
 
 def source_changes(fetches: Sequence[Run], names: Mapping[str, str]) -> list[SourceChange]:
-    """The newest Fetch of each Source in ``names`` (``fetches`` newest first)."""
+    """The newest Fetch of each Source in ``names`` (``fetches`` newest first).
+
+    A ``not_modified`` Fetch confirms the list the Fetch before it brought, so an
+    ``ok`` Fetch right before it (any number of unchanged Fetches back) shows instead.
+    """
     newest: dict[str, SourceChange] = {}
+    settled: set[str] = set()
     for run in fetches:
         source_id = run.source_id
-        if source_id is not None and source_id in names and source_id not in newest:
-            counts = run.fetch_counts
-            newest[source_id] = SourceChange(
-                names[source_id], run.status, counts.added, counts.removed, run.finished_at
-            )
+        if source_id is None or source_id not in names or source_id in settled:
+            continue
+        if source_id in newest and run.status != "ok":
+            if run.status != "not_modified":
+                settled.add(source_id)
+            continue
+        counts = run.fetch_counts
+        newest[source_id] = SourceChange(
+            names[source_id], run.status, counts.added, counts.removed, run.finished_at
+        )
+        if run.status != "not_modified":
+            settled.add(source_id)
     return sorted(newest.values(), key=lambda c: (-(c.added + c.removed), c.name))
 
 
@@ -188,13 +200,14 @@ def _series(points: Sequence[tuple[Run, CompileStats]], label: str) -> dict[str,
         return stats.kept(kind) if stats.kinds else None
 
     ip = [kept(stats, "ip") for _, stats in points]
+    domain = [kept(stats, "domain") for _, stats in points]
     high = [stats.tiers.get("high", 0) for _, stats in points]
     return {
         "labels": [label_for(run.started_at, label) for run, _ in points],
         "ip": ip,
-        "domain": [kept(stats, "domain") for _, stats in points],
+        "domain": domain,
         "high": high,
-        "delta": {"ip": _delta(ip), "high": _delta(high)},
+        "delta": {"ip": _delta(ip), "domain": _delta(domain), "high": _delta(high)},
     }
 
 
@@ -268,7 +281,12 @@ def build_dashboard(
         (hit.value, ", ".join(names.get(sid, sid) for sid in hit.source_ids))
         for hit in (home_compile.home_hits if home_compile else ())
     ]
-    history = compile_history(conn, since=ts(now - timedelta(days=30)))
+    # A blocked Compile published nothing: the numbers show what devices are served.
+    history = [
+        run
+        for run in compile_history(conn, since=ts(now - timedelta(days=30)))
+        if run.status == "ok"
+    ]
     stats = history[-1].compile_stats if history else None
     outputs = list_outputs(conn)
     context: dict[str, Any] = {

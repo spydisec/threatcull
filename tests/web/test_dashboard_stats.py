@@ -96,7 +96,7 @@ def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
     assert data["categories"]["values"] == [3, 1]
     assert data["day"]["labels"] == ["09:00", "11:00"]
     assert data["day"]["ip"] == [6, 6]
-    assert data["day"]["delta"] == {"ip": 0, "high": 0}
+    assert data["day"]["delta"] == {"ip": 0, "domain": 0, "high": 0}
     assert data["month"]["labels"] == ["Sep 20", "Sep 25"]
 
 
