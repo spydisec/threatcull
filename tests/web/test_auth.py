@@ -4,8 +4,10 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 import pytest
+from argon2 import PasswordHasher
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
@@ -434,7 +436,7 @@ def test_password_verifications_never_exceed_the_concurrency_bound(
     active = 0
     peak = 0
 
-    def slow_verify(conn: object, username: str, password: str) -> bool:
+    def slow_verify(conn: object, username: str, password: str) -> str | None:
         nonlocal active, peak
         with lock:
             active += 1
@@ -442,9 +444,9 @@ def test_password_verifications_never_exceed_the_concurrency_bound(
         time.sleep(0.05)
         with lock:
             active -= 1
-        return False
+        return None
 
-    monkeypatch.setattr(auth, "verify_user", slow_verify)
+    monkeypatch.setattr(auth, "login_fingerprint", slow_verify)
     app = create_app(tmp_path, start_scheduler=False)
     replace_services(app, login_limiter=LoginRateLimiter(max_failures=1000))
     clients = [TestClient(app) for _ in range(16)]
@@ -558,3 +560,31 @@ def test_ipv4_and_non_address_keys_are_counted_as_they_are() -> None:
     assert not limiter.try_begin("192.0.2.1")
     assert limiter.try_begin("unknown")
     assert not limiter.try_begin("unknown")
+
+
+def test_a_reset_during_the_login_check_ends_that_login(
+    client: TestClient, admin: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The password changes while Argon2 checks the old one. The session must carry the
+    # fingerprint of the hash that was checked, so the reset still ends it.
+    class ResetDuringVerify(PasswordHasher):
+        def verify(self, hash: str | bytes, password: str | bytes) -> Literal[True]:
+            result = super().verify(hash, password)
+            monkeypatch.setattr(users, "_HASHER", PasswordHasher())
+            conn = open_database(tmp_path)
+            try:
+                users.set_password(conn, ADMIN_USER, "a brand new password")
+            finally:
+                conn.close()
+            return result
+
+    monkeypatch.setattr(users, "_HASHER", ResetDuringVerify())
+    token = csrf_from(client.get("/login").text)
+    client.post(
+        "/login",
+        data={"username": ADMIN_USER, "password": ADMIN_PASSWORD, "csrf": token},
+        follow_redirects=False,
+    )
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/login")
