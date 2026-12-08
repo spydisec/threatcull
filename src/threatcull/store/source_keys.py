@@ -133,13 +133,18 @@ def key_specs(conn: sqlite3.Connection) -> dict[str, tuple[SendAs, str]]:
     Covers the Sources with a key and those an import left waiting for one, so a
     configuration export keeps the key entry either way.
     """
-    specs: dict[str, tuple[SendAs, str]] = {
-        row["source_id"]: (row["send_as"], row["name"])
-        for row in conn.execute("SELECT source_id, send_as, name FROM wanted_source_keys")
-    }
+    specs = wanted_keys(conn)
     for source_id, summary in key_summaries(conn).items():
         specs[source_id] = (summary.send_as, summary.name)
     return specs
+
+
+def wanted_keys(conn: sqlite3.Connection) -> dict[str, tuple[SendAs, str]]:
+    """How the key is sent for each Source an import left waiting for one, by Source id."""
+    return {
+        row["source_id"]: (row["send_as"], row["name"])
+        for row in conn.execute("SELECT source_id, send_as, name FROM wanted_source_keys")
+    }
 
 
 def mark_needs_key(conn: sqlite3.Connection, source_id: str, send_as: SendAs, name: str) -> None:

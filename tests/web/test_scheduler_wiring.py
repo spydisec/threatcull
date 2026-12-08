@@ -123,7 +123,7 @@ def test_enabling_a_never_fetched_source_shows_when_it_is_fetched(
     assert row.status_code == 200
     assert "never fetched" in row.text
     assert "First fetch at <time" in row.text
-    assert "or click Run now" in row.text
+    assert 'or use <a href="/runs">Run now</a>' in row.text
     # Not fetched straight away: the job waits for the regular schedule.
     run_at = _scheduler(scheduled_client).next_fetch_times()["c"]
     assert run_at >= utcnow() + timedelta(minutes=50)  # an hour minus jitter, not seconds

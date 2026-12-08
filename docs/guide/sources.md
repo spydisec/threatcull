@@ -39,7 +39,9 @@ New Sources and corrections reach you between releases:
   `threatcull catalog update --file catalog.yaml`.
 
 An update adds new Sources **disabled**, refreshes the details of existing ones and disables
-Sources the Catalog no longer lists. ThreatCull keeps the update across restarts and uses whichever
+Sources the Catalog no longer lists. The Sources page offers no Enable for a Source the Catalog
+dropped: the next Catalog sync would disable it again. To keep using its feed, add it as your own
+list. ThreatCull keeps the update across restarts and uses whichever
 Catalog has the higher revision: the saved update or the one in a newer release.
 
 To suggest a Source for the Catalog, see [Suggest a Source](../CATALOG.md#suggest-a-source).
@@ -113,8 +115,8 @@ On the **Sources** page, open **Add your own list**, then **Advanced**, and fill
 Enter the URL without the key. For a query parameter, ThreatCull adds `name=<key>` to the URL at
 each download, and refuses a URL that already has a parameter with that name.
 
-To add a key to a custom Source you added earlier, open **Add a key** under its Feed link. The
-same place replaces or removes the key. After you save a key, the page shows only how ThreatCull
+To add a key to a custom Source you added earlier, open **No key** under its Feed link. The
+same place replaces the key, or removes it once you tick **Confirm**. After you save a key, the page shows only how ThreatCull
 sends it and, for a key of 16 characters or more, its last 4 characters.
 
 On the command line, the key comes from a prompt, or from one line of standard input with
