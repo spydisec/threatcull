@@ -15,7 +15,7 @@ services:
       # - TZ=Australia/Melbourne
     restart: unless-stopped
     # On a small host (a Raspberry Pi), cap memory so a very large list can't make
-    # the whole machine unresponsive. See "Sizing" in the README.
+    # the whole machine unresponsive. See https://threatcull.com/docs/sizing/
     # mem_limit: 1g
     # ThreatCull runs as a non-root user on an unprivileged port: it needs no
     # Linux capabilities and never gains privileges.

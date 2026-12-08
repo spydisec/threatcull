@@ -97,7 +97,8 @@ device at its first feed URL.
   [Upgrade](https://threatcull.com/docs/upgrade/),
   [Back up and restore](https://threatcull.com/docs/backup-restore/),
   [Security](https://threatcull.com/docs/security/)
-- Automate it: [API](https://threatcull.com/docs/api/)
+- Automate it: [API](https://threatcull.com/docs/api/),
+  [Commands](https://threatcull.com/docs/commands/)
 
 The same pages live in [docs/guide/](docs/guide/) and change in the same pull request as the code.
 ## Development

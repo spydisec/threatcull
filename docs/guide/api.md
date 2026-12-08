@@ -44,6 +44,9 @@ docker exec threatcull threatcull api-token revoke monitoring
 Without a token, or with an invalid one, the API answers `401 {"detail": "authentication required"}`.
 Requests that use a token don't need the web UI's CSRF token.
 
+A malformed body or parameter answers `422`: an unknown field or an empty `value` in a body, a
+`limit` outside 1 to 200, or a `q` longer than 512 characters.
+
 ## Endpoints
 
 ### `GET /api/v1/me`
@@ -114,7 +117,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ### `DELETE /api/v1/allowlist?value=<value>`
 
-Removes an entry: `{"value": "...", "removed": true}`, or `404` when it isn't there.
+Removes an entry: `{"value": "...", "removed": true}`. A value ThreatCull can't parse returns
+`400`, and one that isn't there returns `404`.
 
 ### `POST /api/v1/allowlist/detect`
 
@@ -137,7 +141,8 @@ curl -H "Authorization: Bearer $TOKEN" "http://<server-ip>:6969/api/v1/runs?limi
 
 The Compile settings: `active_window_days`, `retention_days`, `stale_after_hours`, `tier_high`,
 `tier_medium`, `max_shrink`, `max_stale_ratio` and `frozen_after_days`. The API can't change them.
-To change them, import a configuration file on the **Settings** page.
+To change them, edit them in the **Pipeline** card on **Settings**, or import a configuration file
+(see [Change a setting](configuration.md#change-a-setting)).
 
 ### `GET /api/v1/lookup?q=<value>`
 
@@ -155,7 +160,7 @@ What ThreatCull is doing now and what comes next, as the status line in the web 
 
 - `running`: `true` while a Fetch or Compile runs.
 - `trigger`: what started it: `run_now`, `force_compile`, `scheduled_fetch` or
-  `scheduled_compile`.
+  `scheduled_compile`. `run_started_at` is when that run started.
 - `step`: `fetch` or `compile`, with `step_started_at`, `elapsed_seconds` and `previous_seconds`
   (how long the same step took last time, or `null` when unknown).
 - `source_id` and `source_name`: the Source being fetched. During Run now, `position` and `total`

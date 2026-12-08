@@ -54,6 +54,13 @@ Rotate token and Remove key now ask for a confirm tick.
   announced, and unknown pages get a proper page instead of raw JSON. The app now has a
   favicon.
 
+### Documentation
+
+- 📝 **The guide matches the code.** It names the Pipeline card for settings, the API's `422` and
+  `400` answers, the `indicators` array in JSON Outputs, the Docker forms of `allow detect` and
+  other commands, and when a new install prints Feed Tokens. New sections cover password resets,
+  login limits, blocked Compiles, the empty `domains-ads` Output and a Commands page.
+
 ## [2.9.1] - 2026-12-08
 
 Two fixes. The first start after this upgrade runs migration 14, which adds one small table. As
@@ -92,8 +99,8 @@ with any upgrade, take a backup first: `docker compose run --rm threatcull backu
   for now (#116, #220). Migration 13 adds the `source_keys` table. ThreatCull warns when a key
   goes to an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's
   URL to another scheme, host or port (edit or import) until you remove the key. Catalog ids can't
-  start with `custom-`, so a Catalog file for `serve --catalog` that uses such an id now stops
-  ThreatCull at start-up.
+  start with `custom-`, so a Catalog file for `threatcull --catalog <file> serve` that uses such
+  an id now stops ThreatCull at start-up.
 
   Upgrading: a key you put in a Source URL before this release stays where it already is: in
   the stored URL, in old Run errors, in configuration files you exported, and in Output headers
