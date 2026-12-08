@@ -250,7 +250,7 @@ def api_add_allowlist_entry(
     user: Annotated[str, Depends(require_api_user)],
 ) -> dict[str, Any]:
     try:
-        entry = add_entry(conn, body.value, body.note, mine=body.mine, now=utcnow())
+        entry = add_entry(conn, body.value, body.note, mine=body.mine, now=utcnow(), replace=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _allowlist_json(entry)

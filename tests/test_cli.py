@@ -92,6 +92,16 @@ def test_allowlist_commands(
     assert main([*cli, "allow", "remove", "45.9.20.1"]) == 1
 
 
+def test_allow_add_refuses_a_value_already_on_the_allowlist(
+    cli: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*cli, "allow", "add", "45.9.20.1", "--note", "partner"]) == 0
+    assert main([*cli, "allow", "add", "45.9.20.1", "--note", "other"]) == 1
+    assert "already on the allowlist" in capsys.readouterr().err
+    assert main([*cli, "allow", "list"]) == 0
+    assert "45.9.20.1  partner" in capsys.readouterr().out
+
+
 def test_sources_list_and_disable(cli: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert main([*cli, "sources", "disable", "src-a"]) == 0
     capsys.readouterr()

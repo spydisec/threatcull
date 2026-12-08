@@ -103,7 +103,8 @@ Your allowlist entries followed by the built-in ones. Each entry has `value`, `k
 ### `POST /api/v1/allowlist`
 
 Adds an entry. Body: `{"value": "203.0.113.7", "note": "office", "mine": true}`. `note` and `mine`
-are optional. An IP, CIDR or domain ThreatCull can't parse returns `400`.
+are optional. An IP, CIDR or domain ThreatCull can't parse returns `400`, and so does a value
+that is already on the allowlist: to change its note or `mine`, delete it and add it again.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

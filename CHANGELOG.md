@@ -10,9 +10,16 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [2.9.2] - 2026-12-08
 
-UI fixes from a browser audit of every page (#229). No migration. The allowlist page now refuses a
-value that is already on the allowlist instead of replacing its note; the API and CLI still
-replace it. Rotate token and Remove key now ask for a confirm tick.
+UI fixes from a browser audit of every page (#229). No migration. The allowlist page, the API
+and the CLI now refuse a value that is already on the allowlist instead of replacing its note.
+Rotate token and Remove key now ask for a confirm tick.
+
+### Changed
+
+- ✋ **The API and CLI refuse a value already on the allowlist,** like the allowlist page.
+  `POST /api/v1/allowlist` answers `400` and `threatcull allow add` exits `1`, and the entry
+  keeps its note and My network flag. To change those, remove the entry and add it again. A
+  config import still replaces entries.
 
 ### Fixed
 

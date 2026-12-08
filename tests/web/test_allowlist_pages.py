@@ -300,3 +300,16 @@ def test_import_needs_the_csrf_token(client: TestClient, logged_in: str, tmp_pat
     )
     assert response.status_code == 403
     assert _operator_values(tmp_path) == []
+
+
+def test_api_add_refuses_a_value_already_on_the_allowlist(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    headers = {"X-CSRF-Token": logged_in}
+    first = {"value": "1.2.3.4", "note": "partner", "mine": True}
+    assert client.post("/api/v1/allowlist", json=first, headers=headers).status_code == 200
+    again = client.post("/api/v1/allowlist", json={"value": "1.2.3.4"}, headers=headers)
+    assert again.status_code == 400
+    assert "already on the allowlist" in again.json()["detail"]
+    entry = client.get("/api/v1/allowlist").json()[0]
+    assert (entry["note"], entry["mine"]) == ("partner", True)

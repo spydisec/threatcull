@@ -577,7 +577,7 @@ def _sources_remove_key(conn: sqlite3.Connection, args: argparse.Namespace) -> i
 
 
 def _allow_add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    entry = add_entry(conn, args.value, args.note, mine=args.mine, now=utcnow())
+    entry = add_entry(conn, args.value, args.note, mine=args.mine, now=utcnow(), replace=False)
     print(f"allowlisted {entry.value}{' (my network)' if entry.mine else ''}")
     return EXIT_OK
 
