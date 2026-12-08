@@ -284,13 +284,16 @@ def api_detect_mine(
     existing = operator_entries(conn)
     hosts = [request.url.hostname] if request.url.hostname else []
     candidates = web_services(request).home_detector(existing=existing, extra_hosts=hosts)
+    body: dict[str, Any] = {}
     if public_ip:
-        _, candidate = public_ip_candidate(
+        # null when api.ipify.org gave no answer; set but not a candidate when it is covered.
+        body["public_ip"], candidate = public_ip_candidate(
             web_services(request).public_ip_fetcher_factory(), existing=existing, found=candidates
         )
         if candidate is not None:
             candidates.append(candidate)
-    return {"candidates": [_candidate_json(candidate) for candidate in candidates]}
+    body["candidates"] = [_candidate_json(candidate) for candidate in candidates]
+    return body
 
 
 @router.get("/runs")

@@ -16,6 +16,7 @@ from threatcull.home_detect import Candidate
 from threatcull.indicators import Indicator
 from threatcull.source_key import SourceKey
 from threatcull.store.allowlist import AllowlistEntry, operator_entries
+from threatcull.store.api_tokens import create_api_token
 from threatcull.store.db import open_database
 from threatcull.store.sources import sync_catalog
 
@@ -297,3 +298,39 @@ def test_allowlist_sources_show_unfetched_and_unused_lists(
     assert 'href="/sources#source-row-cdn"' in page
     assert "not fetched yet" in page
     assert "not used" in page
+
+
+def _api_detect(client: TestClient, tmp_path: Path) -> dict[str, object]:
+    conn = open_database(tmp_path)
+    try:
+        token = create_api_token(conn, "script", "admin", now=utcnow())
+    finally:
+        conn.close()
+    response = client.post(
+        "/api/v1/allowlist/detect?public_ip=true", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 200
+    body: dict[str, object] = response.json()
+    return body
+
+
+def test_api_detect_says_when_the_public_ip_lookup_failed(
+    client: TestClient, admin: str, tmp_path: Path
+) -> None:
+    def offline(
+        url: str, *, etag: str | None, last_modified: str | None, key: SourceKey | None = None
+    ) -> FetchResult:
+        raise FetchError("offline")
+
+    replace_services(client, public_ip_fetcher_factory=lambda: offline)
+    assert _api_detect(client, tmp_path)["public_ip"] is None
+
+
+def test_api_detect_names_a_public_ip_already_covered(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    client.post("/allowlist", data={"csrf": logged_in, "value": "45.9.20.99"})
+    replace_services(client, public_ip_fetcher_factory=_public("45.9.20.99"))
+    body = _api_detect(client, tmp_path)
+    assert body["public_ip"] == "45.9.20.99"
+    assert all(c["value"] != "45.9.20.99" for c in body["candidates"])  # type: ignore[attr-defined]
