@@ -21,7 +21,7 @@
   <div class="table-wrap">
   <table class="table table-stack" id="allowlist-table">
     <thead>
-      <tr><th>Value</th><th>Kind</th><th>Note</th><th class="col-action"></th></tr>
+      <tr><th>Value</th><th>Kind</th><th>Note</th><th class="col-action"><span class="sr-only">Actions</span></th></tr>
     </thead>
     <tbody>
       {% for entry in operator_entries %}
@@ -99,13 +99,13 @@
     </div>
   </div>
   {% if public_ip_failed is defined and public_ip_failed %}
-  <p class="error">Could not learn the public IP from api.ipify.org.</p>
+  <p class="error" role="alert">Could not learn the public IP from api.ipify.org.</p>
   {% endif %}
   {% if candidates is not none %}
   {% if candidates %}
   <div class="table-wrap">
   <table class="table table-stack">
-    <thead><tr><th>Candidate</th><th>Found in</th><th class="col-action"></th></tr></thead>
+    <thead><tr><th>Candidate</th><th>Found in</th><th class="col-action"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
       {% for candidate in candidates %}
       <tr>

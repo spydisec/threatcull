@@ -6,7 +6,7 @@
 <p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
 
 {% if error is defined and error %}
-<p class="error">{{ error }}</p>
+<p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
 {% if revealed_token is defined and revealed_token %}
@@ -35,7 +35,7 @@
     <thead>
       <tr>
         <th>Output</th><th>Min Tier</th><th class="num">Cap</th>
-        <th class="num">Entries</th><th>Last published</th><th class="col-action"></th>
+        <th class="num">Entries</th><th>Last published</th><th class="col-action"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -67,7 +67,7 @@
 <details class="card"{% if create_error is defined and create_error %} open{% endif %}>
   <summary>Create an Output</summary>
   {% if create_error is defined and create_error %}
-  <p class="error">{{ create_error }}</p>
+  <p class="error" role="alert">{{ create_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/outputs">
     {{ csrf_input() }}

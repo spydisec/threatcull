@@ -38,7 +38,7 @@
   <summary>Force Compile</summary>
   <p>A Compile blocked by the Shrink Guard keeps the previous Outputs. Force one to publish anyway (no Fetch).</p>
   {% if force_error is defined and force_error %}
-  <p class="error">{{ force_error }}</p>
+  <p class="error" role="alert">{{ force_error }}</p>
   {% endif %}
   <form class="row" method="post" action="/runs/compile-force">
     {{ csrf_input() }}

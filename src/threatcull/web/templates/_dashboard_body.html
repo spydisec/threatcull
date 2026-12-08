@@ -120,9 +120,9 @@
       {%- set removed = ok_changes | sum(attribute="removed") -%}
       <div class="tags">
         {% if added or removed %}
-        <span class="tag tag-add">+{{ "{:,}".format(added) }} added</span>
-        <span class="tag {{ 'tag-rem' if removed else 'tag-zero' }}">-{{ "{:,}".format(removed) }} removed</span>
-        <span class="tag tag-net">Net {{ "+" if added >= removed }}{{ "{:,}".format(added - removed) }}</span>
+        <span class="tag {{ 'tag-add' if added else 'tag-zero' }}">{{ "+" if added }}{{ "{:,}".format(added) }} added</span>
+        <span class="tag {{ 'tag-rem' if removed else 'tag-zero' }}">{{ "-" if removed }}{{ "{:,}".format(removed) }} removed</span>
+        <span class="tag tag-net">Net {{ "+" if added > removed }}{{ "{:,}".format(added - removed) }}</span>
         {% else %}<span class="muted">No changes in the newest Fetches.</span>{% endif %}
       </div>
       <div class="table-wrap">
@@ -133,8 +133,8 @@
           <tr>
             <td>{{ c.name }}</td>
             {% if c.status in ("ok", "not_modified") %}
-            <td class="num {{ 'delta-up' if c.added else 'muted' }}">+{{ "{:,}".format(c.added) }}</td>
-            <td class="num {{ 'delta-down' if c.removed else 'muted' }}">-{{ "{:,}".format(c.removed) }}</td>
+            <td class="num {{ 'delta-up' if c.added else 'muted' }}">{{ "+" if c.added }}{{ "{:,}".format(c.added) }}</td>
+            <td class="num {{ 'delta-down' if c.removed else 'muted' }}">{{ "-" if c.removed }}{{ "{:,}".format(c.removed) }}</td>
             {% else %}
             <td class="num muted">-</td>
             <td class="num muted">-</td>
@@ -211,7 +211,7 @@
     <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>Source</th><th class="num">Entries</th><th class="num">Only here</th><th class="col-bar"></th></tr>
+        <tr><th>Source</th><th class="num">Entries</th><th class="num">Only here</th><th class="col-bar"><span class="sr-only">Chart</span></th></tr>
       </thead>
       <tbody>
         {% for row in source_rows %}
@@ -240,7 +240,7 @@
   <div class="table-wrap">
   <table class="table table-stack dl-table">
     <thead>
-      <tr><th>Name</th><th>Min Tier</th><th class="num">Entries</th><th>Last updated</th><th class="col-action"></th></tr>
+      <tr><th>Name</th><th>Min Tier</th><th class="num">Entries</th><th>Last updated</th><th class="col-action"><span class="sr-only">Actions</span></th></tr>
     </thead>
     <tbody>
       {% for kind, label in output_group_options %}

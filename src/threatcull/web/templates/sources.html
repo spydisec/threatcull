@@ -7,7 +7,7 @@
   the Feed link shows where each list comes from.
 </p>
 {% if error is defined and error %}
-<p class="error">{{ error }}</p>
+<p class="error" role="alert">{{ error }}</p>
 {% endif %}
 <section class="card">
   {% if sources %}
