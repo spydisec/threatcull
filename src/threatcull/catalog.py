@@ -96,6 +96,14 @@ class _NoAliasLoader(yaml.SafeLoader):
         return super().compose_node(parent, index)
 
 
+def _yaml_problem(exc: yaml.YAMLError) -> str:
+    """The parser's problem and where it is, without the quoted lines and caret."""
+    if isinstance(exc, yaml.MarkedYAMLError) and exc.problem and exc.problem_mark:
+        mark = exc.problem_mark
+        return f"{exc.problem} at line {mark.line + 1}, column {mark.column + 1}"
+    return str(exc)
+
+
 def parse_catalog(text: str, *, allow_file_urls: bool = True) -> Catalog:
     """Parse and validate Catalog YAML.
 
@@ -108,7 +116,7 @@ def parse_catalog(text: str, *, allow_file_urls: bool = True) -> Catalog:
     except RecursionError as exc:
         raise CatalogError("the Catalog nests too deeply") from exc
     except yaml.YAMLError as exc:
-        raise CatalogError(f"the Catalog is not valid YAML: {exc}") from exc
+        raise CatalogError(f"the Catalog is not valid YAML: {_yaml_problem(exc)}") from exc
     if not isinstance(raw, dict) or not isinstance(raw.get("sources"), list):
         raise CatalogError("the Catalog must be a mapping with a 'sources' list")
     revision = raw.get("revision", 0)

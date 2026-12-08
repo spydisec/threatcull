@@ -58,13 +58,25 @@ class UpdateReport:
         parts = [
             f"{len(self.added)} new Source{'s' if len(self.added) != 1 else ''} (disabled)",
             f"{len(self.changed)} updated",
-            f"{len(self.removed)} removed",
+            f"{len(self.removed)} no longer listed (disabled)",
+        ]
+        named = [
+            f" {label}: {_some(ids)}."
+            for label, ids in (("New", self.added), ("No longer listed", self.removed))
+            if ids
         ]
         return (
             f"Catalog updated from revision {self.previous_revision} to {self.revision}: "
             + ", ".join(parts)
             + "."
+            + "".join(named)
         )
+
+
+def _some(ids: tuple[str, ...], limit: int = 5) -> str:
+    """Up to ``limit`` ids, then how many more (the summary goes in a session cookie)."""
+    shown = ", ".join(ids[:limit])
+    return f"{shown} and {len(ids) - limit} more" if len(ids) > limit else shown
 
 
 def active_catalog(data_dir: Path) -> ActiveCatalog:
