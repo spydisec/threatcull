@@ -10,16 +10,16 @@
 {% endif %}
 
 {% if revealed_token is defined and revealed_token %}
-<section class="card reveal">
+<section class="card reveal" data-replace-url="/outputs">
   <h2>New Feed Token for {{ revealed_name }}</h2>
   <p class="notice notice-warn">
     This token is shown once and will not be shown again.
     {% if revealed_rotated %}The old token for {{ revealed_name }} has stopped working.{% endif %}
   </p>
-  {% if revealed_rotated %}
-  <p><strong>Copy it now: refreshing this page rotates the token again.</strong></p>
-  {% else %}
   <p><strong>Copy it now: refreshing this page won't show it again.</strong></p>
+  {% set revealed = outputs | selectattr("name", "equalto", revealed_name) | first %}
+  {% if revealed and not revealed.last_published_at %}
+  <p>This feed URL answers 404 until the next Compile publishes {{ revealed_name }}. Start one from <a href="/runs">Runs</a>.</p>
   {% endif %}
   <p class="muted">Feed URL (query string)</p>
   {{ copy_field("reveal-query", feed_url(base_url, revealed_name, revealed_token), "Feed URL with the token in the query string") }}

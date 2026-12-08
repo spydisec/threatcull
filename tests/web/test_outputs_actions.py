@@ -241,14 +241,12 @@ def test_api_rotate_unknown_output_is_404(client: TestClient, logged_in: str) ->
     assert response.status_code == 404
 
 
-def test_rotate_page_warns_that_a_refresh_rotates_again(
-    client: TestClient, logged_in: str, tmp_path: Path
-) -> None:
+def test_rotate_page_says_copy_it_now(client: TestClient, logged_in: str, tmp_path: Path) -> None:
     _seed(tmp_path)
     response = client.post(
         f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in, "confirm": "true"}
     )
-    assert "Copy it now: refreshing this page rotates the token again." in response.text
+    assert "Copy it now:" in response.text
 
 
 def test_create_page_says_copy_it_now(client: TestClient, logged_in: str) -> None:
@@ -350,3 +348,22 @@ def test_outputs_table_shows_each_outputs_categories(
         conn.close()
     page = client.get("/outputs").text
     assert "domain · plain · c2, phishing" in page
+
+
+def test_new_output_reveal_says_the_url_answers_404_until_a_compile(
+    client: TestClient, logged_in: str
+) -> None:
+    page = _create(client, logged_in, format="plain")
+    reveal = page.split('class="card reveal"')[1].split("</section>")[0]
+    assert "answers 404 until the next Compile" in reveal
+    assert 'href="/runs"' in reveal
+
+
+def test_reveal_drops_the_post_from_history(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    response = client.post(
+        f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in, "confirm": "true"}
+    )
+    assert 'data-replace-url="/outputs"' in response.text
