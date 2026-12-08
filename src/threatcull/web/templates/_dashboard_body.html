@@ -177,7 +177,7 @@
     <h2 class="caps">24h trend</h2>
     {% if chart_data.day.labels %}
     {%- set d = chart_data.day.delta -%}
-    {% if chart_data.day.labels | length > 1 %}<p class="hint">IPs delta: {% if d.ip is none %}n/a{% else %}{{ "+" if d.ip >= 0 }}{{ "{:,}".format(d.ip) }}{% endif %} | High delta: {% if d.high is none %}n/a{% else %}{{ "+" if d.high >= 0 }}{{ "{:,}".format(d.high) }}{% endif %}</p>{% endif %}
+    {% if chart_data.day.labels | length > 1 %}<p class="hint">{% if stats.kept("ip") or not stats.kept("domain") %}IPs delta: {% if d.ip is none %}n/a{% else %}{{ "+" if d.ip >= 0 }}{{ "{:,}".format(d.ip) }}{% endif %} | {% endif %}{% if stats.kept("domain") %}Domains delta: {% if d.domain is none %}n/a{% else %}{{ "+" if d.domain >= 0 }}{{ "{:,}".format(d.domain) }}{% endif %} | {% endif %}High delta: {% if d.high is none %}n/a{% else %}{{ "+" if d.high >= 0 }}{{ "{:,}".format(d.high) }}{% endif %}</p>{% endif %}
     <div class="chart chart-line"><canvas data-chart="day" aria-label="Kept IPs and domains over the last 24 hours" role="img"></canvas></div>
     {% if chart_data.day.labels | length == 1 %}<p class="hint">The trend fills in as Compiles run, hourly{% if next_compile_at %}; next at {{ next_compile_at | when }}{% endif %}.</p>{% endif %}
     {% else %}<p class="muted">No Compile in the last 24 hours.</p>{% endif %}
