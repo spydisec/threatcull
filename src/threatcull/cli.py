@@ -86,7 +86,7 @@ from threatcull.web.routes.feeds import install_feed_token_redaction
 
 EXIT_OK, EXIT_ERROR, EXIT_BLOCKED = 0, 1, 2
 # Commands that hold the data-directory lock for their whole run.
-LOCKING_COMMANDS = frozenset({"serve", "run", "db"})
+LOCKING_COMMANDS = frozenset({"serve", "run", "fetch", "compile", "db"})
 MINE_HELP = "your own network: never published, and flagged when a Source lists it"
 ADMIN_ENV_VAR = "THREATCULL_ADMIN_PASSWORD"
 ADMIN_FILE_ENV_VAR = "THREATCULL_ADMIN_PASSWORD_FILE"  # a Docker secret; wins over the above

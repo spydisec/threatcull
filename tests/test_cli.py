@@ -6,6 +6,7 @@ import pytest
 from tests.factories import dump_yaml
 from threatcull.catalog import shipped_catalog
 from threatcull.cli import main
+from threatcull.datadir import data_dir_lock
 from threatcull.store.db import connect
 from threatcull.store.outputs import verify_token
 
@@ -334,3 +335,14 @@ def test_add_custom_refuses_a_negative_csv_column(
     assert "error: the CSV column of a custom Source must be 0 or more" in capsys.readouterr().err
     assert main([*cli, "sources", "list"]) == 0
     assert "custom-x" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", [["fetch"], ["compile"], ["compile", "--force"], ["run"]])
+def test_fetch_and_compile_refuse_to_run_next_to_serve(
+    cli: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    assert main([*cli, "init"]) == 0
+    capsys.readouterr()
+    with data_dir_lock(tmp_path / "data"):  # what a running `serve` holds
+        assert main([*cli, *command]) == 1
+    assert "error:" in capsys.readouterr().err
