@@ -32,6 +32,9 @@ class SightingView:
     current: bool
     first_seen: str
     last_seen: str
+    # An allowlist Source's Sighting puts the Indicator on the Built-in Allowlist; it
+    # never counts towards the score.
+    allowlist: bool = False
 
 
 # The longest value the web page and the API look up; longer input gets an error.
@@ -79,13 +82,19 @@ class LookupResult:
     def allowlist_text(self) -> str:
         """Which Allowlist entry matched and its note, or ``not allowlisted``."""
         entry = self.allowlisted_by
-        return f"allowlisted by {entry.value}: {entry.note}" if entry else "not allowlisted"
+        if entry is None:
+            return "not allowlisted"
+        return (
+            f"allowlisted by {entry.value}: {entry.note}"
+            if entry.note
+            else f"allowlisted by {entry.value}"
+        )
 
 
 # Every Sighting of one Indicator, with its Source. Built once from the store.sightings
 # fragments; the Indicator value is the only parameter.
 _SIGHTINGS_OF = f"""
-    SELECT src.id, src.name, src.enabled, {sightings_sql.CURRENT} AS current,
+    SELECT src.id, src.name, src.enabled, src.role, {sightings_sql.CURRENT} AS current,
         {sightings_sql.FIRST_SEEN} AS first_seen, {sightings_sql.LAST_SEEN} AS last_seen
     FROM indicators i
     JOIN sightings sg ON sg.indicator_id = i.id
@@ -112,6 +121,7 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
             bool(r["current"]),
             r["first_seen"],
             r["last_seen"],
+            r["role"] == "allowlist",
         )
         for r in rows
     )
@@ -142,7 +152,17 @@ def output_labels(conn: sqlite3.Connection, names: tuple[str, ...]) -> tuple[str
     """Eligible Output names, each with its ``max_entries`` cap when it has one.
 
     Qualifying by kind/Tier/category doesn't guarantee publication: an Output
-    with a cap may still cut the Indicator during Compile, so show the cap.
+    with a cap may still cut the Indicator during Compile, so show the cap. An
+    Output no Compile has published yet is marked as such: its feed has no file.
     """
-    caps = {spec.name: spec.max_entries for spec in list_outputs(conn)}
-    return tuple(f"{name} (cap {caps[name]})" if caps.get(name) else name for name in names)
+    specs = {spec.name: spec for spec in list_outputs(conn)}
+    labels = []
+    for name in names:
+        spec = specs.get(name)
+        notes = []
+        if spec is not None and spec.max_entries:
+            notes.append(f"cap {spec.max_entries}")
+        if spec is not None and not spec.last_published_at:
+            notes.append("not published yet")
+        labels.append(f"{name} ({', '.join(notes)})" if notes else name)
+    return tuple(labels)
