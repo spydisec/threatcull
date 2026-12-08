@@ -273,6 +273,7 @@ def add_custom_source(
     """Add a custom Source, disabled. An allowlist Source feeds the Allowlist;
     a blocklist Source is scored like any Catalog blocklist."""
     _check_custom(source_id, name, url, csv_column)
+    category = custom_category(role, category)
     if conn.execute("SELECT 1 FROM sources WHERE id = ?", (source_id,)).fetchone():
         raise AlreadyExistsError(f"{source_id} is already taken")
     conn.execute(
@@ -368,6 +369,8 @@ def _check_custom(source_id: str, name: str, url: str, csv_column: int) -> None:
     """Refuse a custom Source definition every path (CLI, web, import) must refuse."""
     if not is_custom_id(source_id):
         raise ValueError(f"custom Source ids {CUSTOM_ID_SHAPE}")
+    if not name.strip():
+        raise ValueError("a custom Source needs a name")
     if _CONTROL_CHARS.search(name):
         raise ValueError("custom Source names cannot contain control characters")
     if not url.startswith(_CUSTOM_SCHEMES):
@@ -431,6 +434,7 @@ def update_custom_source(
     instead of accepting a 304 for Sightings parsed the old way.
     """
     _check_custom(source_id, name, url, csv_column)
+    category = custom_category(role, category)
     key = conn.execute(
         "SELECT k.send_as, k.name, s.url FROM source_keys AS k JOIN sources AS s "
         "ON s.id = k.source_id WHERE k.source_id = ?",

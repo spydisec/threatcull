@@ -805,3 +805,34 @@ def test_import_flags_an_existing_entry_as_my_network(conn: sqlite3.Connection) 
     assert entry.mine is True
     assert entry.note == "home"
     assert "flagged 8.8.4.4 as My network" in result.applied
+
+
+def test_import_files_an_allowlist_source_as_infrastructure(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    apply_config(
+        conn,
+        parse_config(
+            b"threatcull_config: 1\n"
+            b"custom_sources:\n"
+            b"  - {id: custom-wl, name: WL, url: 'https://feeds.example/wl.txt', role: allowlist,\n"
+            b"     format: plain, kind: ip, category: malicious, enabled: true}\n"
+        ),
+        now=now,
+    )
+    (wl,) = export_config(conn, now=now)["custom_sources"]
+    assert wl["category"] == "infrastructure"
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+def test_a_custom_source_needs_a_name(conn: sqlite3.Connection, name: str) -> None:
+    with pytest.raises(ValueError, match="needs a name"):
+        add_custom_source(
+            conn,
+            source_id="custom-x",
+            name=name,
+            url="https://feeds.example/x.txt",
+            fmt="plain",
+            kind="ip",
+            category="malicious",
+        )
