@@ -39,7 +39,14 @@ def rotate_output_token_page(
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_user)],
     name: str,
+    confirm: Annotated[bool, Form()] = False,
 ) -> Response:
+    if not confirm:
+        context = _outputs_context(request, conn)
+        context["error"] = (
+            f"Tick Confirm to rotate the token for {name}: its current feed URL stops working."
+        )
+        return render(request, "outputs.html", context, status_code=400)
     try:
         token = rotate_token(conn, name)
     except NotFoundError as exc:

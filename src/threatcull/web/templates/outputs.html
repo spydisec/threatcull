@@ -6,7 +6,7 @@
 <p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
 
 {% if error is defined and error %}
-<p class="error">{{ error }}</p>
+<p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
 {% if revealed_token is defined and revealed_token %}
@@ -51,7 +51,8 @@
           {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
           <form method="post" action="/outputs/{{ output.name }}/rotate">
             {{ csrf_input() }}
-            <button type="submit" class="btn-secondary btn-small">Rotate token</button>
+            <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
+            <button type="submit" class="btn-secondary btn-small" aria-label="Rotate the token for {{ output.name }}">Rotate token</button>
           </form>
         </td>
       </tr>

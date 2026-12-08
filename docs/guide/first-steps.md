@@ -6,9 +6,9 @@ sidebar:
 ---
 
 1. On **Sources**, enable the Sources you want.
-2. On **Outputs**, click **Rotate token** on the Output you want, for example `ip-high`
-   (high-confidence IPs as plain text). A new install has no token you can read until you rotate
-   one. ThreatCull shows the feed URL once, so copy it.
+2. On **Outputs**, tick **Confirm** and click **Rotate token** on the Output you want, for
+   example `ip-high` (high-confidence IPs as plain text). A new install has no token you can read
+   until you rotate one. ThreatCull shows the feed URL once, so copy it.
 3. Click **Run now** on the dashboard. A run does a Fetch (downloads each enabled Source) and then a
    Compile (rebuilds every Output). Or wait for the schedule: each Source refreshes on its own
    interval, and the Outputs update every hour.

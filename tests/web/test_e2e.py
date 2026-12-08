@@ -117,7 +117,9 @@ def test_end_to_end_browser_flow(
 
     # -- Rotate the Feed Token on ip-high through the UI.
     csrf = csrf_from(client.get("/outputs").text)
-    rotated = client.post("/outputs/ip-high/rotate", data={"csrf": csrf}, follow_redirects=False)
+    rotated = client.post(
+        "/outputs/ip-high/rotate", data={"csrf": csrf, "confirm": "true"}, follow_redirects=False
+    )
     assert rotated.status_code == 200
     match = _TOKEN_URL.search(rotated.text)
     assert match is not None, rotated.text

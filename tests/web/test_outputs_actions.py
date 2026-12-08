@@ -33,7 +33,9 @@ def test_rotate_shows_the_new_token_once_and_invalidates_the_old_one(
     old_token = _seed(tmp_path)
 
     response = client.post(
-        f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in}, follow_redirects=False
+        f"/outputs/{SPEC.name}/rotate",
+        data={"csrf": logged_in, "confirm": "true"},
+        follow_redirects=False,
     )
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -61,7 +63,9 @@ def test_rotate_shows_the_new_token_once_and_invalidates_the_old_one(
 
 def test_rotate_unknown_output_is_404(client: TestClient, logged_in: str) -> None:
     response = client.post(
-        "/outputs/does-not-exist/rotate", data={"csrf": logged_in}, follow_redirects=False
+        "/outputs/does-not-exist/rotate",
+        data={"csrf": logged_in, "confirm": "true"},
+        follow_redirects=False,
     )
     assert response.status_code == 404
 
@@ -240,7 +244,9 @@ def test_rotate_page_warns_that_a_refresh_rotates_again(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     _seed(tmp_path)
-    response = client.post(f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in})
+    response = client.post(
+        f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in, "confirm": "true"}
+    )
     assert "Copy it now: refreshing this page rotates the token again." in response.text
 
 
@@ -259,3 +265,15 @@ def test_create_page_says_copy_it_now(client: TestClient, logged_in: str) -> Non
     )
     assert response.status_code == 200
     assert "Copy it now:" in response.text
+
+
+def test_rotate_needs_the_confirm_box(client: TestClient, logged_in: str, tmp_path: Path) -> None:
+    old_token = _seed(tmp_path)
+    response = client.post(f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in})
+    assert response.status_code == 400
+    assert "Tick Confirm to rotate the token for ip-high" in response.text
+    conn = open_database(tmp_path)
+    try:
+        assert verify_token(conn, SPEC.name, old_token)
+    finally:
+        conn.close()
