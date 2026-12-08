@@ -16,7 +16,10 @@
   <div class="dash-head-side">
     <span class="health health-{{ health.tone }}" role="status">{{ health.label }}</span>
     {% if last_compile %}<span class="sr-only">Last Compile status: <span id="last-compile-status">{{ last_compile.status }}</span></span>{% endif %}
-    <a class="button" href="/runs">Run now</a>
+    <form method="post" action="/runs/now">
+      {{ csrf_input() }}
+      <button type="submit">Run now</button>
+    </form>
   </div>
   {% include "_status.html" %}
   {% if last_compile and last_compile.error %}
