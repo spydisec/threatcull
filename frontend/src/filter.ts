@@ -20,9 +20,13 @@ function apply(toolbar: HTMLElement): void {
   const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
   let shown = 0;
   for (const row of rows) {
-    // A row's data-search, when set, names what to match instead of all its text
-    // (the Sources rows hold a closed key form whose labels should not match).
-    const haystack = normalise(row.dataset.search ?? row.textContent ?? "");
+    // A row's data-search, when set, names what to match (the Sources rows hold a
+    // closed key form whose labels should not match). Otherwise search the row's
+    // data, not its button labels ("Remove", "My network").
+    const cells = Array.from(row.cells).filter((cell) => !cell.classList.contains("actions"));
+    const haystack = normalise(
+      row.dataset.search ?? cells.map((cell) => cell.textContent ?? "").join(" "),
+    );
     const states = (row.dataset.state ?? "").split(" ");
     const visible =
       words.every((word) => haystack.includes(word)) && (!wanted || states.includes(wanted));
@@ -31,8 +35,9 @@ function apply(toolbar: HTMLElement): void {
   }
   if (empty) empty.hidden = shown > 0 || rows.length === 0;
   if (count) {
-    count.textContent =
-      words.length || wanted ? `${shown} of ${rows.length}` : `${rows.length} total`;
+    const filtering = words.length > 0 || wanted !== "";
+    const matched = shown ? `${shown} of ${rows.length}` : `No matches (0 of ${rows.length})`;
+    count.textContent = filtering ? matched : `${rows.length} total`;
   }
 }
 

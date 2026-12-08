@@ -5,7 +5,7 @@
 <p class="lead">Values on the allowlist never appear in any Output. Private and special-purpose
   addresses (10.0.0.0/8, 192.168.0.0/16 and similar) are dropped already and need no entry.</p>
 {% if error is defined and error %}
-<p class="error" role="alert">{{ error }}</p>
+<p class="error" role="alert" id="allowlist-error">{{ error }}</p>
 {% endif %}
 
 <section class="card">
@@ -34,12 +34,13 @@
             {{ csrf_input() }}
             <input type="hidden" name="value" value="{{ entry.value }}">
             <input type="hidden" name="mine" value="{{ 'false' if entry.mine else 'true' }}">
-            <button type="submit" class="btn-secondary btn-small">{{ "Not my network" if entry.mine else "My network" }}</button>
+            <button type="submit" class="btn-secondary btn-small"
+                    aria-label="{{ ('Unmark ' if entry.mine else 'Mark ') ~ entry.value ~ ' as my network' }}">{{ "Unmark my network" if entry.mine else "Mark as my network" }}</button>
           </form>
           <form method="post" action="/allowlist/remove">
             {{ csrf_input() }}
             <input type="hidden" name="value" value="{{ entry.value }}">
-            <button type="submit" class="btn-small">Remove</button>
+            <button type="submit" class="btn-small" aria-label="Remove {{ entry.value }}">Remove</button>
           </form>
         </td>
       </tr>
@@ -58,12 +59,13 @@
     {{ csrf_input() }}
     <label>Value
       <input type="text" name="value" placeholder="8.8.8.8, 45.9.20.0/24 or example.com"
-             value="{{ value if value is defined else '' }}" required>
+             value="{{ value if value is defined else '' }}" required
+             {%- if error is defined and error and value is defined %} aria-invalid="true" aria-describedby="allowlist-error"{% endif %}>
     </label>
     <label>Note
       <input type="text" name="note" value="{{ note if note is defined else '' }}">
     </label>
-    <label class="check"><input type="checkbox" name="mine" value="true"> My network</label>
+    <label class="check"><input type="checkbox" name="mine" value="true"{% if mine is defined and mine %} checked{% endif %}> My network</label>
     <button type="submit">Add</button>
   </form>
   <p class="hint"><strong>My network:</strong> your own public addresses or domains. ThreatCull also warns you on the dashboard when a Source lists one.</p>
@@ -71,35 +73,37 @@
   <form class="form-row" method="post" action="/allowlist/import" enctype="multipart/form-data">
     {{ csrf_input() }}
     <label>A .txt or .csv file, up to 1 MiB and 10,000 entries
-      <input type="file" name="file" accept=".txt,.csv,text/plain,text/csv" required>
+      <input type="file" name="file" accept=".txt,.csv,text/plain,text/csv" required
+             data-max-bytes="{{ list_max_bytes }}">
     </label>
     <label class="check"><input type="checkbox" name="mine" value="true"> My network</label>
     <button type="submit" class="btn-secondary">Import</button>
   </form>
   <p class="hint">One value per line with an optional <code># note</code>, or csv <code>value,note</code>.
-    Values already on the allowlist keep their note.</p>
+    Values already on the allowlist keep their note. With My network ticked, they are marked as
+    my network too.</p>
 </section>
 
-<section class="card">
+<section class="card" id="find-addresses">
   <h2>Find your own addresses</h2>
   <div class="grid-2 detect">
     <div>
       <p>Read this host's addresses, gateway and DNS resolvers. Nothing leaves the network.</p>
-      <form method="post" action="/allowlist/detect">
+      <form method="post" action="/allowlist/detect#find-addresses">
         {{ csrf_input() }}
         <button type="submit" class="btn-secondary">Detect</button>
       </form>
     </div>
     <div>
       <p>Ask api.ipify.org which public address your requests come from.</p>
-      <form method="post" action="/allowlist/detect-public">
+      <form method="post" action="/allowlist/detect-public#find-addresses">
         {{ csrf_input() }}
         <button type="submit" class="btn-secondary">Detect my public IP</button>
       </form>
     </div>
   </div>
   {% if public_ip_failed is defined and public_ip_failed %}
-  <p class="error">Could not learn the public IP from api.ipify.org.</p>
+  <p class="error" role="alert">Could not learn the public IP from api.ipify.org.</p>
   {% endif %}
   {% if candidates is not none %}
   {% if candidates %}
@@ -112,12 +116,13 @@
         <td class="mono">{{ candidate.value }}</td>
         <td data-label="Found in">{{ candidate.reason }}</td>
         <td class="actions">
-          <form method="post" action="/allowlist">
+          <form method="post" action="/allowlist"
+                hx-post="/allowlist" hx-target="closest tr" hx-swap="outerHTML">
             {{ csrf_input() }}
             <input type="hidden" name="value" value="{{ candidate.value }}">
             <input type="hidden" name="note" value="{{ candidate.reason }}">
-            <input type="hidden" name="mine" value="true">
-            <button type="submit" class="btn-small">Add as my network</button>
+            <button type="submit" name="mine" value="true" class="btn-small">Add as my network</button>
+            <button type="submit" name="mine" value="false" class="btn-secondary btn-small">Add</button>
           </form>
         </td>
       </tr>
@@ -125,8 +130,13 @@
     </tbody>
   </table>
   </div>
+  {% elif public_ip is defined and public_ip %}
+  <p class="muted" role="status">Your public IP {{ public_ip }} is already on the allowlist.</p>
+  {% elif covered_count is defined and covered_count %}
+  <p class="muted" role="status">No new candidates: every public address found is already on the allowlist.</p>
   {% else %}
-  <p class="muted">No new candidates: every public address found is already on the allowlist.</p>
+  <p class="muted" role="status">No public addresses found on this host. Behind NAT that is normal: try
+    Detect my public IP.</p>
   {% endif %}
   {% endif %}
 </section>
@@ -143,9 +153,13 @@
     <tbody>
       {% for source in allowlist_sources %}
       <tr>
-        <td>{{ source.name }}{% if source.custom %} <span class="badge">custom</span>{% endif %}</td>
+        <td><a href="/sources#source-row-{{ source.id }}">{{ source.name }}</a>{% if source.custom %} <span class="badge">custom</span>{% endif %}</td>
         <td>{% if source.enabled %}<span class="pill pill-ok">enabled</span>{% else %}<span class="pill pill-off">disabled</span>{% endif %}</td>
-        <td class="num">{{ "{:,}".format(builtin_counts.get(source.id, 0)) }}</td>
+        <td class="num">
+          {%- if not source.enabled %}<span class="muted">not used</span>
+          {%- elif not source.last_success_at %}<span class="muted">not fetched yet</span>
+          {%- else %}{{ "{:,}".format(builtin_counts.get(source.id, 0)) }}{% endif -%}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

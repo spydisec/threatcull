@@ -138,11 +138,12 @@ def test_remove_entry_redirects_and_removes_it(
     assert _operator_values(tmp_path) == []
 
 
-def test_remove_unknown_entry_is_404(client: TestClient, logged_in: str) -> None:
+def test_remove_unknown_entry_redirects_with_a_notice(client: TestClient, logged_in: str) -> None:
     response = client.post(
         "/allowlist/remove", data={"csrf": logged_in, "value": "9.9.9.9"}, follow_redirects=False
     )
-    assert response.status_code == 404
+    assert response.status_code == 303
+    assert "9.9.9.9 is not on the Allowlist" in client.get("/allowlist").text
 
 
 def test_remove_entry_with_an_invalid_value_is_400(client: TestClient, logged_in: str) -> None:
