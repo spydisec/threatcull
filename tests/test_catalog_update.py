@@ -16,6 +16,7 @@ from threatcull import catalog_update
 from threatcull.catalog import CatalogError, parse_catalog, shipped_catalog
 from threatcull.catalog_update import (
     MAX_CATALOG_BYTES,
+    UpdateReport,
     active_catalog,
     apply_update,
     download_catalog,
@@ -145,12 +146,26 @@ def test_update_adds_disabled_refreshes_and_removes(
     assert get_source(conn, kept.id).name == "Renamed"
     assert get_source(conn, gone.id).enabled is False
     assert catalog_path(tmp_path).read_text() == text
-    assert "1 new Source (disabled), 1 updated, 1 removed" in report.summary()
+    assert report.summary().endswith(
+        "1 new Source (disabled), 1 updated, 1 no longer listed (disabled). "
+        f"New: fresh-list. No longer listed: {gone.id}."
+    )
 
     # A restart syncs the saved update, and still leaves the new Source to the operator.
     sync_catalog(conn, active_catalog(tmp_path).catalog.entries)
     assert get_source(conn, "fresh-list").enabled is False
     assert get_source(conn, kept.id).name == "Renamed"
+
+
+def test_the_summary_names_at_most_five_sources_of_each_kind() -> None:
+    added = tuple(f"new-{n}" for n in range(7))
+    summary = UpdateReport(1, 2, added=added, removed=("gone-list",)).summary()
+    assert "New: new-0, new-1, new-2, new-3, new-4 and 2 more." in summary
+    assert "No longer listed: gone-list." in summary
+    assert UpdateReport(1, 2, changed=("a",)).summary() == (
+        "Catalog updated from revision 1 to 2: 0 new Sources (disabled), 1 updated, "
+        "0 no longer listed (disabled)."
+    )
 
 
 def test_the_same_revision_is_up_to_date(conn: sqlite3.Connection, tmp_path: Path) -> None:

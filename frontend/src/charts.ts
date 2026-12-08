@@ -165,16 +165,17 @@ function line(label: string, values: (number | null)[], color: string, axis: str
 }
 
 function dayChart(series: Series): ChartConfiguration<"line"> {
+  // The same two lines as the 30d chart, so a domain-only setup sees its domains.
   const green = token("--c-green");
-  const red = token("--c-red");
+  const blue = token("--c-blue");
+  const points = series.labels.length < 3; // show points until they read as a line
   return {
     type: "line",
     data: {
       labels: series.labels,
       datasets: [
-        // Show the points until there are enough of them to read as a line.
-        line("Total IPs", series.ip, green, "y", series.labels.length < 3),
-        line("High Tier", series.high, red, "y1", series.labels.length < 3),
+        line("Total IPs", series.ip, green, "y", points),
+        line("Total domains", series.domain, blue, "y1", points),
       ],
     },
     options: {
@@ -186,8 +187,8 @@ function dayChart(series: Series): ChartConfiguration<"line"> {
         y: { position: "left", ...padded(series.ip, 0.15, 20), ticks: { color: green, precision: 0 } },
         y1: {
           position: "right",
-          ...padded(series.high, 0.2, 5),
-          ticks: { color: red, precision: 0 },
+          ...padded(series.domain, 0.15, 20),
+          ticks: { color: blue, precision: 0 },
           grid: { drawOnChartArea: false },
         },
       },

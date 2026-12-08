@@ -9,7 +9,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
@@ -59,7 +61,37 @@ async def _login_required_response(request: Request, exc: Exception) -> Response
 
 async def _csrf_expired_response(request: Request, exc: Exception) -> Response:
     del exc  # nothing request-specific belongs in this page
-    return render(request, "csrf_expired.html", status_code=403)
+    response = render(request, "csrf_expired.html", status_code=403)
+    if request.headers.get("HX-Request") == "true":
+        # htmx swaps no 403, so the click would do nothing visible: reload the page
+        # instead, which shows the login page when the session has expired.
+        response.headers["HX-Refresh"] = "true"
+    return response
+
+
+# The pages' own words for the errors routing raises before any route runs.
+_PAGE_ERRORS = {
+    404: ("Not found", "There is no page at this address."),
+    405: ("Not found", "This address takes a form, not a page visit."),
+}
+
+
+async def _page_error_response(request: Request, exc: Exception) -> Response:
+    """An unknown page or wrong method: an HTML page in the app layout, JSON under /api/."""
+    if not isinstance(exc, StarletteHTTPException):  # pragma: no cover - registered for it
+        return await unhandled_exception_response(request, exc)
+    page = _PAGE_ERRORS.get(exc.status_code)
+    if page is None or is_api_path(request.url.path):
+        return await http_exception_handler(request, exc)
+    heading, message = page
+    context = {"heading": heading, "message": message}
+    return render(
+        request,
+        "not_found.html",
+        context,
+        status_code=exc.status_code,
+        headers=dict(exc.headers or {}),
+    )
 
 
 async def _database_busy_response(request: Request, exc: Exception) -> Response:
@@ -138,6 +170,7 @@ def create_app(
     app.add_exception_handler(LoginRequiredError, _login_required_response)
     app.add_exception_handler(CsrfError, _csrf_expired_response)
     app.add_exception_handler(sqlite3.OperationalError, _database_busy_response)
+    app.add_exception_handler(StarletteHTTPException, _page_error_response)
     # Homelab first: plain HTTP on a bare IP works, so no Secure flag unless
     # `serve --secure-cookies` asks for it.
     app.add_middleware(

@@ -65,7 +65,7 @@ def shrink_reasons(
         before = previous.get(name)
         if before and count < before * (1 - settings.max_shrink):
             reasons.append(
-                f"Output {name} would shrink from {before} to {count} "
+                f"Output {name} would shrink from {before:,} to {count:,} "
                 f"(limit {settings.max_shrink:.0%})"
             )
     return reasons

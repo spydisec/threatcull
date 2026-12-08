@@ -108,7 +108,7 @@ def test_a_name_without_a_key_is_refused(client: TestClient, logged_in: str) -> 
         },
     )
     assert response.status_code == 400
-    assert "enter the key" in response.text
+    assert "Enter the key." in response.text
 
 
 def test_a_key_with_a_line_break_is_refused(
@@ -139,11 +139,15 @@ def test_the_operator_replaces_and_removes_a_key(
     assert "Key set: query parameter apikey" in page
     assert "new-key-123" not in page
     response = client.post(
-        "/sources/custom-keyed-feed/key/remove", data={"csrf": logged_in}, follow_redirects=False
+        "/sources/custom-keyed-feed/key/remove",
+        data={"csrf": logged_in, "confirm": "true"},
+        follow_redirects=False,
     )
     assert response.status_code == 303
     assert _key(tmp_path) is None
-    response = client.post("/sources/custom-keyed-feed/key/remove", data={"csrf": logged_in})
+    response = client.post(
+        "/sources/custom-keyed-feed/key/remove", data={"csrf": logged_in, "confirm": "true"}
+    )
     assert response.status_code == 404
 
 

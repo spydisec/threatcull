@@ -64,8 +64,8 @@ def test_import_applies_the_file_and_shows_new_feed_tokens_once(
         files={"file": ("config.yaml", _NEW_OUTPUT, "application/yaml")},
     )
     assert response.status_code == 200
-    assert "added Allowlist entry pay.example.com" in response.text
-    assert "created Output partner-ips" in response.text
+    assert "Added Allowlist entry pay.example.com" in response.text
+    assert "Created Output partner-ips" in response.text
     assert "New Feed Token for partner-ips" in response.text
     assert "shown once" in response.text
     assert "pay.example.com" in client.get("/allowlist").text
@@ -98,7 +98,7 @@ def test_import_reads_the_file_up_to_the_configuration_limit(
         files={"file": ("config.yaml", _NEW_OUTPUT, "application/yaml")},
     )
     assert response.status_code == 200
-    assert "created Output partner-ips" in response.text
+    assert "Created Output partner-ips" in response.text
     assert limits == [config.MAX_CONFIG_BYTES]
 
 
@@ -113,7 +113,7 @@ def test_import_refuses_a_file_over_the_configuration_limit(
         files={"file": ("config.yaml", _NEW_OUTPUT, "application/yaml")},
     )
     assert response.status_code == 400
-    assert "the file is larger than" in response.text
+    assert "The file is larger than" in response.text
     assert "pay.example.com" not in client.get("/allowlist").text
 
 
@@ -210,7 +210,7 @@ def test_import_restores_tokens_only_when_asked(
     )
     assert response.status_code == 200
     assert _token_ok(tmp_path, raw)
-    assert "restored Feed Token for Output ip-high" in response.text
+    assert "Restored Feed Token for Output ip-high" in response.text
     assert (
         "Feeds stay empty until the next Compile: click Run now or wait for the schedule."
         in response.text
@@ -244,7 +244,7 @@ def test_web_restore_never_restores_api_tokens(
         "/settings/import", data={"csrf": logged_in, "restore_tokens": "on"}, files=files
     )
     assert response.status_code == 200
-    assert "skipped API tokens" in response.text
+    assert "Skipped API tokens" in response.text
     assert "threatcull config import --restore-tokens" in response.text
     web = open_database(tmp_path)
     try:

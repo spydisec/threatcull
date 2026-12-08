@@ -35,18 +35,22 @@ New Sources and corrections reach you between releases:
 
 - **Web UI:** Sources page, **Catalog** card, **Check for updates**.
 - **CLI:** `threatcull catalog update`, and `threatcull catalog show` for the revision in use.
+  [How it behaves](how-it-behaves.md) shows how to run a command in Docker.
 - **No internet access:** upload a newer `catalog.yaml` on the same card, or run
   `threatcull catalog update --file catalog.yaml`.
 
 An update adds new Sources **disabled**, refreshes the details of existing ones and disables
-Sources the Catalog no longer lists. ThreatCull keeps the update across restarts and uses whichever
+Sources the Catalog no longer lists. The Sources page offers no Enable for a Source the Catalog
+dropped: the next Catalog sync would disable it again. To keep using its feed, add it as your own
+list. ThreatCull keeps the update across restarts and uses whichever
 Catalog has the higher revision: the saved update or the one in a newer release.
 
 To suggest a Source for the Catalog, see [Suggest a Source](../CATALOG.md#suggest-a-source).
 
 ## Your own Sources
 
-Add a custom Source on the **Sources** page under **Add your own list**, or on the command line:
+Add a custom Source on the **Sources** page under **Add your own list**, or on the command line.
+In Docker, put `docker exec threatcull` in front of each `threatcull` command shown here:
 
 ```bash
 threatcull sources add-custom --name "My blocklist" --url https://example.com/list.txt --kind ip
@@ -54,7 +58,8 @@ threatcull sources enable custom-my-blocklist
 ```
 
 The web form enables the Source when it adds it. The command adds it disabled, and prints the
-command that enables it. Each custom Source is its own family, so it counts once in the score.
+command that enables it. ThreatCull fetches a custom Source every 60 minutes. Each custom Source is
+its own family, so it counts once in the score.
 Add `--allowlist` to make it an allowlist Source, and `--category` to file a blocklist under
 another category (the default is `malicious`).
 
@@ -113,12 +118,14 @@ On the **Sources** page, open **Add your own list**, then **Advanced**, and fill
 Enter the URL without the key. For a query parameter, ThreatCull adds `name=<key>` to the URL at
 each download, and refuses a URL that already has a parameter with that name.
 
-To add a key to a custom Source you added earlier, open **Add a key** under its Feed link. The
-same place replaces or removes the key. After you save a key, the page shows only how ThreatCull
+To add a key to a custom Source you added earlier, open **No key** under its Feed link. The
+same place replaces the key, or removes it once you tick **Confirm**. After you save a key, the page shows only how ThreatCull
 sends it and, for a key of 16 characters or more, its last 4 characters.
 
 On the command line, the key comes from a prompt, or from one line of standard input with
-`--key-stdin`. No option takes the key itself, so it stays out of `ps` and the shell history:
+`--key-stdin`. No option takes the key itself, so it stays out of `ps` and the shell history. In
+Docker, use `docker exec -it threatcull threatcull ...` for the prompt, and `docker exec -i` when
+you pipe the key in:
 
 ```bash
 threatcull sources add-custom --name "Vendor feed" --url https://feeds.example/ips.txt \
@@ -144,8 +151,8 @@ characters. A key sent in a header must be ASCII text.
   location still carries the key anywhere in its URL, ThreatCull stops and the Fetch fails. Use
   an `https://` URL: a redirect from `http://` to `https://` counts as another place, and loses
   the key. With an `http://` URL the key travels unencrypted; ThreatCull saves it and warns.
-- A Source with a key keeps its scheme, host and port. An edit or a configuration import that
-  points it elsewhere is refused: remove the key first, then change the URL.
+- A Source with a key keeps its scheme, host and port. ThreatCull refuses a configuration import
+  that points it elsewhere: remove the key first, then change the URL.
 - A 401 or 403 answer to a request that carried the key fails the Fetch with "the Source
   refused its key". Check the key, or
   replace it.

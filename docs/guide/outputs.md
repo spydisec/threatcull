@@ -30,8 +30,12 @@ A new install has these Outputs, all in the plain format:
 | `domains-spam` | domain | `spam` | low |
 | `domains-ads` | domain | `ads_tracking` | low |
 
-Add your own on the **Outputs** page. Outputs list single IP addresses and domains, never CIDR
-ranges, and leave out everything on your allowlist and your own network.
+`domains-ads` stays empty until you add an ads and tracking Source of your own (category
+`ads_tracking`, see [Your own Sources](sources.md#your-own-sources)): the Catalog has had none
+since revision 7.
+
+Add your own Outputs on the **Outputs** page. Outputs list single IP addresses and domains, never
+CIDR ranges, and leave out everything on your allowlist and your own network.
 
 ## Formats
 
@@ -49,7 +53,8 @@ ranges, and leave out everything on your allowlist and your own network.
 The text formats start with comment lines that name the Output, the generation time, the
 number of entries and the Sources it draws on. The `csv` and `json` formats carry the same fields
 for each entry: `indicator`, `kind`, `score`, `tier`, `sources`, `first_seen` and `last_seen`. The
-`json` document also has `output`, `generated_at`, `count` and `attribution` at the top level.
+`json` document has `output`, `generated_at`, `count` and `attribution` at the top level, and an
+`indicators` array that holds one object per entry.
 
 ## Feed tokens
 
@@ -61,11 +66,42 @@ http://<server-ip>:6969/o/<name>/<feed-token>
 http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
-ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when you click
-**Rotate token** on the **Outputs** page. A new install has no token you can read until you rotate
-one. Rotating replaces the token, and the old feed URL stops working at once, so update every
-device that uses it.
+ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when
+you tick **Confirm** and click **Rotate token** on the **Outputs** page, or with
+`threatcull outputs rotate-token <name>`. The first command on a new install creates the default
+Outputs. `serve`, which a Docker install starts with, keeps their tokens out of the log, so you
+rotate one before you can read it. Any other first command, such as `init` or `user create`,
+prints each default token once. Rotating replaces the token, and the old feed URL stops working
+at once, so update every device that uses it.
 
 A wrong token, an unknown Output and an Output no Compile has written yet all return the same
 `404 not found`. [Feed URLs](api.md#feed-urls) covers caching headers and the **Download** button,
 which needs a logged-in session and doesn't work as a feed URL.
+
+## When a Compile is blocked
+
+The Shrink Guard stops a Compile from publishing when an Output would shrink by more than
+`max_shrink` (50% by default), or when more than `max_stale_ratio` (30% by default) of the enabled
+blocklist Sources are Stale. The Compile then keeps the previous Outputs, so a broken upstream feed
+can't empty the lists your devices fetch. [Configuration](configuration.md#settings) has both
+settings.
+
+The **Runs** page lists that Compile as `blocked`, with the reason, and the dashboard shows an
+**Outputs not updated** note.
+
+When the drop is expected, publish anyway: on **Runs**, open **Force Compile**, tick the confirm
+box and select **Force Compile**. It rebuilds the Outputs without a Fetch and skips the Shrink
+Guard. On the command line, stop ThreatCull and run a forced Compile:
+
+```bash
+docker compose stop threatcull
+docker compose run --rm threatcull compile --force
+docker compose up -d
+```
+
+`threatcull compile` and `threatcull run` exit with code 2 when the Shrink Guard blocks the
+Compile.
+
+A Fetch has a guard of its own. When a Source with 1,000 or more current entries returns a list
+with fewer than 10% of that number, ThreatCull fails that Fetch and keeps the Source's previous
+list. The **Runs** page shows the failed Fetch and the counts.

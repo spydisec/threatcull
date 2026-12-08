@@ -96,7 +96,7 @@ def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
     assert data["categories"]["values"] == [3, 1]
     assert data["day"]["labels"] == ["09:00", "11:00"]
     assert data["day"]["ip"] == [6, 6]
-    assert data["day"]["delta"] == {"ip": 0, "high": 0}
+    assert data["day"]["delta"] == {"ip": 0, "domain": 0, "high": 0}
     assert data["month"]["labels"] == ["Sep 20", "Sep 25"]
 
 
@@ -175,7 +175,7 @@ def test_dashboard_fragment_is_only_the_dashboard_body(client: TestClient, logge
     assert response.status_code == 200
     assert "<html" not in response.text
     assert 'id="dashboard-body"' in response.text
-    assert 'hx-trigger="every 60s"' in response.text
+    assert 'hx-trigger="every 60s, run-finished from:body"' in response.text
 
 
 def test_a_blocked_compile_explains_itself_and_links_to_force_compile(

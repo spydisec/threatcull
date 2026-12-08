@@ -55,6 +55,8 @@ class RunResult:
     # False when a Fetch changed nothing a Compile would pick up: the list is the same
     # and the Source was not Stale before. The scheduler then skips its Compile.
     needs_compile: bool = True
+    # What started the run (the Runs page names it); None for a single scheduled Fetch.
+    trigger: Trigger | None = None
 
 
 # What started the run in progress, for the status line.
@@ -265,6 +267,7 @@ class PipelineRunner:
         """The run itself; the caller holds the lock. Never raises."""
         fetched = 0
         failed: tuple[str, ...] = ()
+        trigger = self.active.trigger if self.active is not None else None
 
         def note_fetches(outcomes: tuple[FetchOutcome, ...]) -> None:
             # Kept for the result even when the Compile that follows raises.
@@ -292,6 +295,7 @@ class PipelineRunner:
                 failed_sources=failed,
                 error=f"{type(exc).__name__}: {exc}",
                 finished_at=ts(utcnow()),
+                trigger=trigger,
             )
         else:
             result = RunResult(
@@ -301,6 +305,7 @@ class PipelineRunner:
                 counts=dict(report.counts),
                 reasons=report.reasons,
                 finished_at=ts(utcnow()),
+                trigger=trigger,
             )
         self.last_result = result
         return result

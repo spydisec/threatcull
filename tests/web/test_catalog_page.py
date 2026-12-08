@@ -48,7 +48,10 @@ def test_check_for_updates_applies_a_newer_catalog(
     )
     assert response.status_code == 303
     page = client.get("/sources").text
-    assert f"to {newer}: 1 new Source (disabled), 0 updated, 0 removed" in page
+    assert (
+        f"to {newer}: 1 new Source (disabled), 0 updated, 0 no longer listed (disabled). "
+        "New: fresh-list." in page
+    )
     assert f"revision {newer}, saved by an update" in page
     assert _enabled(tmp_path, "fresh-list") is False
     assert catalog_path(tmp_path).is_file()

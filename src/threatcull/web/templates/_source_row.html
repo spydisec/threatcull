@@ -1,8 +1,21 @@
 {% from "_ui.html" import pill %}
 {% set frozen = source.id in frozen_ids %}
 {% set state = source_states[source.id] -%}
+{% set key = (source_keys if source_keys is defined else {}).get(source.id) -%}
+{% set wanted = (wanted_keys if wanted_keys is defined else {}).get(source.id) -%}
+{% set dropped = source.id in (dropped_ids if dropped_ids is defined else ()) -%}
+{% set key_error = key_error if (key_error is defined and key_error and key_error.source_id == source.id) else none -%}
+{% if key %}{% set key_label = "Key set: " ~ key.describe() ~ (", ends in " ~ key.hint if key.hint else "") %}
+{%- elif wanted %}{% set key_label = "Needs a key: " ~ ("header " if wanted[0] == "header" else "query parameter ") ~ wanted[1] %}
+{%- else %}{% set key_label = "No key" %}{% endif -%}
+{% if dropped %}{% set reason = "Removed from the Catalog, so it can't be enabled. To keep using the feed, add it as your own list." %}
+{%- elif wanted and not key %}{% set reason = "Needs a key: add it in this row." %}
+{%- else %}{% set reason = source.disabled_reason or "" %}{% endif -%}
+{#- The table search reads data-search, not the row's text, so the closed key form's
+    labels and options never match. #}
 <tr id="source-row-{{ source.id }}"{% if not source.enabled %} class="row-off"{% endif %}
-    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if state == 'failed' else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}">
+    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if state == 'failed' else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}"
+    data-search="{{ source.name }} {{ source.id }} {{ category_labels.get(source.category, source.category) }} {{ source.role }} {{ source.kind }} {{ source.url | feed_label if source.url.startswith('http') else 'local file' }}{% if source.custom and source.url.startswith('http') %} {{ key_label }}{% endif %} {{ state }}{% if state == 'disabled' %} {{ reason }}{% endif %}">
   <td>
     <strong>{{ source.name }}</strong>
     <div class="sub mono">{{ source.id }}</div>
@@ -15,22 +28,29 @@
     {% if source.url.startswith("http") %}
     <a href="{{ source.url }}" rel="noopener noreferrer">{{ source.url | feed_label }}</a>
     {% if source.custom %}
-    {% set key = (source_keys if source_keys is defined else {}).get(source.id) %}
-    <details class="advanced key-details">
-      <summary>{% if key %}Key set: {{ key.describe() }}{% if key.hint %}, ends in {{ key.hint }}{% endif %}{% else %}Add a key{% endif %}</summary>
+    <details class="advanced key-details"{% if key_error %} open{% endif %}>
+      <summary>{{ key_label }}</summary>
       {% if source.id in (unencrypted_ids if unencrypted_ids is defined else ()) %}
       <p class="sub sub-warn">This Source uses http://, so the key travels unencrypted. Use an https:// URL if the publisher offers one.</p>
       {% endif %}
+      {% if key_error %}
+      <p class="error" role="alert" tabindex="-1" autofocus>{{ key_error.message }}</p>
+      {% endif %}
+      {# How the key is sent: what was just typed, else the stored key, else what an import named. #}
+      {% if key_error and key_error.name %}{% set send_as, key_name = key_error.send_as, key_error.name %}
+      {% elif key %}{% set send_as, key_name = key.send_as, key.name %}
+      {% elif wanted %}{% set send_as, key_name = wanted[0], wanted[1] %}
+      {% else %}{% set send_as, key_name = "header", "" %}{% endif %}
       <form class="form-row" method="post" action="/sources/{{ source.id }}/key">
         {{ csrf_input() }}
         <label>Send as
           <select name="send_as">
-            <option value="header"{% if key and key.send_as == "header" %} selected{% endif %}>Header</option>
-            <option value="query"{% if key and key.send_as == "query" %} selected{% endif %}>Query parameter</option>
+            <option value="header"{% if send_as == "header" %} selected{% endif %}>Header</option>
+            <option value="query"{% if send_as == "query" %} selected{% endif %}>Query parameter</option>
           </select>
         </label>
         <label>Name
-          <input type="text" name="name" value="{{ key.name if key else '' }}" placeholder="Auth-Key" required autocomplete="off">
+          <input type="text" name="name" value="{{ key_name }}" placeholder="Auth-Key" required autocomplete="off">
         </label>
         <label>{{ "New key" if key else "Key" }}
           <input type="password" name="secret" required autocomplete="new-password">
@@ -38,8 +58,9 @@
         <button type="submit" class="btn-secondary">{{ "Replace key" if key else "Save key" }}</button>
       </form>
       {% if key %}
-      <form method="post" action="/sources/{{ source.id }}/key/remove">
+      <form class="form-row" method="post" action="/sources/{{ source.id }}/key/remove">
         {{ csrf_input() }}
+        <label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm</label>
         <button type="submit" class="btn-secondary">Remove key</button>
       </form>
       {% endif %}
@@ -52,7 +73,7 @@
   <td data-label="Status">
     {% if state == "disabled" %}
     <span class="pill pill-off">disabled</span>
-    {% if source.disabled_reason %}<div class="sub">{{ source.disabled_reason }}</div>{% endif %}
+    {% if reason %}<div class="sub">{{ reason }}</div>{% endif %}
     {% elif state == "failed" %}
     {{ pill("failed") }}
     <div class="sub sub-bad">{{ source.last_error }}</div>
@@ -64,9 +85,9 @@
     {% else %}
     <span class="pill pill-off">never fetched</span>
     {% set next_fetch = (next_fetches if next_fetches is defined else {}).get(source.id) %}
-    <div class="sub">First fetch {% if next_fetch %}at {{ next_fetch | when }}{% else %}at the next scheduled run{% endif %}, or click Run now.</div>
+    <div class="sub">First fetch {% if next_fetch %}at {{ next_fetch | when }}{% else %}at the next scheduled run{% endif %}, or use <a href="/runs">Run now</a>.</div>
     {% endif %}
-    {% if source.last_success_at %}<div class="sub nowrap">{{ source.last_success_at | when }}</div>{% endif %}
+    {% if source.last_success_at %}<div class="sub nowrap">Last fetched {{ source.last_success_at | when }}</div>{% endif %}
     {% if source.last_changed_at and not frozen %}<div class="sub nowrap">changed {{ source.last_changed_at | age }} ago</div>{% endif %}
   </td>
   <td class="actions">
@@ -75,14 +96,15 @@
           hx-post="/sources/{{ source.id }}/disable"
           hx-target="#source-row-{{ source.id }}" hx-swap="outerHTML">
       {{ csrf_input() }}
-      <button type="submit">Disable</button>
+      {#- The same id on both buttons: htmx moves focus to the new one after the swap. #}
+      <button type="submit" id="source-toggle-{{ source.id }}">Disable</button>
     </form>
-    {% else %}
+    {% elif not dropped and not (wanted and not key) %}
     <form method="post" action="/sources/{{ source.id }}/enable"
           hx-post="/sources/{{ source.id }}/enable"
           hx-target="#source-row-{{ source.id }}" hx-swap="outerHTML">
       {{ csrf_input() }}
-      <button type="submit" class="btn-enable">Enable</button>
+      <button type="submit" class="btn-enable" id="source-toggle-{{ source.id }}">Enable</button>
     </form>
     {% endif %}
   </td>

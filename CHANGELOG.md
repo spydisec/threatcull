@@ -8,6 +8,74 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-08
+
+UI fixes from a browser audit of every page (#229). No migration. The allowlist page, the API
+and the CLI now refuse a value that is already on the allowlist instead of replacing its note.
+Rotate token and Remove key now ask for a confirm tick.
+
+### Changed
+
+- ✋ **The API and CLI refuse a value already on the allowlist,** like the allowlist page.
+  `POST /api/v1/allowlist` answers `400` and `threatcull allow add` exits `1`, and the entry
+  keeps its note and My network flag. To change those, remove the entry and add it again. A
+  config import also keeps an existing entry's note, and can only add its My network flag.
+
+### Fixed
+
+- 🚦 **Enabling a Source follows the same rules everywhere.** The CLI, the API and a config
+  import no longer enable a Source the Catalog dropped, or a custom Source still waiting for its
+  key: the API answers `409`, the CLI exits `1` and the import lists it as skipped. Disabling a
+  dropped Source keeps its reason, and the Sources page hides Enable until the key is added.
+  `threatcull sources list` marks each Source that waits for a key.
+- 🔐 **`threatcull fetch` and `compile` refuse to run next to `serve`,** as `run` does, so a
+  manual Compile can't write the same Output files as a scheduled one. Use Run now or Force
+  Compile on the Runs page while ThreatCull runs.
+- 🏠 **A config import keeps My network.** An allowlist entry that is already listed gets the
+  My network flag from the file, and keeps its note.
+- 🧩 **A custom Source is checked the same way on every path.** The CLI refuses a blank name, and
+  a config import files an allowlist Source as infrastructure, as the web form does.
+- 💬 **Clearer import and API answers.** A config import that skips an Output names the ways to
+  replace it, since the Outputs page can't edit one. `POST /api/v1/allowlist/detect` with
+  `public_ip=true` returns `public_ip`, or `null` when the lookup failed.
+- 🖥️ **Pages update when a run finishes.** The Runs page swaps in its History, last-run block
+  and Force Compile card, and the Dashboard refreshes its header and tiles, without a reload.
+  The Force Compile card stays closed while a run is going and says when nothing is blocked.
+- 📊 **The Dashboard shows what devices are served.** After a Compile the Shrink Guard blocked,
+  the tiles, funnel, Output changes and trend keep the last published numbers. The 24h trend
+  now plots domains, and an unchanged Fetch no longer hides the change before it.
+- 🔒 **An expired session shows a notice.** The Dashboard refresh no longer puts the login page
+  inside the app, and a form sent after the session ended says to log in again.
+- 🧾 **Rejected forms keep what you typed.** Adding a custom Source, creating an Output and
+  adding to the allowlist keep their fields after an error and show the error next to the
+  form, in plain words.
+- 🔑 **Source keys.** A custom Source without a key shows a quiet "No key" instead of "Add a
+  key". Saving the key of a Source that needs one says it is still disabled, and the form
+  starts with how the key is sent. Remove key asks for confirmation.
+- 📚 **Catalog Sources.** A Source removed from the Catalog no longer offers Enable, which the
+  next Catalog update would undo, and the Catalog update message names the Sources it changed.
+- 🔎 **Lookup** names only published Outputs and marks sightings from disabled Sources and
+  allowlist Sources as such.
+- 🔁 **Outputs.** Rotate token asks for confirmation, a refresh after creating an Output no
+  longer shows an error, and the table shows each Output's categories.
+- ✅ **Your allowlist.** The web form refuses a value that is already on the allowlist instead of
+  wiping its note and My network flag. Detect no longer claims every address is allowlisted
+  after a failed or empty lookup, and adding one candidate keeps the rest.
+- ⚙️ **Settings.** A refresh after creating an API token or importing a file no longer posts
+  it again, pages that show a new Feed Token are not cached, and Pipeline errors point at the
+  field.
+- ♿ **Accessibility and layout.** Tables no longer push phone-width pages sideways, tags and
+  change values meet WCAG AA contrast, auto-refresh keeps keyboard focus, errors are
+  announced, and unknown pages get a proper page instead of raw JSON. The app now has a
+  favicon.
+
+### Documentation
+
+- 📝 **The guide matches the code.** It names the Pipeline card for settings, the API's `422` and
+  `400` answers, the `indicators` array in JSON Outputs, the Docker forms of `allow detect` and
+  other commands, and when a new install prints Feed Tokens. New sections cover password resets,
+  login limits, blocked Compiles, the empty `domains-ads` Output and a Commands page.
+
 ## [2.9.1] - 2026-12-08
 
 Two fixes. The first start after this upgrade runs migration 14, which adds one small table. As
@@ -45,9 +113,9 @@ with any upgrade, take a backup first: `docker compose run --rm threatcull backu
   backup holds the key. Catalog Sources, POST APIs and paged APIs such as abuse.ch's take no key
   for now (#116, #220). Migration 13 adds the `source_keys` table. ThreatCull warns when a key
   goes to an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's
-  URL to another scheme, host or port (edit or import) until you remove the key. Catalog ids can't
-  start with `custom-`, so a Catalog file for `serve --catalog` that uses such an id now stops
-  ThreatCull at start-up.
+  URL to another scheme, host or port on import until you remove the key. Catalog ids can't
+  start with `custom-`, so a Catalog file for `threatcull --catalog <file> serve` that uses such
+  an id now stops ThreatCull at start-up.
 
   Upgrading: a key you put in a Source URL before this release stays where it already is: in
   the stored URL, in old Run errors, in configuration files you exported, and in Output headers
@@ -799,7 +867,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.2...HEAD
+[2.9.2]: https://github.com/spydisec/threatcull/compare/v2.9.1...v2.9.2
 [2.9.1]: https://github.com/spydisec/threatcull/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/spydisec/threatcull/compare/v2.8.2...v2.9.0
 [2.8.2]: https://github.com/spydisec/threatcull/compare/v2.8.1...v2.8.2

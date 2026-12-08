@@ -256,7 +256,7 @@ def test_a_refused_value_changes_nothing_and_keeps_the_entry(
     response = _post(client, logged_in, **changes)
 
     assert response.status_code == 400
-    assert f'<p class="error" role="alert">{message}</p>' in response.text
+    assert f'<p class="error" role="alert" id="pipeline-error">{message}</p>' in response.text
     # The form keeps what the user typed, the refused value included, and what the page
     # first showed, so a corrected save still compares against it.
     for name, value in {**_CHANGED, **changes}.items():

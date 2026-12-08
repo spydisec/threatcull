@@ -12,8 +12,12 @@ Set these under `environment:` in `docker-compose.yaml`.
 | Variable | Default | What it does |
 |---|---|---|
 | `THREATCULL_ADMIN_PASSWORD` | none | Creates the `admin` user on the first start (12 or more characters) |
-| `THREATCULL_ADMIN_PASSWORD_FILE` | none | Same, read from a file such as a Docker secret; takes precedence over `THREATCULL_ADMIN_PASSWORD` |
+| `THREATCULL_ADMIN_PASSWORD_FILE` | none | Same, read from the first line of a file such as a Docker secret; takes precedence over `THREATCULL_ADMIN_PASSWORD` |
+| `THREATCULL_DATA_DIR` | `data` in the current directory | Where ThreatCull keeps its database and Outputs when it runs without Docker. `--data-dir` does the same. The image always uses `/data` |
 | `TZ` | `UTC` | Timezone for times in the web UI, as an IANA name such as `Australia/Melbourne` |
+
+ThreatCull reads the admin password on the first start only, while it has no users. To change a
+password later, see [Users and passwords](security.md#users-and-passwords).
 
 ThreatCull stores and schedules everything in UTC, so you can change `TZ` at any time. Hover a time
 in the web UI to see its UTC value.
@@ -32,7 +36,7 @@ The **Settings** page shows the current values under **Pipeline** and can change
 | `tier_medium` | 2 | 1 to 100 | The lowest score in the medium tier. It must be lower than `tier_high` |
 | `frozen_after_days` | 30 | 1 to 3650 | A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count |
 | `max_shrink` | 0.5 | above 0, below 1 | A Compile keeps the previous Outputs when one would shrink by more than this share |
-| `max_stale_ratio` | 0.3 | above 0, below 1 | A Compile keeps the previous Outputs when this share of Sources is Stale |
+| `max_stale_ratio` | 0.3 | above 0, below 1 | A Compile keeps the previous Outputs when more than this share of the enabled blocklist Sources is Stale |
 
 [Scoring](scoring.md) explains how the score and the tiers work.
 

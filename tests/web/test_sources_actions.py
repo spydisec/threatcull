@@ -115,6 +115,17 @@ def test_htmx_unknown_source_comes_back_as_an_error_row(client: TestClient, logg
     assert 'role="alert"' in response.text
 
 
+def test_an_expired_form_reloads_an_htmx_page(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    """htmx swaps no 403, so without HX-Refresh the click would do nothing visible."""
+    _seed(tmp_path, ALLOWED)
+    response = client.post("/sources/allowed-list/enable", data={}, headers=_HX)
+    assert response.status_code == 403
+    assert response.headers.get("HX-Refresh") == "true"
+    assert _enabled(tmp_path, "allowed-list") is False
+
+
 def _custom_form(csrf: str, url: str) -> dict[str, str]:
     return {
         "csrf": csrf,
