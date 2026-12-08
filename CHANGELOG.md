@@ -8,12 +8,17 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-08
+
+Two fixes. The first start after this upgrade runs migration 14, which adds one small table. As
+with any upgrade, take a backup first: `docker compose run --rm threatcull backup create`.
+
 ### Fixed
 
 - 🔑 **A password reset ends a login that was still being checked.** A login with the old
   password that was still in its Argon2 check when the reset happened got a session tied to
   the new password, so the reset did not end it. A login also no longer overwrites a reset
-  that lands during that check with a rehash of the old password.
+  that lands during that check with a rehash of the old password (#225).
 - 🔐 **An export keeps the key entry of a Source still waiting for its key.** After an import
   left a custom Source disabled until you add its key, exporting that install dropped the
   Source's `key` entry. The next import then made it an ordinary disabled Source that fetched
@@ -794,7 +799,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.1...HEAD
+[2.9.1]: https://github.com/spydisec/threatcull/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/spydisec/threatcull/compare/v2.8.2...v2.9.0
 [2.8.2]: https://github.com/spydisec/threatcull/compare/v2.8.1...v2.8.2
 [2.8.1]: https://github.com/spydisec/threatcull/compare/v2.8.0...v2.8.1
