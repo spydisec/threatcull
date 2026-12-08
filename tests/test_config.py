@@ -13,8 +13,8 @@ import yaml
 
 from tests.factories import make_entry
 from threatcull.cli import main
-from threatcull.clock import ts
-from threatcull.store.allowlist import add_entry
+from threatcull.clock import ts, utcnow
+from threatcull.store.allowlist import add_entry, operator_entries
 from threatcull.store.api_tokens import create_api_token, verify_api_token
 from threatcull.store.config import (
     CONFIG_VERSION,
@@ -792,3 +792,16 @@ def test_restore_without_api_token_restore_skips_api_tokens(
         assert any(line.startswith("skipped API tokens") for line in result.skipped)
     finally:
         target.close()
+
+
+def test_import_flags_an_existing_entry_as_my_network(conn: sqlite3.Connection) -> None:
+    now = utcnow()
+    add_entry(conn, "8.8.4.4", "home", now=now)
+    doc = parse_config(
+        b"threatcull_config: 1\nallowlist:\n  - {value: 8.8.4.4, note: other, mine: true}\n"
+    )
+    result = apply_config(conn, doc, now=now)
+    entry = next(e for e in operator_entries(conn) if e.value == "8.8.4.4")
+    assert entry.mine is True
+    assert entry.note == "home"
+    assert "flagged 8.8.4.4 as My network" in result.applied

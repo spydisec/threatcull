@@ -437,7 +437,7 @@ def _apply_lists(
         *doc.allowlist,
         *(_AllowIn(value=h.value, note=h.note, mine=True) for h in doc.home_network),
     ]
-    allowed = {e.value for e in operator_entries(conn)}
+    allowed = {e.value: e.mine for e in operator_entries(conn)}
     added: dict[str, bool] = {}
     for entry in wanted:
         try:
@@ -451,11 +451,16 @@ def _apply_lists(
                 set_mine(conn, value, True)
                 added[value] = True
             continue
-        if value not in allowed:
-            add_entry(conn, entry.value, entry.note, mine=entry.mine, now=now)
-            added[value] = entry.mine
-            label = "My network entry" if entry.mine else "Allowlist entry"
-            result.applied.append(f"added {label} {value}")
+        if value in allowed:  # keep its note; only ever add the "mine" flag
+            if entry.mine and not allowed[value]:
+                set_mine(conn, value, True)
+                allowed[value] = True
+                result.applied.append(f"flagged {value} as My network")
+            continue
+        add_entry(conn, entry.value, entry.note, mine=entry.mine, now=now)
+        added[value] = entry.mine
+        label = "My network entry" if entry.mine else "Allowlist entry"
+        result.applied.append(f"added {label} {value}")
 
 
 def _apply_outputs(

@@ -19,7 +19,7 @@ Rotate token and Remove key now ask for a confirm tick.
 - ✋ **The API and CLI refuse a value already on the allowlist,** like the allowlist page.
   `POST /api/v1/allowlist` answers `400` and `threatcull allow add` exits `1`, and the entry
   keeps its note and My network flag. To change those, remove the entry and add it again. A
-  config import still replaces entries.
+  config import also keeps an existing entry's note, and can only add its My network flag.
 
 ### Fixed
 
