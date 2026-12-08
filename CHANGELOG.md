@@ -98,7 +98,7 @@ with any upgrade, take a backup first: `docker compose run --rm threatcull backu
   backup holds the key. Catalog Sources, POST APIs and paged APIs such as abuse.ch's take no key
   for now (#116, #220). Migration 13 adds the `source_keys` table. ThreatCull warns when a key
   goes to an `http://` URL, where it travels unencrypted, and refuses to change a keyed Source's
-  URL to another scheme, host or port (edit or import) until you remove the key. Catalog ids can't
+  URL to another scheme, host or port on import until you remove the key. Catalog ids can't
   start with `custom-`, so a Catalog file for `threatcull --catalog <file> serve` that uses such
   an id now stops ThreatCull at start-up.
 

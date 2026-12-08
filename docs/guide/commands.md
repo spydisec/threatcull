@@ -21,7 +21,8 @@ lists every option.
   `--name`). [Your own Sources](sources.md#your-own-sources) covers the other options.
 - `threatcull fetch` fetches every enabled Source now, without a Compile. Name Source ids, as in
   `threatcull fetch <id> <id>`, to fetch only those; each must be enabled. It exits with code 1
-  when a Fetch fails.
+  when a Fetch fails. Like `run` and `compile`, it refuses to start while ThreatCull runs: stop it
+  first, or use **Run now** on the Runs page.
 
 ## The allowlist
 
