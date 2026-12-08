@@ -14,6 +14,11 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   password that was still in its Argon2 check when the reset happened got a session tied to
   the new password, so the reset did not end it. A login also no longer overwrites a reset
   that lands during that check with a rehash of the old password.
+- 🔐 **An export keeps the key entry of a Source still waiting for its key.** After an import
+  left a custom Source disabled until you add its key, exporting that install dropped the
+  Source's `key` entry. The next import then made it an ordinary disabled Source that fetched
+  without its key once enabled. Migration 14 stores how the key is sent, never the key, until
+  you add it (#224).
 
 ## [2.9.0] - 2026-12-07
 

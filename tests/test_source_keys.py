@@ -217,7 +217,7 @@ def test_deleting_a_source_deletes_its_key(conn: sqlite3.Connection) -> None:
 
 def test_adding_a_key_clears_the_needs_a_key_reason(conn: sqlite3.Connection) -> None:
     source_id = _custom(conn)
-    mark_needs_key(conn, source_id)
+    mark_needs_key(conn, source_id, "header", "Auth-Key")
     assert get_source(conn, source_id).disabled_reason == NEEDS_KEY_REASON
     set_source_key(conn, source_id, make_key("header", "Auth-Key", SECRET), now=utcnow())
     source = get_source(conn, source_id)
