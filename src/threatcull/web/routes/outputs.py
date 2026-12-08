@@ -10,10 +10,16 @@ from fastapi import APIRouter, Depends, Form, Request
 from pydantic import ValidationError
 from starlette.responses import Response
 
+from threatcull.outputs.formats import FORMATS
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
-from threatcull.store.outputs import OutputSpec, create_output, list_outputs, rotate_token
+from threatcull.store.outputs import (
+    NAME_PATTERN,
+    OutputSpec,
+    create_output,
+    list_outputs,
+    rotate_token,
+)
 from threatcull.web.deps import check_csrf, get_conn, require_user
-from threatcull.web.routes._pages_common import validation_message
 from threatcull.web.schemas import OutputCreateIn
 from threatcull.web.templating import render
 
@@ -21,7 +27,22 @@ router = APIRouter()
 
 
 def _outputs_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    return {"outputs": list_outputs(conn), "base_url": str(request.base_url)}
+    return {
+        "outputs": list_outputs(conn),
+        "base_url": str(request.base_url),
+        "domain_only_formats": {name for name, spec in FORMATS.items() if spec.domain_only},
+    }
+
+
+# The create form's message for a field OutputCreateIn refuses, in the form's own words.
+_CREATE_FIELD_ERRORS = {
+    "name": "Enter a name.",
+    "kind": "Pick a kind from the list.",
+    "categories": "Tick at least one category.",
+    "min_tier": "Pick a min tier from the list.",
+    "max_entries": "Max entries must be 1 or more. Leave it empty for no cap.",
+    "format": "Pick a format from the list.",
+}
 
 
 @router.get("/outputs")
@@ -58,10 +79,24 @@ def rotate_output_token_page(
     return render(request, "outputs.html", context, headers={"Cache-Control": "no-store"})
 
 
-def _create_output_error(request: Request, conn: sqlite3.Connection, message: str) -> Response:
+def _create_output_error(
+    request: Request,
+    conn: sqlite3.Connection,
+    message: str,
+    field: str,
+    form: dict[str, Any],
+) -> Response:
+    """The page again with the create form open, filled in as submitted, and
+    ``field`` marked as the one to fix."""
     context = _outputs_context(request, conn)
-    context["create_error"] = message
+    context.update({"create_error": message, "create_error_field": field, "form": form})
     return render(request, "outputs.html", context, status_code=400)
+
+
+def _sentence(exc: Exception) -> str:
+    """A store error as a sentence: capital first letter, full stop."""
+    text = str(exc)
+    return f"{text[:1].upper()}{text[1:]}."
 
 
 @router.post("/outputs", dependencies=[Depends(check_csrf)])
@@ -80,12 +115,22 @@ def create_output_page(
     max_entries: Annotated[str, Form()] = "",
     format: Annotated[str, Form()] = "plain",
 ) -> Response:
+    form = {
+        "name": name,
+        "kind": kind,
+        "categories": set(categories),
+        "min_tier": min_tier,
+        "max_entries": max_entries,
+        "format": format,
+    }
     max_entries_value: int | None = None
     if max_entries.strip():
         try:
             max_entries_value = int(max_entries.strip())
         except ValueError:
-            return _create_output_error(request, conn, "max_entries must be a whole number")
+            return _create_output_error(
+                request, conn, "Max entries must be a whole number.", "max_entries", form
+            )
     try:
         payload = OutputCreateIn(
             name=name,
@@ -96,7 +141,8 @@ def create_output_page(
             format=format,
         )
     except ValidationError as exc:
-        return _create_output_error(request, conn, validation_message(exc))
+        field = str(exc.errors()[0]["loc"][0])
+        return _create_output_error(request, conn, _CREATE_FIELD_ERRORS[field], field, form)
     try:
         spec = OutputSpec(
             payload.name,
@@ -107,11 +153,14 @@ def create_output_page(
             payload.format,
         )
     except ValueError as exc:
-        return _create_output_error(request, conn, str(exc))
+        # OutputCreateIn already checked categories and max_entries, so this is the
+        # name pattern or a domain-only Format on an ip Output.
+        field = "name" if not NAME_PATTERN.fullmatch(payload.name) else "format"
+        return _create_output_error(request, conn, _sentence(exc), field, form)
     try:
         token = create_output(conn, spec)
     except AlreadyExistsError as exc:
-        return _create_output_error(request, conn, str(exc))
+        return _create_output_error(request, conn, _sentence(exc), "name", form)
     context = _outputs_context(request, conn)
     context.update(
         {"revealed_name": payload.name, "revealed_token": token, "revealed_rotated": False}

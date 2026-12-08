@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from threatcull.store.db import open_database
@@ -267,6 +268,63 @@ def test_create_page_says_copy_it_now(client: TestClient, logged_in: str) -> Non
     assert "Copy it now:" in response.text
 
 
+# --- UI audit: the create form, rotate confirm and the table ---------------------
+
+
+def _create(client: TestClient, csrf: str, **fields: object) -> str:
+    data: dict[str, object] = {
+        "csrf": csrf,
+        "name": "dom-ads-adguard",
+        "kind": "domain",
+        "categories": ["phishing"],
+        "min_tier": "medium",
+        "max_entries": "",
+        "format": "hosts",
+    }
+    data.update(fields)
+    response = client.post("/outputs", data=data, follow_redirects=False)
+    return str(response.text)
+
+
+def test_create_error_keeps_what_was_entered(client: TestClient, logged_in: str) -> None:
+    page = _create(client, logged_in, max_entries="abc")
+    assert "Max entries must be a whole number." in page
+    assert 'value="dom-ads-adguard"' in page
+    assert '<option value="domain" selected>' in page
+    assert '<option value="hosts" selected>' in page
+    assert '<option value="medium" selected>' in page
+    assert 'value="abc"' in page
+    assert 'value="phishing" checked' in page
+    assert 'aria-invalid="true"' in page
+    assert 'aria-describedby="create-output-error"' in page
+    assert 'id="create-output-error" role="alert"' in page
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"categories": []}, "Tick at least one category."),
+        ({"max_entries": "0"}, "Max entries must be 1 or more. Leave it empty for no cap."),
+        ({"max_entries": "-5"}, "Max entries must be 1 or more. Leave it empty for no cap."),
+        ({"name": ""}, "Enter a name."),
+    ],
+)
+def test_create_errors_use_plain_words(
+    client: TestClient, logged_in: str, fields: dict[str, object], message: str
+) -> None:
+    page = _create(client, logged_in, **fields)
+    assert message in page
+    assert "Input should" not in page
+    assert "Tuple should" not in page
+    assert "max_entries:" not in page
+
+
+def test_create_form_marks_the_domain_only_formats(client: TestClient, logged_in: str) -> None:
+    page = client.get("/outputs").text
+    assert ">hosts (domain only)</option>" in page
+    assert ">plain</option>" in page
+
+
 def test_rotate_needs_the_confirm_box(client: TestClient, logged_in: str, tmp_path: Path) -> None:
     old_token = _seed(tmp_path)
     response = client.post(f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in})
@@ -277,3 +335,18 @@ def test_rotate_needs_the_confirm_box(client: TestClient, logged_in: str, tmp_pa
         assert verify_token(conn, SPEC.name, old_token)
     finally:
         conn.close()
+
+
+def test_outputs_table_shows_each_outputs_categories(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        create_output(
+            conn,
+            OutputSpec("dom-mix", "domain", frozenset({"phishing", "c2"}), "low", None, "plain"),
+        )
+    finally:
+        conn.close()
+    page = client.get("/outputs").text
+    assert "domain · plain · c2, phishing" in page
