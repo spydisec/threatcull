@@ -129,3 +129,20 @@ def test_the_sources_page_offers_no_enable_until_the_key_is_added(
         conn.close()
     page = client.get("/sources").text
     assert f'action="/sources/{source_id}/enable"' not in page
+
+
+def test_sources_list_shows_a_source_waiting_for_its_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = ["--data-dir", str(tmp_path)]
+    assert main([*data, "init"]) == 0
+    conn = open_database(tmp_path)
+    try:
+        source_id = _waiting_for_key(conn)
+        set_enabled(conn, source_id, False)  # a disable clears the reason, not the wait
+    finally:
+        conn.close()
+    capsys.readouterr()
+    assert main([*data, "sources", "list"]) == 0
+    line = next(x for x in capsys.readouterr().out.splitlines() if source_id in x)
+    assert "[needs key: header Auth-Key]" in line
