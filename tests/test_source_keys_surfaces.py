@@ -201,3 +201,58 @@ def test_cli_refuses_a_bad_header_without_echoing_the_key(
     err = capsys.readouterr().err
     assert "does not send a key in the Host header" in err
     assert SECRET not in err
+
+
+def test_an_export_keeps_how_a_still_missing_key_is_sent(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    # #224: an import marks a Source as needing its key; exporting that install again
+    # must still say how the key is sent, so the next import asks for it too.
+    _keyed(conn)
+    first = dump_config(conn, now=utcnow()).encode()
+    (tmp_path / "second").mkdir()
+    second = open_database(tmp_path / "second")
+    (tmp_path / "third").mkdir()
+    third = open_database(tmp_path / "third")
+    try:
+        apply_config(second, parse_config(first), now=utcnow())
+        again = dump_config(second, now=utcnow())
+        custom = yaml.safe_load(again)["custom_sources"][0]
+        assert custom["key"] == {"send_as": "query", "name": "key"}
+        result = apply_config(third, parse_config(again.encode()), now=utcnow())
+        assert get_source(third, "custom-keyed").disabled_reason == NEEDS_KEY_REASON
+        assert any("custom-keyed needs its key (query key)" in line for line in result.skipped)
+    finally:
+        second.close()
+        third.close()
+
+
+def test_an_import_without_a_key_entry_forgets_a_wanted_key(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    _keyed(conn)
+    text = dump_config(conn, now=utcnow())
+    (tmp_path / "other").mkdir()
+    fresh = open_database(tmp_path / "other")
+    try:
+        apply_config(fresh, parse_config(text.encode()), now=utcnow())
+        data = yaml.safe_load(text)
+        del data["custom_sources"][0]["key"]
+        apply_config(fresh, parse_config(yaml.safe_dump(data).encode()), now=utcnow())
+        assert "key" not in yaml.safe_load(dump_config(fresh, now=utcnow()))["custom_sources"][0]
+    finally:
+        fresh.close()
+
+
+def test_adding_the_key_replaces_the_wanted_one(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    _keyed(conn)
+    text = dump_config(conn, now=utcnow()).encode()
+    (tmp_path / "other").mkdir()
+    fresh = open_database(tmp_path / "other")
+    try:
+        apply_config(fresh, parse_config(text), now=utcnow())
+        set_source_key(fresh, "custom-keyed", make_key("header", "Auth-Key", SECRET), now=utcnow())
+        custom = yaml.safe_load(dump_config(fresh, now=utcnow()))["custom_sources"][0]
+        assert custom["key"] == {"send_as": "header", "name": "Auth-Key"}
+    finally:
+        fresh.close()
