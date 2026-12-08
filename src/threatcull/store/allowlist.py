@@ -17,7 +17,7 @@ from threatcull.indicators import Indicator, IndicatorKind, normalize, not_an_in
 from threatcull.listfile import ImportReport, ListLine, apply_lines
 from threatcull.store import sightings
 from threatcull.store.db import transaction
-from threatcull.store.errors import NotFoundError
+from threatcull.store.errors import AlreadyExistsError, NotFoundError
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,9 +52,24 @@ def _is_private(text: str) -> bool:
 
 
 def add_entry(
-    conn: sqlite3.Connection, raw: str, note: str = "", *, mine: bool = False, now: datetime
+    conn: sqlite3.Connection,
+    raw: str,
+    note: str = "",
+    *,
+    mine: bool = False,
+    now: datetime,
+    replace: bool = True,
 ) -> AllowlistEntry:
+    """Add an entry; one already present takes the new note and flag, unless ``replace`` is
+    False, which raises ``AlreadyExistsError`` and leaves the entry as it is."""
     indicator = normalize_allow_value(raw)
+    if (
+        not replace
+        and conn.execute("SELECT 1 FROM allowlist WHERE value = ?", (indicator.value,)).fetchone()
+    ):
+        raise AlreadyExistsError(
+            f"{indicator.value} is already on the allowlist; remove it first to change its note"
+        )
     conn.execute(
         "INSERT INTO allowlist (value, kind, note, created_at, mine) VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT (value) DO UPDATE SET note = excluded.note, mine = excluded.mine",
@@ -76,14 +91,25 @@ def set_mine(conn: sqlite3.Connection, raw: str, mine: bool) -> None:
 def import_entries(
     conn: sqlite3.Connection, lines: list[ListLine], *, mine: bool = False, now: datetime
 ) -> ImportReport:
-    """Add every new value from an uploaded list in one transaction (values already on
-    the Allowlist keep their note and flag)."""
+    """Add every new value from an uploaded list in one transaction. Values already on
+    the Allowlist keep their note; with ``mine`` they are flagged as My network too (a
+    flag is never cleared here)."""
+
+    def mark(value: str) -> bool:
+        return (
+            conn.execute(
+                "UPDATE allowlist SET mine = 1 WHERE value = ? AND mine = 0", (value,)
+            ).rowcount
+            > 0
+        )
+
     with transaction(conn):
         return apply_lines(
             lines,
             normalize=normalize_allow_value,
             existing={entry.value for entry in operator_entries(conn)},
             insert=lambda raw, note: add_entry(conn, raw, note, mine=mine, now=now),
+            mark=mark if mine else None,
         )
 
 

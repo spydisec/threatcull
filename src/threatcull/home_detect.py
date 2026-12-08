@@ -193,6 +193,21 @@ def detect_public_ip(fetcher: Fetcher) -> str | None:
     return indicator.value if indicator is not None and indicator.kind == "ip" else None
 
 
+def split_covered(
+    candidates: Iterable[Candidate], existing: Sequence[AllowlistEntry]
+) -> tuple[list[Candidate], int]:
+    """``(candidates existing does not cover, how many it covers)``, so a page can tell
+    "nothing found" from "everything found is already allowlisted"."""
+    covered = Allowlist(existing)
+    found = list(candidates)
+    new = [
+        candidate
+        for candidate in found
+        if covered.match(candidate.value, normalize_allow_value(candidate.value).kind) is None
+    ]
+    return new, len(found) - len(new)
+
+
 def public_ip_candidate(
     fetcher: Fetcher,
     *,

@@ -35,6 +35,8 @@ class InvalidLine:
 class ImportReport:
     added: int = 0
     existing: int = 0
+    repeated: int = 0  # lines repeating a value seen earlier in the same file
+    marked: int = 0  # existing values ``mark`` changed (flagged as My network)
     invalid: list[InvalidLine] = field(default_factory=list)
 
 
@@ -72,21 +74,29 @@ def apply_lines(
     normalize: Callable[[str], Indicator],
     existing: set[str],
     insert: Callable[[str, str], object],
+    mark: Callable[[str], bool] | None = None,
 ) -> ImportReport:
     """Insert each new value, leave values already present untouched (their notes too),
-    and collect the lines ``normalize`` rejects."""
+    and collect the lines ``normalize`` rejects. ``mark`` is called with each value
+    already present and returns whether it changed it."""
     report = ImportReport()
+    seen: set[str] = set()
     for item in lines:
         try:
             value = normalize(item.value).value
         except ValueError as exc:
             report.invalid.append(InvalidLine(item.line, item.value, str(exc)))
             continue
+        if value in seen:
+            report.repeated += 1
+            continue
+        seen.add(value)
         if value in existing:
             report.existing += 1
+            if mark is not None and mark(value):
+                report.marked += 1
             continue
         insert(item.value, item.note)
-        existing.add(value)
         report.added += 1
     return report
 
@@ -97,10 +107,17 @@ def _entries(count: int) -> str:
 
 def summary(report: ImportReport, *, shown: int = 5) -> str:
     """One-paragraph result for the web UI, naming the first ``shown`` skipped lines."""
-    text = f"Imported {_entries(report.added)}, {report.existing:,} already present."
+    if not (report.added or report.existing or report.repeated or report.invalid):
+        return "The file had no values to import."
+    marked = f" ({report.marked:,} marked as my network)" if report.marked else ""
+    text = f"Imported {_entries(report.added)}, {report.existing:,} already present{marked}."
+    if report.repeated:
+        text += f" {report.repeated:,} repeated line{'' if report.repeated == 1 else 's'} ignored."
     if report.invalid:
         count = len(report.invalid)
-        skipped = "; ".join(f"line {bad.line} ({bad.value[:60]})" for bad in report.invalid[:shown])
+        skipped = "; ".join(
+            f"line {bad.line}: {bad.reason[:120]}" for bad in report.invalid[:shown]
+        )
         more = f"; and {count - shown:,} more" if count > shown else ""
         text += f" {count:,} line{'' if count == 1 else 's'} skipped: {skipped}{more}."
     return text
@@ -109,4 +126,8 @@ def summary(report: ImportReport, *, shown: int = 5) -> str:
 def report_lines(report: ImportReport) -> list[str]:
     """The CLI's result: a count line, then one line per skipped value with its reason."""
     head = f"imported {_entries(report.added)}, {report.existing:,} already present"
+    if report.marked:
+        head += f" ({report.marked:,} marked as my network)"
+    if report.repeated:
+        head += f", {report.repeated:,} repeated"
     return [head] + [f"line {bad.line}: {bad.value!r}: {bad.reason}" for bad in report.invalid]

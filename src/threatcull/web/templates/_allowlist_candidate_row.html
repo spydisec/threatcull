@@ -1,0 +1,8 @@
+<tr>
+  <td class="mono">{{ value }}</td>
+  {% if error is defined and error %}
+  <td colspan="2"><p class="error" role="alert">{{ error }}</p></td>
+  {% else %}
+  <td colspan="2" role="status">{{ "Added as my network" if mine else "Added to the allowlist" }}</td>
+  {% endif %}
+</tr>
