@@ -1,7 +1,8 @@
 {# The whole dashboard. htmx swaps a fresh copy in every minute (/partials/dashboard),
-   and the Chart.js island redraws the charts from #chart-data after each swap. #}
+   and as soon as the status line reports a finished run (run-finished). The Chart.js
+   island redraws the charts from #chart-data after each swap. #}
 {% from "_ui.html" import pill %}
-<div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every 60s" hx-swap="outerHTML">
+<div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every 60s, run-finished from:body" hx-swap="outerHTML">
 
 <header class="card dash-head">
   <div>
@@ -15,7 +16,10 @@
   <div class="dash-head-side">
     <span class="health health-{{ health.tone }}" role="status">{{ health.label }}</span>
     {% if last_compile %}<span class="sr-only">Last Compile status: <span id="last-compile-status">{{ last_compile.status }}</span></span>{% endif %}
-    <a class="button" href="/runs">Run now</a>
+    <form method="post" action="/runs/now">
+      {{ csrf_input() }}
+      <button type="submit">Run now</button>
+    </form>
   </div>
   {% include "_status.html" %}
   {% if last_compile and last_compile.error %}
@@ -177,7 +181,7 @@
     <h2 class="caps">24h trend</h2>
     {% if chart_data.day.labels %}
     {%- set d = chart_data.day.delta -%}
-    {% if chart_data.day.labels | length > 1 %}<p class="hint">IPs delta: {% if d.ip is none %}n/a{% else %}{{ "+" if d.ip >= 0 }}{{ "{:,}".format(d.ip) }}{% endif %} | High delta: {% if d.high is none %}n/a{% else %}{{ "+" if d.high >= 0 }}{{ "{:,}".format(d.high) }}{% endif %}</p>{% endif %}
+    {% if chart_data.day.labels | length > 1 %}<p class="hint">{% if stats.kept("ip") or not stats.kept("domain") %}IPs delta: {% if d.ip is none %}n/a{% else %}{{ "+" if d.ip >= 0 }}{{ "{:,}".format(d.ip) }}{% endif %} | {% endif %}{% if stats.kept("domain") %}Domains delta: {% if d.domain is none %}n/a{% else %}{{ "+" if d.domain >= 0 }}{{ "{:,}".format(d.domain) }}{% endif %} | {% endif %}High delta: {% if d.high is none %}n/a{% else %}{{ "+" if d.high >= 0 }}{{ "{:,}".format(d.high) }}{% endif %}</p>{% endif %}
     <div class="chart chart-line"><canvas data-chart="day" aria-label="Kept IPs and domains over the last 24 hours" role="img"></canvas></div>
     {% if chart_data.day.labels | length == 1 %}<p class="hint">The trend fills in as Compiles run, hourly{% if next_compile_at %}; next at {{ next_compile_at | when }}{% endif %}.</p>{% endif %}
     {% else %}<p class="muted">No Compile in the last 24 hours.</p>{% endif %}

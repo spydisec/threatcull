@@ -1,8 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Form expired · ThreatCull{% endblock %}
+{# Logged out on any form but the login form: the session ended, so say that. #}
+{% set session_ended = not user and request.url.path != "/login" %}
+{% block title %}{% if session_ended %}Session expired{% else %}Form expired{% endif %} · ThreatCull{% endblock %}
 {% block content %}
 <section class="card">
+  {% if session_ended %}
+  <h1>Session expired</h1>
+  <p>Your session ended, so the form was not sent. <a href="/login">Log in</a> again and try once more.</p>
+  {% else %}
   <h1>Form expired</h1>
   <p>This form expired. Go back, reload the page and try again.</p>
+  {% endif %}
 </section>
 {% endblock %}

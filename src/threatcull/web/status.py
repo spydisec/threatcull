@@ -16,7 +16,7 @@ from typing import Any
 from threatcull.clock import ts, utcnow
 from threatcull.store.errors import NotFoundError
 from threatcull.store.outputs import list_outputs
-from threatcull.store.runs import previous_duration, running_run, runs_after
+from threatcull.store.runs import latest_run_id, previous_duration, running_run, runs_after
 from threatcull.store.sources import get_source, list_sources
 from threatcull.web.jobs import TRIGGER_LABELS, PipelineRunner, Trigger
 from threatcull.web.scheduler import Scheduler
@@ -63,7 +63,14 @@ def run_status_context(conn: sqlite3.Connection, services: WebServices) -> dict[
     The dashboard and the Runs page merge this into their own context.
     """
     status = build_status(conn, services.runner, services.scheduler)
-    return {"running": status.running, "last_result": services.runner.last_result, "status": status}
+    return {
+        "running": status.running,
+        "last_result": services.runner.last_result,
+        "status": status,
+        # The newest Run id, so the status poll can tell the page a run finished.
+        "latest_run_id": latest_run_id(conn),
+        "trigger_labels": TRIGGER_LABELS,
+    }
 
 
 def build_status(

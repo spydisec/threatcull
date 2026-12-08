@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Login and logout."""
+"""Login, logout and the favicon (public, like the login page)."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import threading
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 
 from threatcull.store.users import login_fingerprint
 from threatcull.web.deps import check_csrf, get_conn
 from threatcull.web.proxies import client_ip
 from threatcull.web.services import web_services
 from threatcull.web.session import end_session, start_session
-from threatcull.web.templating import render
+from threatcull.web.templating import STATIC_DIR, render
 
 router = APIRouter()
 
@@ -32,6 +32,12 @@ VERIFY_WAIT_SECONDS = 2.0
 
 def new_verify_slots() -> threading.BoundedSemaphore:
     return threading.BoundedSemaphore(MAX_CONCURRENT_VERIFIES)
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    """Browsers ask for /favicon.ico on pages without a <link rel="icon"> (raw files, JSON)."""
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
 
 
 @router.get("/login")
