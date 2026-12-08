@@ -8,6 +8,13 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Fixed
+
+- 🔑 **A password reset ends a login that was still being checked.** A login with the old
+  password that was still in its Argon2 check when the reset happened got a session tied to
+  the new password, so the reset did not end it. A login also no longer overwrites a reset
+  that lands during that check with a rehash of the old password.
+
 ## [2.9.0] - 2026-12-07
 
 Keys for custom Sources, a Pipeline settings form, and the guide on the ThreatCull website. The

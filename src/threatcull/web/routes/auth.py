@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Request
 from starlette.responses import RedirectResponse, Response
 
-from threatcull.store.users import password_fingerprint, verify_user
+from threatcull.store.users import login_fingerprint
 from threatcull.web.deps import check_csrf, get_conn
 from threatcull.web.proxies import client_ip
 from threatcull.web.services import web_services
@@ -67,8 +67,7 @@ def login(
         limiter.release(ip)
         return _login_refused(request, LOGIN_BUSY, username, math.ceil(VERIFY_WAIT_SECONDS))
     try:
-        ok = verify_user(conn, username, password)
-        fingerprint = password_fingerprint(conn, username) if ok else None
+        fingerprint = login_fingerprint(conn, username, password)
     finally:
         slots.release()
     if fingerprint is None:
