@@ -81,7 +81,7 @@ jobs:
       - name: Scan the image for known vulnerabilities (Grype)
         # Only the Docker Hardened Images build is what releases publish.
         if: env.DHI == 'true'
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: threatcull:ci
           fail-build: true
