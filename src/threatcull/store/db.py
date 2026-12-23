@@ -231,6 +231,22 @@ _MIGRATIONS: tuple[str, ...] = (
     );
     PRAGMA user_version = 14;
     """,
+    # ``last_groups`` holds the group labels at the last publish (the Shrink Guard compares
+    # them). A pair with no ``answer`` is an open question; ``overlap`` runs from 0 to 1 and
+    # is NULL for an imported answer. A rebuild of ``sources`` would delete every pair.
+    """
+    ALTER TABLE outputs ADD COLUMN min_lists INTEGER CHECK (min_lists BETWEEN 1 AND 100);
+    ALTER TABLE outputs ADD COLUMN last_groups TEXT;
+    CREATE TABLE source_pairs (
+        source_a TEXT NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+        source_b TEXT NOT NULL REFERENCES sources (id) ON DELETE CASCADE,
+        answer TEXT CHECK (answer IN ('one', 'separate')),
+        overlap REAL,
+        PRIMARY KEY (source_a, source_b),
+        CHECK (source_a < source_b)
+    ) WITHOUT ROWID;
+    PRAGMA user_version = 15;
+    """,
 )
 
 SCHEMA_VERSION = len(_MIGRATIONS)
