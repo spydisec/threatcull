@@ -41,6 +41,7 @@ from threatcull.store.outputs import (
     verify_token,
 )
 from threatcull.store.settings import INT_BOUNDS, Settings, load_settings
+from threatcull.store.source_pairs import PairQuestion, answer_pair, list_pairs
 from threatcull.store.sources import add_custom_source, set_enabled, sync_catalog
 from threatcull.store.users import create_user
 
@@ -106,6 +107,7 @@ def test_export_has_every_section_in_order_with_database_values(
         "settings",
         "catalog_sources",
         "custom_sources",
+        "source_pairs",
         "allowlist",
         "outputs",
         "api_tokens",
@@ -879,3 +881,81 @@ def test_a_custom_source_needs_a_name(conn: sqlite3.Connection, name: str) -> No
             kind="ip",
             category="malicious",
         )
+
+
+def _pair_sources(conn: sqlite3.Connection, *ids: str) -> None:
+    sync_catalog(conn, [make_entry(id=sid, default_enabled=True) for sid in ids])
+
+
+def _custom_list(conn: sqlite3.Connection) -> None:
+    add_custom_source(
+        conn,
+        source_id="custom-mine",
+        name="Mine",
+        url="https://lists.example/mine.txt",
+        fmt="plain",
+        kind="ip",
+        category="malicious",
+    )
+
+
+def test_list_pair_answers_survive_a_round_trip(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _pair_sources(conn, "a", "b", "c")
+    _custom_list(conn)
+    answer_pair(conn, "b", "custom-mine", "one")
+    answer_pair(conn, "a", "b", "separate")
+    conn.execute("INSERT INTO source_pairs VALUES ('a', 'c', NULL, 0.95)")  # an open question
+    exported = export_config(conn, now=now)
+    assert exported["source_pairs"] == [
+        {"a": "a", "b": "b", "answer": "separate"},
+        {"a": "b", "b": "custom-mine", "answer": "one"},
+    ]
+
+    other = connect(tmp_path / "other.sqlite3")
+    _pair_sources(other, "a", "b", "c")  # the import adds the custom Source first
+    answer_pair(other, "a", "b", "one")  # the file's answer replaces this one
+    doc = parse_config(dump_config(conn, now=now).encode())
+    result = apply_config(other, doc, now=now)
+    assert list_pairs(other) == [
+        PairQuestion("a", "b", "separate", None),
+        PairQuestion("b", "custom-mine", "one", None),
+    ]
+    assert "kept lists a and b separate" in result.applied
+    assert "counted lists b and custom-mine as one" in result.applied
+
+    again = apply_config(other, doc, now=now)
+    assert not [line for line in again.applied if "lists" in line]
+
+
+def test_an_unusable_list_pair_is_skipped_and_the_rest_imports(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    _pair_sources(conn, "a", "b")
+    doc = parse_config(
+        b"""
+threatcull_config: 1
+source_pairs:
+  - {a: a, b: gone, answer: one}
+  - {a: a, b: a, answer: one}
+  - {a: b, b: a, answer: separate}
+  - {a: a, b: b, answer: one}
+"""
+    )
+    result = apply_config(conn, doc, now=now)
+    assert result.skipped == [
+        "skipped list pair a and gone: no Source with id 'gone'",
+        "skipped list pair a and a: a pair needs two different Sources",
+        "skipped list pair a and b: listed twice in the file",
+    ]
+    assert list_pairs(conn) == [PairQuestion("a", "b", "separate", None)]
+
+
+def test_a_file_without_list_pairs_keeps_the_answers(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    _pair_sources(conn, "a", "b")
+    answer_pair(conn, "a", "b", "one")
+    apply_config(conn, parse_config(b"threatcull_config: 1\n"), now=now)
+    assert list_pairs(conn) == [PairQuestion("a", "b", "one", None)]

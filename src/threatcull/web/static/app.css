@@ -486,6 +486,12 @@ td.actions form + form { margin-left: 0.4rem; }
   min-height: 2.25rem; color: var(--fg); font-size: 0.92em; }
 .form-row label.check input { width: auto; min-height: 0; }
 
+/* Sources: questions about near-identical lists, and the answers */
+.list-pairs { display: grid; gap: 0.75rem; }
+.list-pairs h2, .list-pairs p, .list-pairs ul { margin: 0; }
+.list-pairs ul { display: grid; gap: 0.75rem; padding: 0; list-style: none; }
+.list-pairs form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0 0; }
+
 /* Outputs: full feed URL under the name */
 .feed-url { overflow-wrap: anywhere; }
 /* The minimum form sits on its own line below Rotate, so the table keeps its width. */

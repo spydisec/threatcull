@@ -9,6 +9,7 @@ the staged Outputs may replace the published ones.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -35,9 +36,11 @@ from threatcull.store.outputs import list_outputs, record_published
 from threatcull.store.runs import CompileCounts, CompileStats, HomeHit, recorded_run
 from threatcull.store.settings import load_settings
 from threatcull.store.sightings import prune
-from threatcull.store.source_pairs import load_groups
+from threatcull.store.source_pairs import load_groups, refresh_questions
 from threatcull.store.sources import list_sources
 from threatcull.timing import StageTimer
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +69,8 @@ def compile_outputs(
 
     A Compile the Shrink Guard blocks keeps the previous Outputs and returns status
     ``blocked``; ``force`` publishes anyway. An exception records a failed Run and
-    propagates. After an ok or blocked Compile it refreshes the planner statistics
+    propagates. After an ok or blocked Compile it updates the questions about
+    near-identical Sources (``store.source_pairs``), refreshes the planner statistics
     and empties the write-ahead log (``store.maintenance``).
     """
     with recorded_run(conn, "compile", now=now) as run:
@@ -78,6 +82,12 @@ def compile_outputs(
             home_hits=report.home_hits,
             compile_stats=report.stats,
         )
+    if report.stats is not None:
+        try:
+            refresh_questions(conn, report.stats)
+        except sqlite3.Error:
+            # The Run is recorded and the Outputs are published; the next Compile asks again.
+            _log.exception("could not save the questions about near-identical Sources")
     optimize_database(conn)
     trim_write_ahead_log(conn)
     return report
