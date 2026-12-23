@@ -712,6 +712,8 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         print(f"error: {not_an_indicator(args.value)}", file=sys.stderr)
         return EXIT_ERROR
     print(f"{result.value} ({result.kind}): {result.score_text}")
+    if result.count_text:
+        print(f"  {result.count_text}")
     for s in result.sightings:
         state = "current" if s.current else "no longer listed"
         print(

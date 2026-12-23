@@ -149,8 +149,10 @@ To change them, edit them in the **Pipeline** card on **Settings**, or import a 
 ### `GET /api/v1/lookup?q=<value>`
 
 Explains one IP, CIDR or domain: `score`, `tier`, every `sightings` entry (which Source lists it
-and since when), `allowlisted_by` and the `eligible_outputs` it would go into. A value that isn't a
-public IP, CIDR or domain returns `400`.
+and since when), `allowlisted_by` and the `eligible_outputs` it would go into. `counted_as_one`
+holds one list of Source names for each group that adds 1 to the score together (see
+[Lists that count as one](scoring.md#lists-that-count-as-one)), and is empty when every list counts
+separately. A value that isn't a public IP, CIDR or domain returns `400`.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" "http://<server-ip>:6969/api/v1/lookup?q=example.org"

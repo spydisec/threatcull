@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from tests.factories import apply_listing, make_entry
+from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
-from threatcull.lookup import lookup
+from threatcull.lookup import LookupResult, lookup
 from threatcull.outputs.files import output_path
 from threatcull.store.allowlist import add_entry
 from threatcull.store.outputs import ensure_default_outputs, list_outputs
+from threatcull.store.source_pairs import answer_pair
 from threatcull.store.sources import sync_catalog
 
 
@@ -134,3 +136,65 @@ def test_lookup_outputs_match_what_a_compile_publishes(
     assert eligible["45.9.20.2"] == ("ip-medium",)
     assert eligible["both.test"] == ("domains-malicious", "domains-spam")
     assert eligible["45.9.21.0/24"] == ()
+
+
+ADDRESS = "45.9.20.1"
+
+
+def _listed_by(conn: sqlite3.Connection, now: datetime, names: dict[str, str]) -> None:
+    """One Source per id and name, every one naming ``ADDRESS``."""
+    sync_catalog(
+        conn,
+        [
+            make_entry(id=id_, url=f"https://{id_}.example/1", default_enabled=True, name=name)
+            for id_, name in names.items()
+        ],
+    )
+    for id_ in names:
+        apply_listing(conn, id_, {Indicator(ADDRESS, "ip")}, now=now, etag=None, last_modified=None)
+
+
+def _look(conn: sqlite3.Connection, now: datetime) -> LookupResult:
+    result = lookup(conn, ADDRESS, now=now)
+    assert result is not None
+    return result
+
+
+def test_lookup_explains_lists_counted_as_one(conn: sqlite3.Connection, now: datetime) -> None:
+    _listed_by(conn, now, {"ipsum": "IPsum", "tif": "HaGeZi IPs", "cins": "CINS Army"})
+    answer_pair(conn, "ipsum", "tif", "one")
+    result = _look(conn, now)
+    assert result.score == 2
+    assert result.counted_as_one == (("HaGeZi IPs", "IPsum"),)
+    assert result.count_text == "In 3 lists, counted as 2: HaGeZi IPs and IPsum count as one"
+    assert len(result.sightings) == 3
+
+
+def test_lookup_separates_two_groups(conn: sqlite3.Connection, now: datetime) -> None:
+    _listed_by(conn, now, {"a": "D", "b": "C", "c": "B", "d": "A", "e": "E"})
+    answer_pair(conn, "a", "b", "one")
+    answer_pair(conn, "b", "e", "one")
+    answer_pair(conn, "c", "d", "one")
+    result = _look(conn, now)
+    assert result.score == 2
+    assert result.count_text == (
+        "In 5 lists, counted as 2: A and B count as one; C, D and E count as one"
+    )
+
+
+def test_lookup_does_not_name_a_stale_list(conn: sqlite3.Connection, now: datetime) -> None:
+    _listed_by(conn, now, {"a": "A", "b": "B", "c": "C"})
+    answer_pair(conn, "a", "b", "one")
+    answer_pair(conn, "b", "c", "one")
+    # B's last successful Fetch is long past, while the other two stay fresh.
+    long_ago = ts(now - timedelta(days=30))
+    conn.execute("UPDATE sources SET last_success_at = ? WHERE id = 'b'", (long_ago,))
+    result = _look(conn, now)
+    assert result.score == 1
+    assert result.count_text == "In 2 lists, counted as 1: A and C count as one"
+
+
+def test_lookup_says_nothing_without_grouping(conn: sqlite3.Connection, now: datetime) -> None:
+    _listed_by(conn, now, {"a": "A", "b": "B"})
+    result = _look(conn, now)
+    assert (result.score, result.counted_as_one, result.count_text) == (2, (), "")
