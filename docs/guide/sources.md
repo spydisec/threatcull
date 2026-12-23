@@ -27,8 +27,8 @@ ThreatCull downloads each Source straight from its publisher, and you decide whi
 The Feed link shows where each list comes from; check the publisher's page before you rely on it.
 
 Lists share a family and count once in the confidence score when they come from the same upstream,
-one is built from another, or they carry nearly the same entries. When two other lists turn out to be nearly the same, the Sources page asks whether
-to count them as one. See [Lists that count as one](scoring.md#lists-that-count-as-one).
+one is built from another, or they carry nearly the same entries. When two other
+lists turn out to be nearly the same, the Sources page asks whether to count them as one. See [Lists that count as one](scoring.md#lists-that-count-as-one).
 
 ### Keeping it up to date
 
