@@ -138,3 +138,11 @@ def test_creating_an_output_with_a_taken_name_raises_already_exists(
     create_output(conn, spec)
     with pytest.raises(AlreadyExistsError, match="an Output named 'demo' already exists"):
         create_output(conn, spec)
+
+
+@pytest.mark.parametrize("min_lists", [0, 101])
+def test_min_lists_outside_1_to_100_is_refused(min_lists: int) -> None:
+    with pytest.raises(ValueError, match="Output min_lists must be 1 to 100"):
+        OutputSpec(
+            "demo", "ip", frozenset({"malicious"}), "high", None, "plain", min_lists=min_lists
+        )

@@ -13,6 +13,7 @@ from starlette.responses import Response
 from threatcull.outputs.formats import FORMATS
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
+    MAX_MIN_LISTS,
     NAME_PATTERN,
     OutputSpec,
     create_output,
@@ -34,6 +35,11 @@ def _outputs_context(request: Request, conn: sqlite3.Connection) -> dict[str, An
     }
 
 
+_MIN_LISTS_ERROR = (
+    f"At least N lists must be a whole number from 1 to {MAX_MIN_LISTS}. "
+    "Leave it empty for no minimum."
+)
+
 # The create form's message for a field OutputCreateIn refuses, in the form's own words.
 _CREATE_FIELD_ERRORS = {
     "name": "Enter a name.",
@@ -41,6 +47,7 @@ _CREATE_FIELD_ERRORS = {
     "categories": "Tick at least one category.",
     "min_tier": "Pick a min tier from the list.",
     "max_entries": "Max entries must be 1 or more. Leave it empty for no cap.",
+    "min_lists": _MIN_LISTS_ERROR,
     "format": "Pick a format from the list.",
 }
 
@@ -93,6 +100,15 @@ def _create_output_error(
     return render(request, "outputs.html", context, status_code=400)
 
 
+def _optional_int(text: str) -> int | None:
+    """A number typed into an optional form field, None if it was left empty.
+
+    Raises ValueError for anything but a whole number.
+    """
+    text = text.strip()
+    return int(text) if text else None
+
+
 def _sentence(exc: Exception) -> str:
     """A store error as a sentence: capital first letter, full stop."""
     text = str(exc)
@@ -113,6 +129,7 @@ def create_output_page(
     categories: Annotated[tuple[str, ...], Form()] = (),
     min_tier: Annotated[str, Form()] = "high",
     max_entries: Annotated[str, Form()] = "",
+    min_lists: Annotated[str, Form()] = "",
     format: Annotated[str, Form()] = "plain",
 ) -> Response:
     form = {
@@ -121,16 +138,19 @@ def create_output_page(
         "categories": set(categories),
         "min_tier": min_tier,
         "max_entries": max_entries,
+        "min_lists": min_lists,
         "format": format,
     }
-    max_entries_value: int | None = None
-    if max_entries.strip():
-        try:
-            max_entries_value = int(max_entries.strip())
-        except ValueError:
-            return _create_output_error(
-                request, conn, "Max entries must be a whole number.", "max_entries", form
-            )
+    try:
+        max_entries_value = _optional_int(max_entries)
+    except ValueError:
+        return _create_output_error(
+            request, conn, "Max entries must be a whole number.", "max_entries", form
+        )
+    try:
+        min_lists_value = _optional_int(min_lists)
+    except ValueError:
+        return _create_output_error(request, conn, _MIN_LISTS_ERROR, "min_lists", form)
     try:
         payload = OutputCreateIn(
             name=name,
@@ -138,6 +158,7 @@ def create_output_page(
             categories=categories,
             min_tier=min_tier,
             max_entries=max_entries_value,
+            min_lists=min_lists_value,
             format=format,
         )
     except ValidationError as exc:
@@ -151,9 +172,10 @@ def create_output_page(
             payload.min_tier,
             payload.max_entries,
             payload.format,
+            min_lists=payload.min_lists,
         )
     except ValueError as exc:
-        # OutputCreateIn already checked categories and max_entries, so this is the
+        # OutputCreateIn already checked every other field, so this is the
         # name pattern or a domain-only Format on an ip Output.
         field = "name" if not NAME_PATTERN.fullmatch(payload.name) else "format"
         return _create_output_error(request, conn, _sentence(exc), field, form)

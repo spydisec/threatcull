@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind
 from threatcull.store import sightings
+from threatcull.store.outputs import OutputSpec
 from threatcull.store.settings import Settings
 from threatcull.tiers import Tier
 
@@ -123,6 +124,11 @@ def tier_for(score: int, settings: Settings) -> Tier | None:
 def min_score(tier: Tier, settings: Settings) -> int:
     """The lowest Confidence Score whose Tier ranks at least ``tier``."""
     return {"high": settings.tier_high, "medium": settings.tier_medium, "low": 1}[tier]
+
+
+def output_floor(spec: OutputSpec, settings: Settings) -> int:
+    """The lowest Confidence Score ``spec`` publishes: its Tier and its minimum both apply."""
+    return max(min_score(spec.min_tier, settings), spec.min_lists or 1)
 
 
 def create_scored_table(

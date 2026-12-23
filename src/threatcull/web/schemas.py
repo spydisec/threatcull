@@ -15,6 +15,7 @@ from threatcull.catalog import Category, SourceRole
 from threatcull.indicators import SourceKind
 from threatcull.outputs.formats import OutputFormat
 from threatcull.parsers import SourceFormat
+from threatcull.store.outputs import MAX_MIN_LISTS
 from threatcull.store.sources import CUSTOM_ID_SHAPE, is_custom_id
 from threatcull.tiers import Tier
 
@@ -89,4 +90,5 @@ class OutputCreateIn(BaseModel):
     categories: tuple[Category, ...] = Field(min_length=1)
     min_tier: Tier
     max_entries: int | None = Field(default=None, ge=1)
+    min_lists: int | None = Field(default=None, ge=1, le=MAX_MIN_LISTS)
     format: OutputFormat

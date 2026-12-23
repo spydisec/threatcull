@@ -181,7 +181,9 @@ def test_compile_blocked_exit_code(
 
 def test_outputs_list_and_rotate(cli: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert main([*cli, "outputs", "list"]) == 0
-    assert "ip-high" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "ip-high" in listed
+    assert "lists=-" in listed
     assert main([*cli, "outputs", "rotate-token", "ip-high"]) == 0
     assert "Feed Token for Output 'ip-high'" in capsys.readouterr().out
     assert main([*cli, "outputs", "rotate-token", "nope"]) == 1

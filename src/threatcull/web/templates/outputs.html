@@ -43,7 +43,7 @@
       <tr>
         <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }} · {{ output.categories | sort | join(", ") }}</span>
           <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div></td>
-        <td data-label="Min Tier">{{ output.min_tier }}</td>
+        <td data-label="Min Tier">{{ output.min_tier }}{% if output.min_lists %}, {{ output.min_lists }}+ lists{% endif %}</td>
         <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
         <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "never" }}</td>
         <td class="nowrap" data-label="Last published">{% if output.last_published_at %}{{ output.last_published_at | when }}{% else %}<span class="pill pill-off">not published yet</span><div class="sub">The next Compile writes it; its feed URL answers 404 until then.</div>{% endif %}</td>
@@ -98,6 +98,9 @@
         <option value="{{ value }}"{% if f.get("min_tier", "") == value %} selected{% endif %}>{{ value }}</option>
         {%- endfor %}
       </select>
+    </label>
+    <label>In at least N lists (optional)
+      <input type="text" name="min_lists" value="{{ f.get("min_lists", "") }}" placeholder="no minimum" inputmode="numeric"{{ invalid("min_lists") }}>
     </label>
     <label>Max entries (optional)
       <input type="text" name="max_entries" value="{{ f.get("max_entries", "") }}" placeholder="no cap" inputmode="numeric"{{ invalid("max_entries") }}>

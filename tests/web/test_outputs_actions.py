@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from threatcull.store.db import open_database
-from threatcull.store.outputs import OutputSpec, create_output, verify_token
+from threatcull.store.errors import NotFoundError
+from threatcull.store.outputs import OutputSpec, create_output, get_output, verify_token
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
 
@@ -315,6 +316,57 @@ def test_create_errors_use_plain_words(
     assert "Input should" not in page
     assert "Tuple should" not in page
     assert "max_entries:" not in page
+
+
+MIN_LISTS_ERROR = (
+    "At least N lists must be a whole number from 1 to 100. Leave it empty for no minimum."
+)
+
+
+def _stored(tmp_path: Path, name: str) -> OutputSpec:
+    conn = open_database(tmp_path)
+    try:
+        return get_output(conn, name)
+    finally:
+        conn.close()
+
+
+def test_create_output_with_a_minimum_number_of_lists(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    page = _create(client, logged_in, min_lists="5")
+    assert _stored(tmp_path, "dom-ads-adguard").min_lists == 5
+    assert '<td data-label="Min Tier">medium, 5+ lists' in page
+
+    page = _create(client, logged_in, name="no-minimum", min_lists="  ")
+    assert _stored(tmp_path, "no-minimum").min_lists is None
+    assert '<td data-label="Min Tier">medium</td>' in page
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc"])
+def test_create_refuses_a_bad_minimum_and_keeps_the_form(
+    client: TestClient, logged_in: str, tmp_path: Path, value: str
+) -> None:
+    response = client.post(
+        "/outputs",
+        data={
+            "csrf": logged_in,
+            "name": "strict",
+            "kind": "domain",
+            "categories": ["phishing"],
+            "min_tier": "medium",
+            "format": "hosts",
+            "min_lists": value,
+        },
+    )
+    assert response.status_code == 400
+    assert MIN_LISTS_ERROR in response.text
+    assert 'value="strict"' in response.text
+    field = re.search(r'<input[^>]* name="min_lists"[^>]*autofocus>', response.text)
+    assert field is not None
+    assert f'value="{value}"' in field.group(0)
+    with pytest.raises(NotFoundError):
+        _stored(tmp_path, "strict")
 
 
 def test_create_form_marks_the_domain_only_formats(client: TestClient, logged_in: str) -> None:
