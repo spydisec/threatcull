@@ -40,25 +40,24 @@ def rebaselined_outputs(
 ) -> set[str]:
     """Outputs whose shrink check this Compile skips.
 
-    Since the last publish the Output lost a feeding Source, or Sources that counted
-    separately now count as one. The operator or a Catalog update did that, so a smaller
-    Output is the intended new baseline, not an upstream failure. An Output published
-    before ThreatCull recorded groups is included too, because its old scores may have
-    counted those Sources separately.
+    Since the last publish the Output lost a Source that fed it or added to its scores, or
+    Sources that counted separately now count as one. The operator or a Catalog update did
+    that, so a smaller Output is the intended new baseline, not an upstream failure. An
+    Output published before ThreatCull recorded groups is included too, because its old
+    scores may have counted those Sources separately.
     """
-    return {
-        spec.name
-        for spec in specs
-        if _lost_a_source(spec, blocklists)
-        or (spec.last_groups is None and spec.last_count is not None)
-        or _newly_joined(spec.last_groups or {}, scoring_groups(spec, blocklists, groups))
-    }
+    return {spec.name for spec in specs if _is_rebaselined(spec, blocklists, groups)}
 
 
-def _lost_a_source(spec: OutputSpec, blocklists: Sequence[Source]) -> bool:
-    return spec.last_sources is not None and bool(
-        spec.last_sources - feeding_sources(spec, blocklists)
-    )
+def _is_rebaselined(
+    spec: OutputSpec, blocklists: Sequence[Source], groups: Mapping[str, str]
+) -> bool:
+    if spec.last_sources is not None and spec.last_sources - feeding_sources(spec, blocklists):
+        return True
+    if spec.last_groups is None:
+        return spec.last_count is not None
+    now = scoring_groups(spec, blocklists, groups)
+    return bool(spec.last_groups.keys() - now.keys()) or _newly_joined(spec.last_groups, now)
 
 
 def _newly_joined(before: Mapping[str, str], after: Mapping[str, str]) -> bool:

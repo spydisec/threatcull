@@ -303,6 +303,26 @@ def test_joining_lists_of_another_category_also_skips(
     assert report.rebaselined == ("high",)
 
 
+def test_a_catalog_update_dropping_a_source_of_another_category_also_skips(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    # Source c never feeds the c2 Output, but its vote put every Indicator in it.
+    _setup_high(conn, now, a_category="c2")
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+    left = [
+        make_entry(id="a", url="https://a.example/1", default_enabled=True, category="c2"),
+        make_entry(id="b", url="https://b.example/1", default_enabled=True),
+    ]
+    sync_catalog(conn, left, enable_new=False)
+
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+
+    assert (report.status, report.counts) == ("ok", {"high": 0})
+    assert report.rebaselined == ("high",)
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=2))
+    assert report.rebaselined == ()
+
+
 def test_first_compile_after_upgrade_skips_once(
     conn: sqlite3.Connection, now: datetime, tmp_path: Path
 ) -> None:
