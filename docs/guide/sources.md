@@ -26,8 +26,9 @@ and off on the **Sources** page.
 ThreatCull downloads each Source straight from its publisher, and you decide which ones to use.
 The Feed link shows where each list comes from; check the publisher's page before you rely on it.
 
-Lists from the same upstream share a family and count once in the confidence score. See
-[Scoring](scoring.md).
+Lists from the same upstream, or built from each other, share a family and count once in the
+confidence score. When two other lists turn out to be nearly the same, the Sources page asks whether
+to count them as one. See [Lists that count as one](scoring.md#lists-that-count-as-one).
 
 ### Keeping it up to date
 
@@ -58,8 +59,8 @@ threatcull sources enable custom-my-blocklist
 ```
 
 The web form enables the Source when it adds it. The command adds it disabled, and prints the
-command that enables it. ThreatCull fetches a custom Source every 60 minutes. Each custom Source is
-its own family, so it counts once in the score.
+command that enables it. ThreatCull fetches a custom Source every 60 minutes. A custom
+Source counts separately in the score until you count it as one with another list.
 Add `--allowlist` to make it an allowlist Source, and `--category` to file a blocklist under
 another category (the default is `malicious`).
 
