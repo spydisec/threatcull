@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import overload
 
@@ -215,6 +215,22 @@ def update_output(conn: sqlite3.Connection, spec: OutputSpec) -> None:
     )
 
 
+def set_min_lists(conn: sqlite3.Connection, name: str, min_lists: int | None) -> None:
+    """Change the named Output's minimum number of lists; None removes it.
+
+    The feed keeps its last file until the next Compile. A changed value clears
+    ``last_groups``, so that Compile skips the shrink check for this Output once.
+    """
+    current = get_output(conn, name)
+    if min_lists == current.min_lists:
+        return
+    changed = replace(current, min_lists=min_lists)  # OutputSpec checks the range
+    conn.execute(
+        "UPDATE outputs SET min_lists = ?, last_groups = NULL WHERE name = ?",
+        (changed.min_lists, name),
+    )
+
+
 def verify_token(conn: sqlite3.Connection, name: str, token: str) -> bool:
     row = conn.execute("SELECT feed_token_hash FROM outputs WHERE name = ?", (name,)).fetchone()
     return row is not None and hmac.compare_digest(row["feed_token_hash"], hash_token(token))
@@ -227,11 +243,15 @@ def record_published(
     *,
     now: datetime,
     sources: Iterable[str] = (),
-    groups: Mapping[str, str],
+    groups: Mapping[str, str] | None,
 ) -> None:
-    """Record a publish: the Shrink Guard compares the next Compile with these values."""
+    """Record a publish: the Shrink Guard compares the next Compile with these values.
+
+    With ``groups`` None the next Compile skips the shrink check for this Output.
+    """
+    last_groups = json.dumps(groups, sort_keys=True) if groups is not None else None
     conn.execute(
         "UPDATE outputs SET last_count = ?, last_published_at = ?, last_sources = ?, "
         "last_groups = ? WHERE name = ?",
-        (count, ts(now), json.dumps(sorted(sources)), json.dumps(groups, sort_keys=True), name),
+        (count, ts(now), json.dumps(sorted(sources)), last_groups, name),
     )

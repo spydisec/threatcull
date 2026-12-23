@@ -4,7 +4,7 @@ import sqlite3
 from tests.factories import make_entry
 from threatcull.catalog import SourceRole
 from threatcull.indicators import SourceKind
-from threatcull.policy.groups import source_groups
+from threatcull.policy.groups import counting_lists, source_groups
 from threatcull.store.source_pairs import joined_pairs, load_groups
 from threatcull.store.sources import Source, sync_catalog
 
@@ -90,3 +90,23 @@ def test_load_groups_uses_only_pairs_answered_one(conn: sqlite3.Connection) -> N
     )
     assert joined_pairs(conn) == [("a", "b")]
     assert load_groups(conn) == {"a": "a", "b": "a", "c": "c", "d": "d"}
+
+
+def test_counting_lists_counts_groups_that_can_add_to_a_score() -> None:
+    sources = [
+        src("a", "f"),
+        src("b", "f"),
+        src("c"),
+        src("off", enabled=False),
+        src("old"),
+        src("allow", role="allowlist"),
+        src("d", kind="domain"),
+    ]
+    groups = source_groups(sources, [])
+    assert counting_lists("ip", sources, groups, stale=["old"]) == 2
+    assert counting_lists("ip", sources, groups, stale=[]) == 3
+    assert counting_lists("domain", sources, groups, stale=[]) == 1
+    # A group counts while one of its Sources is fresh.
+    assert counting_lists("ip", sources, groups, stale=["a", "old"]) == 2
+    joined = source_groups(sources, [("a", "c")])
+    assert counting_lists("ip", sources, joined, stale=["old"]) == 1

@@ -141,6 +141,7 @@ def _compile(
             )
         feeds = {spec.name: feeding_sources(spec, blocklists) for spec in specs}
         grouping = {spec.name: scoring_groups(spec, blocklists, groups) for spec in specs}
+        minimums = {spec.name: spec.min_lists for spec in specs}
         with timer.stage("publish"):
             for output in staged:
                 output.tmp.replace(output.path)
@@ -151,6 +152,13 @@ def _compile(
             # One transaction: the Shrink Guard's baseline (last_count) moves for every
             # Output together, or for none if the write fails.
             with transaction(conn):
+                # The operator may have changed a minimum since ``specs`` was read. The next
+                # Compile applies it, so that one must still skip the shrink check.
+                unchanged = {
+                    spec.name
+                    for spec in list_outputs(conn)
+                    if spec.min_lists == minimums.get(spec.name)
+                }
                 for output in staged:
                     record_published(
                         conn,
@@ -158,7 +166,7 @@ def _compile(
                         output.count,
                         now=now,
                         sources=feeds[output.name],
-                        groups=grouping[output.name],
+                        groups=grouping[output.name] if output.name in unchanged else None,
                     )
         return CompileReport(
             "ok",

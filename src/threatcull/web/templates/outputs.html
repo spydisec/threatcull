@@ -6,7 +6,7 @@
 <p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
 
 {% if error is defined and error %}
-<p class="error" role="alert">{{ error }}</p>
+<p class="error" id="outputs-error" role="alert">{{ error }}</p>
 {% endif %}
 
 {% if revealed_token is defined and revealed_token %}
@@ -42,7 +42,8 @@
       {% for output in outputs %}
       <tr>
         <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }} · {{ output.categories | sort | join(", ") }}</span>
-          <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div></td>
+          <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div>
+          {%- if output.name in unreachable %}<div class="sub">{{ unreachable[output.name] }}</div>{% endif %}</td>
         <td data-label="Min Tier">{{ output.min_tier }}{% if output.min_lists %}, {{ output.min_lists }}+ lists{% endif %}</td>
         <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
         <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "never" }}</td>
@@ -53,6 +54,11 @@
             {{ csrf_input() }}
             <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
             <button type="submit" class="btn-secondary btn-small" aria-label="Rotate the token for {{ output.name }}">Rotate token</button>
+          </form>
+          <form class="min-lists" method="post" action="/outputs/{{ output.name }}/min-lists">
+            {{ csrf_input() }}
+            <label>Min lists <input type="number" name="min_lists" min="1" max="100" value="{{ output.min_lists or "" }}" placeholder="any" aria-label="Min lists for {{ output.name }}"{% if min_lists_error_name is defined and min_lists_error_name == output.name %} aria-invalid="true" aria-describedby="outputs-error" autofocus{% endif %}></label>
+            <button type="submit" class="btn-secondary btn-small" aria-label="Save minimum for {{ output.name }}">Save minimum</button>
           </form>
         </td>
       </tr>

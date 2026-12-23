@@ -4,14 +4,28 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
+from tests.factories import apply_listing, make_entry
+from threatcull.clock import utcnow
+from threatcull.compiling import compile_outputs
+from threatcull.indicators import Indicator
 from threatcull.store.db import open_database
 from threatcull.store.errors import NotFoundError
-from threatcull.store.outputs import OutputSpec, create_output, get_output, verify_token
+from threatcull.store.outputs import (
+    OutputSpec,
+    create_output,
+    feed_token_hashes,
+    get_output,
+    verify_token,
+)
+from threatcull.store.sources import sync_catalog
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
 
@@ -419,3 +433,131 @@ def test_reveal_drops_the_post_from_history(
         f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in, "confirm": "true"}
     )
     assert 'data-replace-url="/outputs"' in response.text
+
+
+# --- Change the minimum of an existing Output --------------------------------------
+
+
+def _seed_lists(tmp_path: Path, fresh: Sequence[str], stale: Sequence[str] = ()) -> None:
+    """Enable exactly these IP blocklists, each naming the same 10 addresses."""
+    ips = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(
+            conn,
+            [
+                make_entry(id=name, url=f"https://{name}.example/1", default_enabled=True)
+                for name in (*fresh, *stale)
+            ],
+        )
+        for name in fresh:
+            apply_listing(conn, name, ips, now=utcnow())
+        for name in stale:
+            apply_listing(conn, name, ips, now=utcnow() - timedelta(days=20))
+    finally:
+        conn.close()
+
+
+def _set_minimum(client: TestClient, csrf: str, value: str, name: str = SPEC.name) -> Response:
+    response: Response = client.post(
+        f"/outputs/{name}/min-lists", data={"csrf": csrf, "min_lists": value}
+    )
+    return response
+
+
+def test_changing_the_minimum_keeps_the_feed_until_the_next_compile(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    token = _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    out_dir = tmp_path / "outputs"
+    conn = open_database(tmp_path)
+    try:
+        assert compile_outputs(conn, out_dir, now=utcnow()).counts == {SPEC.name: 10}
+        hashes = feed_token_hashes(conn)
+        published = (out_dir / "ip-high.txt").read_bytes()
+
+        response = _set_minimum(client, logged_in, "5")
+        assert response.status_code == 200
+        assert "Saved. It applies from the next Compile." in response.text
+        assert "high, 5+ lists" in response.text
+
+        assert get_output(conn, SPEC.name).min_lists == 5
+        assert feed_token_hashes(conn) == hashes
+        assert (out_dir / "ip-high.txt").read_bytes() == published
+        feed = client.get(f"/o/{SPEC.name}", params={"token": token})
+        assert feed.content == published
+
+        report = compile_outputs(conn, out_dir, now=utcnow())
+        assert (report.status, report.counts) == ("ok", {SPEC.name: 0})
+
+        assert _set_minimum(client, logged_in, " ").status_code == 200
+        assert get_output(conn, SPEC.name).min_lists is None
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc"])
+def test_a_bad_minimum_is_an_inline_400_and_changes_nothing(
+    client: TestClient, logged_in: str, tmp_path: Path, value: str
+) -> None:
+    _seed(tmp_path)
+    assert _set_minimum(client, logged_in, "4").status_code == 200
+    response = _set_minimum(client, logged_in, value)
+    assert response.status_code == 400
+    assert MIN_LISTS_ERROR in response.text
+    assert _stored(tmp_path, SPEC.name).min_lists == 4
+
+
+@pytest.mark.parametrize("value", ["5", "abc"])
+def test_changing_the_minimum_of_an_unknown_output_is_404(
+    client: TestClient, logged_in: str, value: str
+) -> None:
+    assert _set_minimum(client, logged_in, value, name="does-not-exist").status_code == 404
+
+
+def test_changing_the_minimum_without_csrf_is_refused(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    response = client.post(f"/outputs/{SPEC.name}/min-lists", data={"min_lists": "5"})
+    assert response.status_code == 403
+    assert _stored(tmp_path, SPEC.name).min_lists is None
+
+
+UNREACHABLE = "Needs 3 lists; you have 2 that count, so this Output is empty."
+
+
+def test_the_page_says_when_too_few_lists_count(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+    assert UNREACHABLE in client.get("/outputs").text
+
+    _seed_lists(tmp_path, ["a", "b"], stale=["c"])
+    assert UNREACHABLE in client.get("/outputs").text
+
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    page = client.get("/outputs").text
+    assert "that count, so this Output is empty" not in page
+
+    conn = open_database(tmp_path)
+    try:
+        conn.execute("INSERT INTO source_pairs VALUES ('a', 'b', 'one', 0.95)")
+    finally:
+        conn.close()
+    assert UNREACHABLE in client.get("/outputs").text
+
+
+def test_the_notice_covers_the_minimum_and_a_single_list(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    _set_minimum(client, logged_in, "5")
+    page = client.get("/outputs").text
+    assert "Needs 5 lists; you have 3 that count, so this Output is empty." in page
+
+    page = _create(client, logged_in, min_tier="low", format="plain")
+    assert "Needs 1 list; you have 0 that count, so this Output is empty." in page
