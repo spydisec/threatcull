@@ -8,6 +8,22 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.9.3] - 2026-12-23
+
+Updated base images with security fixes, and dependency updates. Upgrading is recommended; nothing
+else to do.
+
+### Security
+
+- 🔐 **Security fixes in the base image.** The Docker Hardened Images `python:3.15` and
+  `python:3.15-dev` bases move to new digests with fixed `libc6`, `libexpat1`, `libsqlite3-0`,
+  `openssl` and `ncurses` packages, some of them for high-severity vulnerabilities (#239).
+
+### Changed
+
+- 📦 **Dependency updates.** FastAPI goes to 0.168.0 (#237, #243), `uvicorn` to 0.56.0 (#243) and
+  Chart.js to 4.6.3 (#240).
+
 ## [2.9.2] - 2026-12-08
 
 UI fixes from a browser audit of every page (#229). No migration. The allowlist page, the API
@@ -867,7 +883,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.2...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.3...HEAD
+[2.9.3]: https://github.com/spydisec/threatcull/compare/v2.9.2...v2.9.3
 [2.9.2]: https://github.com/spydisec/threatcull/compare/v2.9.1...v2.9.2
 [2.9.1]: https://github.com/spydisec/threatcull/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/spydisec/threatcull/compare/v2.8.2...v2.9.0
