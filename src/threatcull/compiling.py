@@ -22,7 +22,12 @@ from threatcull.outputs.stream import StagedOutput, home_hits, mark_allowlisted,
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import create_scored_table, drop_scored_table
 from threatcull.policy.stats import compile_stats
-from threatcull.shrink_guard import feeding_sources, rebaselined_outputs, shrink_reasons
+from threatcull.shrink_guard import (
+    feeding_sources,
+    rebaselined_outputs,
+    scoring_groups,
+    shrink_reasons,
+)
 from threatcull.store.allowlist import builtin_entries, mine_entries, operator_entries
 from threatcull.store.db import transaction
 from threatcull.store.maintenance import optimize_database, trim_write_ahead_log
@@ -46,7 +51,8 @@ class CompileReport:
     home_hit_count: int = 0
     home_hits: tuple[HomeHit, ...] = ()  # the first HOME_HITS_CAP
     stats: CompileStats | None = None
-    # Outputs whose shrink check was skipped: a Source that fed them was disabled.
+    # Outputs whose shrink check was skipped: a Source was disabled, or lists now count as
+    # one, or the minimum changed, or this is the first Compile that records groups.
     rebaselined: tuple[str, ...] = ()
 
 
@@ -119,7 +125,7 @@ def _compile(
                     )
                 )
         counts = {output.name: output.count for output in staged}
-        rebaselined = rebaselined_outputs(specs, blocklists)
+        rebaselined = rebaselined_outputs(specs, blocklists, groups)
         reasons = shrink_reasons(
             {spec.name: spec.last_count for spec in specs},
             counts,
@@ -134,6 +140,7 @@ def _compile(
                 "blocked", counts, tuple(reasons), allowlisted, stale, hit_count, hits, stats
             )
         feeds = {spec.name: feeding_sources(spec, blocklists) for spec in specs}
+        grouping = {spec.name: scoring_groups(spec, blocklists, groups) for spec in specs}
         with timer.stage("publish"):
             for output in staged:
                 output.tmp.replace(output.path)
@@ -146,7 +153,12 @@ def _compile(
             with transaction(conn):
                 for output in staged:
                     record_published(
-                        conn, output.name, output.count, now=now, sources=feeds[output.name]
+                        conn,
+                        output.name,
+                        output.count,
+                        now=now,
+                        sources=feeds[output.name],
+                        groups=grouping[output.name],
                     )
         return CompileReport(
             "ok",

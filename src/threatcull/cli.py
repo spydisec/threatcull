@@ -677,7 +677,10 @@ def _print_compile(report: CompileReport) -> int:
     for reason in report.reasons:
         print(f"guard: {reason}")
     for name in report.rebaselined:
-        print(f"guard: {name} baseline reset (a Source that fed it was disabled)")
+        print(
+            f"guard: {name} baseline reset (a Source was disabled, lists now count as one, "
+            "the minimum changed, or ThreatCull was upgraded)"
+        )
     if report.status == "blocked":
         print("Compile blocked: previous Outputs kept. Re-run with --force to publish anyway.")
         return EXIT_BLOCKED

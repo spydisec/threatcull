@@ -231,6 +231,130 @@ def test_an_upstream_collapse_with_the_same_sources_is_still_blocked(
     assert get_output(conn, "ips").last_count == 10
 
 
+def _setup_high(conn: sqlite3.Connection, now: datetime, *, a_category: str = "malicious") -> None:
+    """Sources a, b and c each list the same 10 IPs; "high" needs all three to count."""
+    sync_catalog(
+        conn,
+        [
+            make_entry(
+                id=source_id,
+                url=f"https://{source_id}.example/1",
+                default_enabled=True,
+                category=a_category if source_id == "a" else "malicious",
+            )
+            for source_id in ("a", "b", "c")
+        ],
+    )
+    create_output(conn, OutputSpec("high", "ip", frozenset({a_category}), "high", None, "plain"))
+    for source_id in ("a", "b", "c"):
+        apply_listing(conn, source_id, IPS, now=now)
+
+
+def _join(conn: sqlite3.Connection, a: str, b: str) -> None:
+    conn.execute("INSERT INTO source_pairs VALUES (?, ?, 'one', 0.95)", (a, b))
+
+
+def test_joining_lists_skips_the_shrink_check_once(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+    _join(conn, "a", "b")
+
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+
+    assert (report.status, report.counts) == ("ok", {"high": 0})
+    assert report.rebaselined == ("high",)
+
+    conn.execute("DELETE FROM source_pairs")
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=2))
+    assert (report.counts, report.rebaselined) == ({"high": 10}, ())
+    later = now + timedelta(minutes=3)
+    apply_listing(conn, "a", {Indicator("45.9.20.1", "ip")}, now=later)
+    report = compile_outputs(conn, tmp_path, now=later)
+    assert (report.status, report.rebaselined) == ("blocked", ())
+
+
+def test_the_compile_after_a_join_is_guarded_again_while_joined(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    conn.execute("UPDATE outputs SET min_tier = 'medium'")
+    assert compile_outputs(conn, tmp_path, now=now).status == "ok"
+    _join(conn, "a", "b")
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+    assert (report.counts, report.rebaselined) == ({"high": 10}, ("high",))
+    later = now + timedelta(minutes=2)
+    apply_listing(conn, "c", {Indicator("45.9.20.1", "ip")}, now=later)
+    report = compile_outputs(conn, tmp_path, now=later)
+    assert (report.status, report.rebaselined) == ("blocked", ())
+
+
+def test_joining_lists_of_another_category_also_skips(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now, a_category="c2")
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+    _join(conn, "b", "c")
+
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+
+    assert (report.status, report.counts) == ("ok", {"high": 0})
+    assert report.rebaselined == ("high",)
+
+
+def test_first_compile_after_upgrade_skips_once(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    assert compile_outputs(conn, tmp_path, now=now).status == "ok"
+    conn.execute("UPDATE outputs SET last_groups = NULL, last_count = 100")
+
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+    assert (report.status, report.counts) == ("ok", {"high": 10})
+    assert report.rebaselined == ("high",)
+
+    later = now + timedelta(minutes=2)
+    apply_listing(conn, "a", {Indicator("45.9.20.1", "ip")}, now=later)
+    assert compile_outputs(conn, tmp_path, now=later).status == "blocked"
+
+
+def test_the_stale_check_still_applies_after_joining(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    assert compile_outputs(conn, tmp_path, now=now).status == "ok"
+    _join(conn, "a", "b")
+    later = now + timedelta(hours=73)
+    for source_id in ("b", "c"):
+        apply_listing(conn, source_id, IPS, now=later)
+
+    report = compile_outputs(conn, tmp_path, now=later)
+
+    assert report.status == "blocked"
+    (reason,) = report.reasons
+    assert "1 of 3 enabled blocklist Sources are Stale" in reason
+
+
+def test_a_new_label_for_the_same_group_is_not_a_join(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    _join(conn, "b", "c")
+    conn.execute("UPDATE outputs SET min_tier = 'medium'")
+    assert compile_outputs(conn, tmp_path, now=now).status == "ok"
+    # The smallest id in the group changes from "b" to "a-new".
+    add = make_entry(id="a-new", url="https://new.example/1", family="b", default_enabled=True)
+    catalog = [make_entry(id=i, url=f"https://{i}.example/1", default_enabled=True) for i in "abc"]
+    sync_catalog(conn, [*catalog, add])
+
+    report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
+
+    assert (report.status, report.rebaselined) == ("ok", ())
+    labels = {"a": "a", "a-new": "a-new", "b": "a-new", "c": "a-new"}
+    assert get_output(conn, "high").last_groups == labels
+
+
 def test_published_outputs_remember_the_sources_that_fed_them(
     conn: sqlite3.Connection, now: datetime, tmp_path: Path
 ) -> None:
