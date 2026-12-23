@@ -550,6 +550,27 @@ def test_the_page_says_when_too_few_lists_count(
     assert UNREACHABLE in client.get("/outputs").text
 
 
+def test_a_list_that_never_fetched_does_not_count(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(
+            conn,
+            [
+                make_entry(id=name, url=f"https://{name}.example/1", default_enabled=True)
+                for name in ("a", "b", "c")
+            ],
+        )
+        report = compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+        assert report.counts == {SPEC.name: 0}
+    finally:
+        conn.close()
+    assert UNREACHABLE in client.get("/outputs").text
+
+
 def test_the_notice_covers_the_minimum_and_a_single_list(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:

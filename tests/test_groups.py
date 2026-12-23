@@ -15,6 +15,8 @@ def src(
     kind: SourceKind = "ip",
     role: SourceRole = "blocklist",
     enabled: bool = True,
+    *,
+    last_success_at: str | None = "2026-01-01T00:00:00+00:00",
 ) -> Source:
     return Source(
         id=source_id,
@@ -33,7 +35,7 @@ def src(
         disabled_reason=None,
         etag=None,
         last_modified=None,
-        last_success_at=None,
+        last_success_at=last_success_at,
         last_attempt_at=None,
         last_error=None,
         last_changed_at=None,
@@ -99,6 +101,7 @@ def test_counting_lists_counts_groups_that_can_add_to_a_score() -> None:
         src("c"),
         src("off", enabled=False),
         src("old"),
+        src("never", last_success_at=None),
         src("allow", role="allowlist"),
         src("d", kind="domain"),
     ]

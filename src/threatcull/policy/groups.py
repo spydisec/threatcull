@@ -49,12 +49,16 @@ def counting_lists(
     """The highest Confidence Score an Indicator of ``kind`` can reach now.
 
     That is the number of groups with at least one enabled blocklist Source of ``kind``, in
-    any category, that is not in ``stale``.
+    any category, that has fetched successfully and is not in ``stale``.
     """
     return len(
         {
             groups[s.id]
             for s in sources
-            if s.enabled and s.role == "blocklist" and s.kind == kind and s.id not in stale
+            if s.enabled
+            and s.role == "blocklist"
+            and s.kind == kind
+            and s.last_success_at is not None
+            and s.id not in stale
         }
     )
