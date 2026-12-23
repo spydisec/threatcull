@@ -3,6 +3,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from tests.factories import apply_listing, make_entry
 from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
@@ -10,7 +12,9 @@ from threatcull.indicators import Indicator
 from threatcull.lookup import LookupResult, lookup
 from threatcull.outputs.files import output_path
 from threatcull.store.allowlist import add_entry
+from threatcull.store.db import connect
 from threatcull.store.outputs import ensure_default_outputs, list_outputs
+from threatcull.store.settings import Settings, load_settings
 from threatcull.store.source_pairs import answer_pair
 from threatcull.store.sources import sync_catalog
 
@@ -198,3 +202,31 @@ def test_lookup_says_nothing_without_grouping(conn: sqlite3.Connection, now: dat
     _listed_by(conn, now, {"a": "A", "b": "B"})
     result = _look(conn, now)
     assert (result.score, result.counted_as_one, result.count_text) == (2, (), "")
+
+
+def test_lookup_survives_a_fetch_that_commits_halfway(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = {"a": "A", "b": "B"}
+    sync_catalog(
+        conn,
+        [
+            make_entry(id=id_, url=f"https://{id_}.example/1", default_enabled=True, name=name)
+            for id_, name in names.items()
+        ],
+    )
+    listing = {Indicator(ADDRESS, "ip")}
+    apply_listing(conn, "a", listing, now=now, etag=None, last_modified=None)
+
+    def fetch_then_load(reader: sqlite3.Connection) -> Settings:
+        writer = connect(tmp_path / "test.db")
+        try:
+            apply_listing(writer, "b", listing, now=now, etag=None, last_modified=None)
+        finally:
+            writer.close()
+        return load_settings(reader)
+
+    monkeypatch.setattr("threatcull.lookup.load_settings", fetch_then_load)
+    # One snapshot: the score and the Sources behind it agree.
+    result = _look(conn, now)
+    assert (result.score, [s.source_id for s in result.sightings]) == (1, ["a"])

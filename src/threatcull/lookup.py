@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from threatcull.indicators import IndicatorKind, normalize
+from threatcull.indicators import Indicator, IndicatorKind, normalize
 from threatcull.outputs.stream import qualifying_outputs
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import scored_indicators
@@ -20,6 +20,7 @@ from threatcull.store.allowlist import (
     mine_entries,
     operator_entries,
 )
+from threatcull.store.db import transaction
 from threatcull.store.outputs import list_outputs
 from threatcull.store.settings import load_settings
 from threatcull.store.source_pairs import load_groups
@@ -140,6 +141,13 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
     indicator = normalize(raw, "ip") or normalize(raw, "domain")
     if indicator is None:
         return None
+    # One snapshot, so a Fetch that commits meanwhile can't add a Source to the score that
+    # the Sightings don't name.
+    with transaction(conn, begin="DEFERRED"):
+        return _explain(conn, indicator, now=now)
+
+
+def _explain(conn: sqlite3.Connection, indicator: Indicator, *, now: datetime) -> LookupResult:
     rows = conn.execute(_SIGHTINGS_OF, (indicator.value,))
     sightings = tuple(
         SightingView(
