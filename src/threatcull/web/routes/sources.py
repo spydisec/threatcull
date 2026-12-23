@@ -21,7 +21,7 @@ from threatcull.health import frozen_source_ids, source_state
 from threatcull.source_key import PLAIN_HTTP_WARNING, SourceKey, make_key, sent_unencrypted
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError, PolicyError
-from threatcull.store.runs import last_run
+from threatcull.store.runs import Run, compile_history, last_run
 from threatcull.store.settings import load_settings
 from threatcull.store.source_keys import (
     key_summaries,
@@ -100,7 +100,7 @@ class PairRow:
 
     a: str
     b: str
-    first: str  # Source name; the smaller list when the last Compile's sizes are known
+    first: str  # Source name; the smaller list when a Compile recorded both sizes
     second: str
     answer: PairAnswer | None
     percent: int  # of the first list, rounded down; only an open question shows it
@@ -115,11 +115,17 @@ def _pair_rows(conn: sqlite3.Connection, sources: Sequence[Source]) -> list[Pair
     names = {source.id: source.name for source in sources}
     groups = load_groups(conn)
     run = last_run(conn, "compile", statuses=("ok", "blocked"))
-    stats = run.compile_stats if run is not None else None
-    sizes = {sid: share.entries for sid, share in stats.sources.items()} if stats else {}
+    latest = _list_sizes(run)
+    history: list[dict[str, int]] | None = None
     rows: list[PairRow] = []
     for pair in pairs:
         first, second = pair.a, pair.b
+        sizes = latest
+        if pair.answer is None and not {first, second} <= sizes.keys():
+            # The last Compile left a Stale list out: use the newest one that had both.
+            if history is None:
+                history = [_list_sizes(past) for past in reversed(compile_history(conn))]
+            sizes = next((past for past in history if {first, second} <= past.keys()), {})
         if first in sizes and second in sizes and sizes[second] < sizes[first]:
             first, second = second, first
         as_one = groups.get(first) is not None and groups.get(first) == groups.get(second)
@@ -137,6 +143,13 @@ def _pair_rows(conn: sqlite3.Connection, sources: Sequence[Source]) -> list[Pair
             )
         )
     return rows
+
+
+def _list_sizes(run: Run | None) -> dict[str, int]:
+    """Entries per Source in a Compile; empty without Compile Stats."""
+    if run is None or run.compile_stats is None:
+        return {}
+    return {sid: share.entries for sid, share in run.compile_stats.sources.items()}
 
 
 def _would_join(a: str, b: str, groups: Mapping[str, str], names: Mapping[str, str]) -> str:

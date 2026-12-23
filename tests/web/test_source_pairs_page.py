@@ -117,6 +117,15 @@ def test_without_sizes_the_question_uses_the_stored_order(
     assert '100% of "List A" is already in List B.' in _page(client)
 
 
+def test_a_stale_list_keeps_the_smaller_list_first(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path, ("a", "b", 0.95))
+    _record_sizes(tmp_path, a=900, b=200)
+    _record_sizes(tmp_path, a=900)  # b is Stale, so this Compile left it out
+    assert '95% of "List B" is already in List A.' in _page(client)
+
+
 def test_a_join_of_more_than_two_lists_names_them_all(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
