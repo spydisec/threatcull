@@ -1,7 +1,7 @@
 # ThreatCull Catalog: public threat feeds ThreatCull can fetch. Each operator
 # decides which Sources to use; ThreatCull downloads them from their publishers.
-# family: Sources from the same upstream, or built from each other, share a family and
-# count once in scoring.
+# family: Sources share a family, and count once in scoring, when they come from the same
+# upstream, one is built from another, or they carry nearly the same entries.
 # revision: raise it by one with every change. ThreatCull uses the newest revision
 # it has: the one it shipped with, or one saved by `threatcull catalog update`.
 # requires: the oldest ThreatCull version that understands this file.

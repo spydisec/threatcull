@@ -36,8 +36,8 @@ To see the score of one IP, CIDR or domain and the Sources behind it, use the **
 
 Two lists that carry the same data would count one report twice. Two things make lists count as one:
 
-- **The Catalog.** Sources that share a `family` in `catalog.yaml` come from the same publisher or
-  are built from each other. You can't undo a relation the Catalog sets.
+- **The Catalog.** Sources that share a `family` in `catalog.yaml` come from the same publisher,
+  one is built from another, or they carry nearly the same entries. You can't undo a relation the Catalog sets.
 - **Your answer.** Each Compile compares every pair of enabled blocklists of the same kind. When 90%
   or more of the smaller list is also in the larger one, the **Sources** page asks whether to count
   them as one. ThreatCull skips Stale Sources and pairs where the smaller list has fewer than 100

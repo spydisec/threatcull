@@ -30,10 +30,10 @@ upgrade, take a backup first: `docker compose run --rm threatcull backup create`
 
 ### Changed
 
-- 🧮 **Catalog revision 10 counts lists built from each other once.** The HaGeZi IP list counts
-  together with IPsum. The SiberKapan phishing domains and the scam list `durablenapkin-scam` count
-  together with the HaGeZi domain list. The revision needs ThreatCull 2.10.0; older versions keep the
-  Catalog they have.
+- 🧮 **Catalog revision 10 counts more related lists once.** The HaGeZi IP list counts together with
+  IPsum, because it holds most of IPsum's entries. The SiberKapan phishing domains and the scam list
+  `durablenapkin-scam` count together with the HaGeZi domain list, which uses both as inputs. The
+  revision needs ThreatCull 2.10.0; older versions keep the Catalog they have.
 - 🛡️ **The shrink check skips an Output once when its scores change on purpose:** at the first
   Compile after this upgrade, after lists are counted as one, and after its minimum changes. The
   Stale Source check still applies.

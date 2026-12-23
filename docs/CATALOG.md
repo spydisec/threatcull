@@ -97,8 +97,9 @@ A Source joins the Catalog when it has:
 - **A stable `https://` URL** in a format ThreatCull reads: `plain`, `hosts`, `adblock`, `csv` or
   `json`.
 - **Active maintenance:** updated at least weekly, with a way to report false positives.
-- **New coverage:** not a copy of a Source already listed. Lists from the same upstream, or
-  built from each other, share a family and count once in the confidence score.
+- **New coverage:** not a copy of a Source already listed. Lists share a family
+  and count once in the confidence score when they come from the same upstream, one is built from
+  another, or they carry nearly the same entries.
 
 ### Wanted
 
