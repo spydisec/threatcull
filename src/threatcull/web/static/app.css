@@ -382,7 +382,7 @@ tr[hidden] { display: none; }
 .swatch.bar-keep, .swatch.swatch.bar-shared { background: color-mix(in srgb, var(--keep) 30%, var(--track)); }
 
 
-.col-bar { width: 35%; min-width: 8rem; }
+.col-bar { width: 20%; min-width: 4rem; }
 .overlap-bar { display: block; width: 100%; height: 10px; }
 
 @media (max-width: 600px) {

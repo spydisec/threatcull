@@ -68,6 +68,22 @@ def test_source_rows_are_largest_first_with_their_unique_share() -> None:
     assert rows[0].unique_share == 400 / 700
 
 
+def test_source_rows_name_the_closest_match() -> None:
+    sources = {
+        "x": SourceShare(1000, 0, "y", 759),
+        "y": SourceShare(100_000, 0, "x", 759),
+        "gone": SourceShare(3, 0, "dropped", 3),
+        "alone": SourceShare(2, 2),
+    }
+    rows = source_rows(replace(STATS, sources=sources), {"x": "List X", "y": "List Y"})
+    assert {row.name: row.closest_text for row in rows} == {
+        "List X": "75% in List Y",  # rounded down
+        "List Y": "<1% in List X",
+        "gone": "100% in dropped",
+        "alone": "-",
+    }
+
+
 def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
     stats = CompileStats(
         listed=10,
@@ -152,6 +168,40 @@ def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
     assert "Source A" in page
     assert 'data-chart="tiers"' in page
     assert 'id="chart-data"' in page
+
+
+def test_the_overlap_table_shows_the_closest_match(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        _setup(conn, utcnow())
+        compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+    finally:
+        conn.close()
+    page = client.get("/").text
+    assert "Closest match" in page
+    assert "10% in Source B" in page
+    assert "100% in Source A" in page
+
+
+def test_a_run_from_before_the_closest_match_still_displays(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        _setup(conn, utcnow())
+        compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+        conn.execute(
+            "UPDATE runs SET stats = json_set(stats, '$.sources', json(?))",
+            ('{"a": [10, 9], "b": [1, 0]}',),
+        )
+    finally:
+        conn.close()
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Closest match" in response.text
+    assert "% in Source" not in response.text
 
 
 def test_the_tier_legend_follows_the_tier_settings(

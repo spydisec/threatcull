@@ -91,6 +91,20 @@ class CompileCounts:
 class SourceShare:
     entries: int  # Indicators this Source lists in this Compile
     unique: int  # of those, how many no other Source lists
+    # The Source that shares the most of these entries, and how many. None when no other
+    # Source lists any of them, and for Runs recorded before this was counted.
+    closest: str | None = None
+    closest_shared: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SourcePair:
+    """Two Sources that list some of the same Indicators; ``a`` is the smaller id."""
+
+    a: str
+    b: str
+    shared: int
+    overlap: float  # ``shared`` divided by the entries of the smaller list, 0..1
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +126,9 @@ class CompileStats:
     # Rows in the sightings table, disabled and Stale Sources included. Counted here, once
     # per Compile, so the Settings page never scans the table. None for older Runs.
     sightings: int | None = None
+    # Every pair of Sources sharing an entry. Kept in memory for this Compile's questions
+    # (``store.source_pairs``) and never stored, so a Run read back has none.
+    pairs: tuple[SourcePair, ...] = field(default=(), compare=False)
 
     @property
     def duplicates(self) -> int:
@@ -134,7 +151,10 @@ class CompileStats:
             "home": self.home,
             "ranges": self.ranges,
             "tiers": dict(self.tiers),
-            "sources": {sid: [s.entries, s.unique] for sid, s in self.sources.items()},
+            "sources": {
+                sid: [s.entries, s.unique, s.closest, s.closest_shared]
+                for sid, s in self.sources.items()
+            },
             "kinds": self.kinds,
             "categories": self.categories,
             "sightings": self.sightings,
@@ -150,7 +170,8 @@ class CompileStats:
             home=data["home"],
             ranges=data.get("ranges", 0),
             tiers=dict(data["tiers"]),
-            sources={sid: SourceShare(*pair) for sid, pair in data["sources"].items()},
+            # Older Runs stored only the first two numbers.
+            sources={sid: SourceShare(*share) for sid, share in data["sources"].items()},
             kinds={kind: dict(tiers) for kind, tiers in data.get("kinds", {}).items()},
             categories={kind: dict(c) for kind, c in data.get("categories", {}).items()},
             sightings=data.get("sightings"),
