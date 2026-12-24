@@ -18,9 +18,14 @@ from threatcull.store.sources import Source
 
 
 def feeding_sources(spec: OutputSpec, blocklists: Sequence[Source]) -> frozenset[str]:
-    """Enabled blocklist Sources whose kind and category can put Indicators in ``spec``."""
+    """Enabled blocklist Sources whose kind and category can put Indicators in ``spec``.
+
+    A Source that never fetched has no Indicators, so losing it can't shrink an Output.
+    """
     return frozenset(
-        s.id for s in blocklists if s.kind == spec.kind and s.category in spec.categories
+        s.id
+        for s in blocklists
+        if s.kind == spec.kind and s.category in spec.categories and s.last_success_at is not None
     )
 
 
@@ -30,9 +35,14 @@ def scoring_groups(
     """Group labels of the enabled blocklist Sources that affect the scores in ``spec``.
 
     Every category counts: a Source outside the Output's categories still adds to the
-    score of an Indicator that another Source puts in the Output.
+    score of an Indicator that another Source puts in the Output. A Source that never
+    fetched adds nothing.
     """
-    return {s.id: groups[s.id] for s in blocklists if s.kind == spec.kind and s.id in groups}
+    return {
+        s.id: groups[s.id]
+        for s in blocklists
+        if s.kind == spec.kind and s.id in groups and s.last_success_at is not None
+    }
 
 
 def rebaselined_outputs(

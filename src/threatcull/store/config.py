@@ -358,8 +358,9 @@ def apply_config(
             if changed:
                 save_settings(conn, merged)
                 result.applied.append(f"updated settings: {', '.join(changed)}")
-        _apply_sources(conn, doc, result, url_check)
-        _apply_source_pairs(conn, doc, result)  # may name a custom Source added above
+        refused = _apply_sources(conn, doc, result, url_check)
+        # The pairs may name a custom Source added above.
+        _apply_source_pairs(conn, doc, result, refused)
         _apply_lists(conn, doc, result, now)
         stale = _apply_outputs(conn, doc, result, restore_tokens)
         if restore_tokens and restore_api_tokens:
@@ -380,7 +381,9 @@ def _apply_sources(
     doc: ConfigDocument,
     result: ImportResult,
     url_check: Callable[[str], str | None] | None,
-) -> None:
+) -> set[str]:
+    """Apply the Sources in ``doc``; return the ids of the custom Sources it skipped."""
+    refused: set[str] = set()
     sources = {s.id: s for s in list_sources(conn)}
     for source_id, enabled in doc.catalog_sources.items():
         source = sources.get(source_id)
@@ -407,10 +410,12 @@ def _apply_sources(
             result.skipped.append(
                 f"skipped custom Source {custom.id}: id belongs to a Catalog Source"
             )
+            refused.add(custom.id)
             continue
         refusal = url_check(custom.url) if url_check else None
         if refusal:
             result.skipped.append(f"skipped custom Source {custom.id}: {refusal}")
+            refused.add(custom.id)
             continue
         write = add_custom_source if existing is None else update_custom_source
         try:
@@ -428,6 +433,7 @@ def _apply_sources(
             )
         except ValueError as exc:
             result.skipped.append(f"skipped custom Source {custom.id}: {exc}")
+            refused.add(custom.id)
             continue
         verb = "added" if existing is None else "updated"
         result.applied.append(f"{verb} custom Source {custom.id}")
@@ -448,11 +454,14 @@ def _apply_sources(
             set_enabled(conn, custom.id, custom.enabled)
         except PolicyError as exc:
             result.skipped.append(f"skipped custom Source {exc}")
+    return refused
 
 
 def _apply_source_pairs(
-    conn: sqlite3.Connection, doc: ConfigDocument, result: ImportResult
+    conn: sqlite3.Connection, doc: ConfigDocument, result: ImportResult, refused: set[str]
 ) -> None:
+    """Save the answers in ``doc``, except about a custom Source in ``refused``: the Source
+    here with that id is not the one the file describes."""
     current = {(pair.a, pair.b): pair.answer for pair in list_pairs(conn)}
     seen: set[tuple[str, str]] = set()
     for item in doc.source_pairs:
@@ -462,6 +471,10 @@ def _apply_source_pairs(
             result.skipped.append(label + "listed twice in the file")
             continue
         seen.add((first, second))
+        skipped = next((source_id for source_id in (first, second) if source_id in refused), None)
+        if skipped is not None:
+            result.skipped.append(label + f"custom Source {skipped} was skipped")
+            continue
         try:
             answer_pair(conn, first, second, item.answer)
         except (NotFoundError, ValueError) as exc:

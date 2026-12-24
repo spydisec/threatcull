@@ -28,6 +28,7 @@ from threatcull.store.outputs import (
 )
 from threatcull.store.runs import recent_runs
 from threatcull.store.settings import Settings
+from threatcull.store.source_pairs import load_groups
 from threatcull.store.sources import get_source, list_sources, set_enabled, sync_catalog
 
 IPS = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
@@ -358,6 +359,50 @@ def test_a_minimum_changed_during_a_compile_still_skips_the_next_shrink_check(
     assert (report.status, report.counts) == ("ok", {"high": 0})
 
 
+@pytest.mark.parametrize("category", ["malicious", "c2"])
+def test_disabling_a_source_that_never_fetched_keeps_the_shrink_check(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path, category: str
+) -> None:
+    _setup(conn, now)
+    entries = [
+        make_entry(id=source_id, url=f"https://{source_id}.example/1", default_enabled=True)
+        for source_id in ("a", "b")
+    ]
+    new = make_entry(id="new", url="https://new.example/1", default_enabled=True, category=category)
+    sync_catalog(conn, [*entries, new])
+    assert compile_outputs(conn, tmp_path, now=now).status == "ok"
+
+    set_enabled(conn, "new", False)
+    later = now + timedelta(minutes=1)
+    apply_listing(conn, "a", {Indicator("45.9.20.1", "ip")}, now=later)
+
+    report = compile_outputs(conn, tmp_path, now=later)
+    assert (report.status, report.rebaselined) == ("blocked", ())
+
+
+def test_a_source_disabled_during_a_compile_counts_until_the_next_one(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_high(conn, now)
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+
+    def disable_then_load(reader: sqlite3.Connection) -> dict[str, str]:
+        other = connect(tmp_path / "test.db")
+        try:
+            set_enabled(other, "c", False)
+        finally:
+            other.close()
+        return load_groups(reader)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(compiling, "load_groups", disable_then_load)
+        report = compile_outputs(conn, tmp_path, now=now)
+    assert (report.status, report.counts) == ("ok", {"high": 10})
+
+    report = compile_outputs(conn, tmp_path, now=now)
+    assert (report.status, report.counts) == ("ok", {"high": 0})
+
+
 def test_first_compile_after_upgrade_skips_once(
     conn: sqlite3.Connection, now: datetime, tmp_path: Path
 ) -> None:
@@ -402,6 +447,7 @@ def test_a_new_label_for_the_same_group_is_not_a_join(
     add = make_entry(id="a-new", url="https://new.example/1", family="b", default_enabled=True)
     catalog = [make_entry(id=i, url=f"https://{i}.example/1", default_enabled=True) for i in "abc"]
     sync_catalog(conn, [*catalog, add])
+    apply_listing(conn, "a-new", IPS, now=now)
 
     report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=1))
 

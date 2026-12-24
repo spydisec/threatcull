@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +26,7 @@ from threatcull.store.outputs import (
     get_output,
     verify_token,
 )
+from threatcull.store.source_pairs import load_groups
 from threatcull.store.sources import sync_catalog
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
@@ -525,7 +527,7 @@ def test_changing_the_minimum_without_csrf_is_refused(
     assert _stored(tmp_path, SPEC.name).min_lists is None
 
 
-UNREACHABLE = "Needs 3 lists; you have 2 that count, so this Output is empty."
+UNREACHABLE = "Needs 3 lists; you have 2 that count, so the next Compile leaves this Output empty."
 
 
 def test_the_page_says_when_too_few_lists_count(
@@ -540,7 +542,7 @@ def test_the_page_says_when_too_few_lists_count(
 
     _seed_lists(tmp_path, ["a", "b", "c"])
     page = client.get("/outputs").text
-    assert "that count, so this Output is empty" not in page
+    assert "that count, so the next Compile leaves this Output empty" not in page
 
     conn = open_database(tmp_path)
     try:
@@ -548,6 +550,26 @@ def test_the_page_says_when_too_few_lists_count(
     finally:
         conn.close()
     assert UNREACHABLE in client.get("/outputs").text
+
+
+def test_the_page_survives_a_source_changing_role_while_it_loads(
+    client: TestClient, logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+
+    def change_then_load(reader: sqlite3.Connection) -> dict[str, str]:
+        conn = open_database(tmp_path)
+        try:
+            conn.execute("UPDATE sources SET role = 'allowlist' WHERE id = 'a'")
+        finally:
+            conn.close()
+        return load_groups(reader)
+
+    monkeypatch.setattr("threatcull.web.routes.outputs.load_groups", change_then_load)
+    response = client.get("/outputs")
+    assert response.status_code == 200
+    assert UNREACHABLE in response.text
 
 
 def test_a_list_that_never_fetched_does_not_count(
@@ -578,7 +600,12 @@ def test_the_notice_covers_the_minimum_and_a_single_list(
     _seed_lists(tmp_path, ["a", "b", "c"])
     _set_minimum(client, logged_in, "5")
     page = client.get("/outputs").text
-    assert "Needs 5 lists; you have 3 that count, so this Output is empty." in page
+    assert (
+        "Needs 5 lists; you have 3 that count, so the next Compile leaves this Output empty."
+        in page
+    )
 
     page = _create(client, logged_in, min_tier="low", format="plain")
-    assert "Needs 1 list; you have 0 that count, so this Output is empty." in page
+    assert (
+        "Needs 1 list; you have 0 that count, so the next Compile leaves this Output empty." in page
+    )

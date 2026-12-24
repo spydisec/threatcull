@@ -99,11 +99,14 @@ def _compile(
     settings = load_settings(conn)
     with timer.stage("prune"):
         prune(conn, now=now, retention_days=settings.retention_days)
-    blocklists = list_sources(conn, enabled_only=True, role="blocklist")
-    stale = stale_source_ids(blocklists, now=now, settings=settings)
-    groups = load_groups(conn)
-    with timer.stage("score"):
-        create_scored_table(conn, now=now, settings=settings, groups=groups)
+    # One snapshot, so the Sources the Shrink Guard records are the ones that were scored,
+    # also when one is disabled meanwhile. Only a TEMP table is written.
+    with transaction(conn, begin="DEFERRED"):
+        blocklists = list_sources(conn, enabled_only=True, role="blocklist")
+        stale = stale_source_ids(blocklists, now=now, settings=settings)
+        groups = load_groups(conn)
+        with timer.stage("score"):
+            create_scored_table(conn, now=now, settings=settings, groups=groups)
     staged: list[StagedOutput] = []
     try:
         with timer.stage("allowlist"):
