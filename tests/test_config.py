@@ -952,6 +952,27 @@ source_pairs:
     assert list_pairs(conn) == [PairQuestion("a", "b", "separate", None)]
 
 
+def test_an_answer_about_a_skipped_custom_source_is_skipped_too(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    _pair_sources(conn, "a", "b")
+    doc = parse_config(
+        b"""
+threatcull_config: 1
+custom_sources:
+  - {id: a, name: Mine, url: "https://x.example/l", format: plain, kind: ip, category: malicious}
+source_pairs:
+  - {a: a, b: b, answer: one}
+"""
+    )
+    result = apply_config(conn, doc, now=now)
+    assert result.skipped == [
+        "skipped custom Source a: id belongs to a Catalog Source",
+        "skipped list pair a and b: custom Source a was skipped",
+    ]
+    assert list_pairs(conn) == []
+
+
 def test_a_file_without_list_pairs_keeps_the_answers(
     conn: sqlite3.Connection, now: datetime
 ) -> None:

@@ -171,6 +171,22 @@ def test_a_separate_pair_joined_another_way_says_so(
     assert "They still count as one" in _page(client)
 
 
+def test_lists_that_stopped_matching_are_not_said_to_count_as_one(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path, answers=(("a", "b", "one"),))
+    assert "count as one list." in _page(client)
+
+    conn = open_database(tmp_path)
+    try:
+        conn.execute("UPDATE sources SET kind = 'domain' WHERE id = 'b'")
+    finally:
+        conn.close()
+    page = _page(client)
+    assert "count as one list." not in page
+    assert "They count separately now" in page
+
+
 @pytest.mark.parametrize(
     ("a", "b", "answer", "status"),
     [

@@ -34,6 +34,8 @@ Lookup shows which lists count as one for an indicator.
 revision 10 and later, so upgrade ThreatCull before you update the Catalog.
 
 The first start runs migration 15, which adds one small table and two columns. As with any upgrade,
-take a backup first: `docker compose run --rm threatcull backup create`.
+take a backup first: `docker compose run --rm threatcull backup create`. To go back to an older
+version, [restore that backup](backup-restore.md) too. Older versions ignore minimum lists and your
+answers about near-identical lists, and can't read the newer Compile history or configuration exports.
 
 The [changelog](../../CHANGELOG.md) lists what changed in each release.

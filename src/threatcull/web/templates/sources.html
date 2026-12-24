@@ -32,7 +32,7 @@
   <ul>
     {% for pair in compared_pairs %}
     <li>
-      <p id="pair-answer-{{ loop.index }}">{% if pair.answer == "one" %}{{ pair.first }} and {{ pair.second }} count as one list.{% else %}You kept {{ pair.first }} and {{ pair.second }} separate.
+      <p id="pair-answer-{{ loop.index }}">{% if pair.answer == "one" and pair.counted_as_one %}{{ pair.first }} and {{ pair.second }} count as one list.{% elif pair.answer == "one" %}You chose to count {{ pair.first }} and {{ pair.second }} as one list. They count separately now, because they are no longer two blocklists of the same kind.{% else %}You kept {{ pair.first }} and {{ pair.second }} separate.
         {% if pair.counted_as_one %}They still count as one, because other lists or the Catalog join them.{% endif %}
         {% if pair.would_join %}Counted as one, these would all join: {{ pair.would_join }}.{% endif %}{% endif %}</p>
       {{ pair_form(pair, "pair-answer-" ~ loop.index) }}

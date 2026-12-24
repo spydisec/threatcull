@@ -16,6 +16,7 @@ from threatcull.health import stale_source_ids
 from threatcull.outputs.formats import FORMATS
 from threatcull.policy.groups import counting_lists
 from threatcull.policy.scoring import output_floor
+from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     MAX_MIN_LISTS,
@@ -39,10 +40,13 @@ router = APIRouter()
 
 
 def _outputs_context(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    outputs = list_outputs(conn)
+    # One snapshot: the notices need every Source to match its group.
+    with transaction(conn, begin="DEFERRED"):
+        outputs = list_outputs(conn)
+        unreachable = _unreachable(conn, outputs)
     return {
         "outputs": outputs,
-        "unreachable": _unreachable(conn, outputs),
+        "unreachable": unreachable,
         "base_url": str(request.base_url),
         "domain_only_formats": {name for name, spec in FORMATS.items() if spec.domain_only},
     }
@@ -61,7 +65,7 @@ def _unreachable(conn: sqlite3.Connection, outputs: Sequence[OutputSpec]) -> dic
         if counting < needed:
             notices[output.name] = (
                 f"Needs {needed} list{'' if needed == 1 else 's'}; "
-                f"you have {counting} that count, so this Output is empty."
+                f"you have {counting} that count, so the next Compile leaves this Output empty."
             )
     return notices
 

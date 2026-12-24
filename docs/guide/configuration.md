@@ -99,7 +99,8 @@ Two parts of the file affect how lists count in the score:
   defines it, minimum included.
 - `source_pairs:` holds your answers about
   [lists that count as one](scoring.md#lists-that-count-as-one). `answer` is `one` or `separate`. An
-  import skips a pair that names a Source this install doesn't have, and says so.
+  import skips a pair that names a Source this install doesn't have, or a custom Source
+  the same import skipped, and says so.
 
 ```yaml
 threatcull_config: 1

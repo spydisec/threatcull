@@ -38,6 +38,11 @@ upgrade, take a backup first: `docker compose run --rm threatcull backup create`
   Compile after this upgrade, after lists are counted as one, and after its minimum changes. The
   Stale Source check still applies.
 
+### Fixed
+
+- 🛡️ **Disabling a Source that never downloaded keeps the shrink check on.** It used to skip the
+  check for one Compile, so a drop in another Source could be published.
+
 ## [2.9.3] - 2026-12-23
 
 Updated base images with security fixes, and dependency updates. Upgrading is recommended; nothing
