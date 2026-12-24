@@ -34,6 +34,7 @@ from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, impor
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 from threatcull.store.outputs import (
+    MAX_MIN_LISTS,
     OutputSpec,
     create_output,
     feed_token_hashes,
@@ -118,6 +119,7 @@ def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
                 "categories": sorted(o.categories),
                 "min_tier": o.min_tier,
                 "max_entries": o.max_entries,
+                "min_lists": o.min_lists,
                 "format": o.format,
                 "feed_token_hash": hashes[o.name],
             }
@@ -229,6 +231,7 @@ class _OutputIn(_Strict):
     categories: list[Category] = Field(min_length=1)
     min_tier: Tier
     max_entries: int | None = Field(default=None, ge=1)
+    min_lists: int | None = Field(default=None, ge=1, le=MAX_MIN_LISTS)
     format: OutputFormat
     feed_token_hash: str | None = None  # only adopted when the import asks for it
 
@@ -484,6 +487,7 @@ def _apply_outputs(
                 item.min_tier,
                 item.max_entries,
                 item.format,
+                min_lists=item.min_lists,
             )
         except ValueError as exc:
             result.skipped.append(f"skipped Output {item.name}: {exc}")
@@ -553,4 +557,11 @@ def _yaml_problem(exc: yaml.YAMLError) -> str:
 
 
 def _definition(spec: OutputSpec) -> tuple[object, ...]:
-    return (spec.kind, spec.categories, spec.min_tier, spec.max_entries, spec.format)
+    return (
+        spec.kind,
+        spec.categories,
+        spec.min_tier,
+        spec.max_entries,
+        spec.min_lists,
+        spec.format,
+    )

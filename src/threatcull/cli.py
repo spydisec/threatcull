@@ -728,9 +728,11 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _outputs_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     for spec in list_outputs(conn):
         cap = spec.max_entries or "no cap"
+        lists = f"{spec.min_lists}+" if spec.min_lists else "-"
         print(
             f"{spec.name:<20} {spec.kind:<7} {spec.format:<8} min={spec.min_tier:<7} "
-            f"cap={cap}  last={spec.last_count if spec.last_count is not None else '-'}"
+            f"lists={lists:<5} cap={cap}  "
+            f"last={spec.last_count if spec.last_count is not None else '-'}"
         )
     return EXIT_OK
 

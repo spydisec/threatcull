@@ -33,7 +33,7 @@ from threatcull.policy.scoring import (
     ScoredIndicator,
     decode_source_ids,
     encode_categories,
-    min_score,
+    output_floor,
     to_scored,
 )
 from threatcull.source_urls import public_url
@@ -43,8 +43,9 @@ from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
 # The rule an Indicator must meet to qualify for an Output: one of the Output's Indicator
-# kinds, a Confidence Score at the Output's Tier floor or above, and one of its categories.
-# ``_params`` binds the Output's side. Compile and lookup both test this one predicate.
+# kinds, a Confidence Score at the Output's floor (``output_floor``) or above, and one of its
+# categories. ``_params`` binds the Output's side. Compile and lookup both test this one
+# predicate.
 _QUALIFIES = f"""
     score >= :min_score
     AND kind IN (SELECT value FROM json_each(:kinds))
@@ -193,7 +194,7 @@ def stage_output(
 def _params(spec: OutputSpec, settings: Settings) -> dict[str, object]:
     return {
         "not_excluded": NOT_EXCLUDED,
-        "min_score": min_score(spec.min_tier, settings),
+        "min_score": output_floor(spec, settings),
         "kinds": json.dumps(OUTPUT_INDICATOR_KINDS[spec.kind]),
         "categories": json.dumps(sorted(spec.categories)),
         "limit": spec.max_entries or -1,

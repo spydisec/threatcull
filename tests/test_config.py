@@ -5,6 +5,7 @@ import hashlib
 import io
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from threatcull.store.outputs import (
     create_output,
     ensure_default_outputs,
     feed_token_hashes,
+    get_output,
     list_outputs,
     record_published,
     rotate_token,
@@ -137,6 +139,7 @@ def test_export_has_every_section_in_order_with_database_values(
         "categories": ["phishing", "spam"],
         "min_tier": "low",
         "max_entries": None,
+        "min_lists": None,
         "format": "rpz",
         "feed_token_hash": feed_token_hashes(conn)["aa-domains"],
     }
@@ -621,6 +624,44 @@ def test_restore_tokens_updates_a_differing_output_definition(
     assert verify_token(target, "ip-high", raw)
     assert "restored Output ip-high from the file" in result.applied
     assert not any("skipped Output ip-high" in line for line in result.skipped)
+
+
+def _min_lists(conn: sqlite3.Connection, name: str) -> int | None:
+    return {o.name: o.min_lists for o in list_outputs(conn)}[name]
+
+
+def test_min_lists_survives_export_and_import(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    create_output(
+        conn,
+        OutputSpec("strict", "ip", frozenset({"malicious"}), "high", None, "plain", min_lists=5),
+    )
+    text = dump_config(conn, now=now)
+    assert "min_lists: 5" in text
+
+    target = _fresh(tmp_path, "b")
+    _import(target, text, now, restore=False)
+    assert _min_lists(target, "strict") == 5
+
+    older = _fresh(tmp_path, "c")
+    _import(older, text.replace("  min_lists: 5\n", ""), now, restore=False)
+    assert _min_lists(older, "strict") is None
+
+
+def test_restore_replaces_an_output_that_differs_only_in_min_lists(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    ensure_default_outputs(conn)
+    update_output(conn, replace(get_output(conn, "ip-high"), min_lists=5))
+    text = dump_config(conn, now=now)
+
+    plain = _import(_fresh_defaults(tmp_path, "b"), text, now, restore=False)
+    assert any("skipped Output ip-high" in line for line in plain.skipped)
+    target = _fresh_defaults(tmp_path, "c")
+    result = _import(target, text, now, restore=True)
+    assert "restored Output ip-high from the file" in result.applied
+    assert _min_lists(target, "ip-high") == 5
 
 
 def test_restore_creates_missing_output_with_the_file_hash_and_reports_no_new_token(

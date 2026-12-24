@@ -18,6 +18,7 @@ from threatcull.store.outputs import (
     record_published,
     rotate_token,
     set_feed_token_hash,
+    set_min_lists,
     update_output,
     verify_token,
 )
@@ -138,3 +139,31 @@ def test_creating_an_output_with_a_taken_name_raises_already_exists(
     create_output(conn, spec)
     with pytest.raises(AlreadyExistsError, match="an Output named 'demo' already exists"):
         create_output(conn, spec)
+
+
+@pytest.mark.parametrize("min_lists", [0, 101])
+def test_min_lists_outside_1_to_100_is_refused(min_lists: int) -> None:
+    with pytest.raises(ValueError, match="Output min_lists must be 1 to 100"):
+        OutputSpec(
+            "demo", "ip", frozenset({"malicious"}), "high", None, "plain", min_lists=min_lists
+        )
+
+
+def test_set_min_lists_resets_the_grouping_only_when_the_value_changes(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    ensure_default_outputs(conn)
+    record_published(conn, "ip-high", 42, now=now, sources=["a"], groups={"a": "a"})
+
+    set_min_lists(conn, "ip-high", None)
+    assert get_output(conn, "ip-high").last_groups == {"a": "a"}
+
+    set_min_lists(conn, "ip-high", 5)
+    changed = get_output(conn, "ip-high")
+    assert (changed.min_lists, changed.last_groups) == (5, None)
+    assert (changed.last_count, changed.last_sources) == (42, frozenset({"a"}))
+
+    with pytest.raises(ValueError, match="1 to 100"):
+        set_min_lists(conn, "ip-high", 101)
+    with pytest.raises(NotFoundError):
+        set_min_lists(conn, "nope", 5)

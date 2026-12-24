@@ -7,8 +7,9 @@ answered that the two count as one list, directly or through another Source.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 
+from threatcull.indicators import SourceKind
 from threatcull.store.sources import Source
 
 
@@ -40,3 +41,24 @@ def source_groups(sources: Iterable[Source], joined: Iterable[tuple[str, str]]) 
         if a in blocklists and b in blocklists and blocklists[a].kind == blocklists[b].kind:
             join(a, b)
     return {source_id: root(source_id) for source_id in blocklists}
+
+
+def counting_lists(
+    kind: SourceKind, sources: Iterable[Source], groups: Mapping[str, str], stale: Collection[str]
+) -> int:
+    """The highest Confidence Score an Indicator of ``kind`` can reach now.
+
+    That is the number of groups with at least one enabled blocklist Source of ``kind``, in
+    any category, that has fetched successfully and is not in ``stale``.
+    """
+    return len(
+        {
+            groups[s.id]
+            for s in sources
+            if s.enabled
+            and s.role == "blocklist"
+            and s.kind == kind
+            and s.last_success_at is not None
+            and s.id not in stale
+        }
+    )

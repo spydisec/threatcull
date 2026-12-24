@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import overload
 
@@ -32,6 +32,7 @@ OUTPUT_INDICATOR_KINDS: dict[str, tuple[IndicatorKind, ...]] = {
 # database) can reuse this exact pattern instead of duplicating it.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _IP_CATEGORIES = frozenset({"malicious", "c2", "scanner"})
+MAX_MIN_LISTS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,8 @@ class OutputSpec:
     # How the Sources that affect this Output's scores were grouped at that publish: Source
     # id to group label. None if it was published before this was recorded.
     last_groups: Mapping[str, str] | None = None
+    # The lowest Confidence Score this Output takes, on top of ``min_tier``; None for no minimum.
+    min_lists: int | None = None
 
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
@@ -60,6 +63,8 @@ class OutputSpec:
             raise ValueError("an Output needs at least one category")
         if self.max_entries is not None and self.max_entries < 1:
             raise ValueError("Output max_entries must be positive")
+        if self.min_lists is not None and not 1 <= self.min_lists <= MAX_MIN_LISTS:
+            raise ValueError(f"Output min_lists must be 1 to {MAX_MIN_LISTS}")
 
 
 DEFAULT_OUTPUTS: tuple[OutputSpec, ...] = (
@@ -83,8 +88,9 @@ def _insert_output(conn: sqlite3.Connection, spec: OutputSpec, token_hash: str) 
         raise AlreadyExistsError(f"an Output named {spec.name!r} already exists")
     conn.execute(
         """
-        INSERT INTO outputs (name, kind, categories, min_tier, max_entries, format, feed_token_hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO outputs
+            (name, kind, categories, min_tier, max_entries, min_lists, format, feed_token_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             spec.name,
@@ -92,6 +98,7 @@ def _insert_output(conn: sqlite3.Connection, spec: OutputSpec, token_hash: str) 
             json.dumps(sorted(spec.categories)),
             spec.min_tier,
             spec.max_entries,
+            spec.min_lists,
             spec.format,
             token_hash,
         ),
@@ -148,6 +155,7 @@ def _to_spec(row: sqlite3.Row) -> OutputSpec:
             frozenset(json.loads(row["last_sources"])) if row["last_sources"] is not None else None
         ),
         last_groups=json.loads(row["last_groups"]) if row["last_groups"] is not None else None,
+        min_lists=row["min_lists"],
     )
 
 
@@ -191,7 +199,8 @@ def update_output(conn: sqlite3.Connection, spec: OutputSpec) -> None:
     """
     get_output(conn, spec.name)
     conn.execute(
-        "UPDATE outputs SET kind = ?, categories = ?, min_tier = ?, max_entries = ?, format = ?, "
+        "UPDATE outputs SET kind = ?, categories = ?, min_tier = ?, max_entries = ?, "
+        "min_lists = ?, format = ?, "
         "last_count = NULL, last_published_at = NULL, last_sources = NULL, last_groups = NULL "
         "WHERE name = ?",
         (
@@ -199,9 +208,26 @@ def update_output(conn: sqlite3.Connection, spec: OutputSpec) -> None:
             json.dumps(sorted(spec.categories)),
             spec.min_tier,
             spec.max_entries,
+            spec.min_lists,
             spec.format,
             spec.name,
         ),
+    )
+
+
+def set_min_lists(conn: sqlite3.Connection, name: str, min_lists: int | None) -> None:
+    """Change the named Output's minimum number of lists; None removes it.
+
+    The feed keeps its last file until the next Compile. A changed value clears
+    ``last_groups``, so that Compile skips the shrink check for this Output once.
+    """
+    current = get_output(conn, name)
+    if min_lists == current.min_lists:
+        return
+    changed = replace(current, min_lists=min_lists)  # OutputSpec checks the range
+    conn.execute(
+        "UPDATE outputs SET min_lists = ?, last_groups = NULL WHERE name = ?",
+        (changed.min_lists, name),
     )
 
 
@@ -217,11 +243,15 @@ def record_published(
     *,
     now: datetime,
     sources: Iterable[str] = (),
-    groups: Mapping[str, str],
+    groups: Mapping[str, str] | None,
 ) -> None:
-    """Record a publish: the Shrink Guard compares the next Compile with these values."""
+    """Record a publish: the Shrink Guard compares the next Compile with these values.
+
+    With ``groups`` None the next Compile skips the shrink check for this Output.
+    """
+    last_groups = json.dumps(groups, sort_keys=True) if groups is not None else None
     conn.execute(
         "UPDATE outputs SET last_count = ?, last_published_at = ?, last_sources = ?, "
         "last_groups = ? WHERE name = ?",
-        (count, ts(now), json.dumps(sorted(sources)), json.dumps(groups, sort_keys=True), name),
+        (count, ts(now), json.dumps(sorted(sources)), last_groups, name),
     )

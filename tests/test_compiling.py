@@ -12,6 +12,7 @@ from threatcull.clock import ts
 from threatcull.compiling import compile_outputs
 from threatcull.health import frozen_source_ids, is_frozen, stale_source_ids
 from threatcull.indicators import Indicator
+from threatcull.outputs.files import sync_directory
 from threatcull.outputs.formats import OutputFormat
 from threatcull.outputs.render import tail
 from threatcull.shrink_guard import shrink_reasons
@@ -23,6 +24,7 @@ from threatcull.store.outputs import (
     create_output,
     get_output,
     record_published,
+    set_min_lists,
 )
 from threatcull.store.runs import recent_runs
 from threatcull.store.settings import Settings
@@ -321,6 +323,39 @@ def test_a_catalog_update_dropping_a_source_of_another_category_also_skips(
     assert report.rebaselined == ("high",)
     report = compile_outputs(conn, tmp_path, now=now + timedelta(minutes=2))
     assert report.rebaselined == ()
+
+
+def test_changing_the_minimum_skips_the_shrink_check_once(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup_high(conn, now)
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+
+    set_min_lists(conn, "high", 5)
+    report = compile_outputs(conn, tmp_path, now=now)
+    assert (report.status, report.counts, report.rebaselined) == ("ok", {"high": 0}, ("high",))
+
+    set_min_lists(conn, "high", None)
+    assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+    apply_listing(conn, "a", {Indicator("45.9.20.1", "ip")}, now=now)
+    assert compile_outputs(conn, tmp_path, now=now).status == "blocked"
+
+
+def test_a_minimum_changed_during_a_compile_still_skips_the_next_shrink_check(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_high(conn, now)
+
+    def change_then_sync(path: Path) -> None:
+        set_min_lists(conn, "high", 5)
+        sync_directory(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(compiling, "sync_directory", change_then_sync)
+        assert compile_outputs(conn, tmp_path, now=now).counts == {"high": 10}
+
+    report = compile_outputs(conn, tmp_path, now=now)
+    assert (report.status, report.counts) == ("ok", {"high": 0})
 
 
 def test_first_compile_after_upgrade_skips_once(
