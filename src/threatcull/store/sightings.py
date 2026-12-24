@@ -252,7 +252,8 @@ def prune(conn: sqlite3.Connection, *, now: datetime, retention_days: int) -> in
 
     A Sighting whose Indicator left the list is as old as its ``last_seen``. One the
     Source still lists is as old as the Source's last successful Fetch, which stops
-    moving when the Source is disabled or keeps failing.
+    moving when the Source is disabled or keeps failing. An enabled allowlist keeps what
+    it lists however long it fails: deleting that would publish the Indicators it protects.
     """
     cutoff = now - timedelta(days=retention_days)
     with transaction(conn):
@@ -261,7 +262,8 @@ def prune(conn: sqlite3.Connection, *, now: datetime, retention_days: int) -> in
         ).rowcount
         deleted += conn.execute(
             "DELETE FROM sightings WHERE last_seen IS NULL AND source_num IN "
-            "(SELECT num FROM sources WHERE last_success_at < ?)",
+            "(SELECT num FROM sources WHERE last_success_at < ? "
+            "AND NOT (role = 'allowlist' AND enabled = 1))",
             (ts(cutoff),),
         ).rowcount
         conn.execute(

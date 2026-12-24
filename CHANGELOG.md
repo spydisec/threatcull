@@ -8,6 +8,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Fixed
+
+- 🛡️ **An allowlist that keeps failing to download still protects its entries.** ThreatCull deleted
+  them once the last successful download was older than `retention_days` (30 by default), so an
+  Output could then publish addresses or domains the allowlist covers.
+
 ## [2.10.0] - 2026-12-24
 
 Near-identical lists can count once in the score, and an Output can require a minimum number of

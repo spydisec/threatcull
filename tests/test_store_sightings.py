@@ -14,7 +14,7 @@ from threatcull.store.sightings import (
     record_not_modified,
     stage_fetched,
 )
-from threatcull.store.sources import get_source, sync_catalog
+from threatcull.store.sources import get_source, set_enabled, sync_catalog
 
 A = Indicator("1.2.3.4", "ip")
 B = Indicator("5.6.7.8", "ip")
@@ -121,6 +121,25 @@ def test_prune_removes_the_sightings_of_a_source_that_stopped_fetching(
     assert prune(conn, now=now, retention_days=30) == 1
     assert [row[0] for row in _sightings(conn)] == ["5.6.7.8"]
     assert {r[0] for r in conn.execute("SELECT value FROM indicators")} == {"5.6.7.8"}
+
+
+@pytest.mark.parametrize(("enabled", "deleted"), [(True, 0), (False, 1)])
+def test_prune_keeps_an_allowlist_that_is_in_use(
+    conn: sqlite3.Connection, now: datetime, enabled: bool, deleted: int
+) -> None:
+    allowlist = make_entry(
+        id="safe", role="allowlist", category="infrastructure", default_enabled=True
+    )
+    sync_catalog(conn, [allowlist])
+    apply_listing(conn, "safe", {A, B}, now=now - timedelta(days=50))
+    # B left the list 40 days ago, in the last Fetch that worked.
+    apply_listing(conn, "safe", {A}, now=now - timedelta(days=40))
+    record_fetch_failure(conn, "safe", "HTTP 500", now=now)
+    set_enabled(conn, "safe", enabled)
+
+    assert prune(conn, now=now, retention_days=30) == 1 + deleted
+    kept = {row[0] for row in conn.execute("SELECT value FROM indicators")}
+    assert kept == ({"1.2.3.4"} if enabled else set())
 
 
 def test_failure_keeps_sightings_and_records_error(conn: sqlite3.Connection, now: datetime) -> None:

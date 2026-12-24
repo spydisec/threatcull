@@ -30,7 +30,7 @@ The **Settings** page shows the current values under **Pipeline** and can change
 | Setting | Default | Range | What it does |
 |---|---|---|---|
 | `active_window_days` | 7 | 1 to 365 | A Source counts toward an indicator's score while its last successful Fetch still lists the indicator and falls inside this window |
-| `retention_days` | 30 | 1 to 3650 | Sightings older than this are deleted. It can't be lower than `active_window_days` |
+| `retention_days` | 30 | 1 to 3650 | Sightings older than this are deleted. An enabled allowlist Source that keeps failing keeps its last entries. It can't be lower than `active_window_days` |
 | `stale_after_hours` | 72 | 1 to 8760 | A Source without a successful Fetch for this long stops counting |
 | `tier_high` | 3 | 1 to 100 | The lowest score in the high tier |
 | `tier_medium` | 2 | 1 to 100 | The lowest score in the medium tier. It must be lower than `tier_high` |
