@@ -8,7 +8,7 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
-## [2.10.0] - 2026-12-23
+## [2.10.0] - 2026-12-24
 
 Near-identical lists can count once in the score, and an Output can require a minimum number of
 lists. **`ip-high` can shrink after this upgrade,** because some Catalog lists now count once
