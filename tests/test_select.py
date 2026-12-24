@@ -9,6 +9,7 @@ from threatcull.outputs.stream import qualifying_outputs, select
 from threatcull.policy.scoring import ScoredIndicator, encode_categories
 from threatcull.store.outputs import OutputSpec
 from threatcull.store.settings import Settings
+from threatcull.tiers import Tier
 
 
 def _s(
@@ -126,3 +127,24 @@ def test_qualifying_outputs_agrees_with_select(conn: sqlite3.Connection) -> None
     for item in ITEMS:
         selected_by = tuple(spec.name for spec in uncapped if item.value in _values(conn, spec))
         assert qualifying_outputs(conn, item, uncapped, SETTINGS) == selected_by, item.value
+
+
+@pytest.mark.parametrize(
+    ("tier", "min_lists", "scores"),
+    [
+        ("medium", 5, [5]),
+        ("high", 2, [5, 3]),
+        ("medium", None, [5, 3, 2]),
+        ("low", 3, [5, 3]),
+    ],
+)
+def test_min_lists_applies_together_with_the_tier(
+    conn: sqlite3.Connection, tier: Tier, min_lists: int | None, scores: list[int]
+) -> None:
+    items = [_s("2.2.2.2", 2, "medium"), _s("3.3.3.3", 3, "high"), _s("5.5.5.5", 5, "high")]
+    _scored(conn, items)
+    spec = OutputSpec("o", "ip", frozenset({"malicious"}), tier, None, "plain", min_lists=min_lists)
+    assert [item.score for item in select(conn, spec, SETTINGS)] == scores
+    for item in items:
+        expected = ("o",) if item.score in scores else ()
+        assert qualifying_outputs(conn, item, [spec], SETTINGS) == expected

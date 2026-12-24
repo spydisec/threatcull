@@ -4,13 +4,30 @@
 from __future__ import annotations
 
 import re
+import sqlite3
+from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
+from tests.factories import apply_listing, make_entry
+from threatcull.clock import utcnow
+from threatcull.compiling import compile_outputs
+from threatcull.indicators import Indicator
 from threatcull.store.db import open_database
-from threatcull.store.outputs import OutputSpec, create_output, verify_token
+from threatcull.store.errors import NotFoundError
+from threatcull.store.outputs import (
+    OutputSpec,
+    create_output,
+    feed_token_hashes,
+    get_output,
+    verify_token,
+)
+from threatcull.store.source_pairs import load_groups
+from threatcull.store.sources import sync_catalog
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
 
@@ -317,6 +334,57 @@ def test_create_errors_use_plain_words(
     assert "max_entries:" not in page
 
 
+MIN_LISTS_ERROR = (
+    "At least N lists must be a whole number from 1 to 100. Leave it empty for no minimum."
+)
+
+
+def _stored(tmp_path: Path, name: str) -> OutputSpec:
+    conn = open_database(tmp_path)
+    try:
+        return get_output(conn, name)
+    finally:
+        conn.close()
+
+
+def test_create_output_with_a_minimum_number_of_lists(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    page = _create(client, logged_in, min_lists="5")
+    assert _stored(tmp_path, "dom-ads-adguard").min_lists == 5
+    assert '<td data-label="Min Tier">medium, 5+ lists' in page
+
+    page = _create(client, logged_in, name="no-minimum", min_lists="  ")
+    assert _stored(tmp_path, "no-minimum").min_lists is None
+    assert '<td data-label="Min Tier">medium</td>' in page
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc"])
+def test_create_refuses_a_bad_minimum_and_keeps_the_form(
+    client: TestClient, logged_in: str, tmp_path: Path, value: str
+) -> None:
+    response = client.post(
+        "/outputs",
+        data={
+            "csrf": logged_in,
+            "name": "strict",
+            "kind": "domain",
+            "categories": ["phishing"],
+            "min_tier": "medium",
+            "format": "hosts",
+            "min_lists": value,
+        },
+    )
+    assert response.status_code == 400
+    assert MIN_LISTS_ERROR in response.text
+    assert 'value="strict"' in response.text
+    field = re.search(r'<input[^>]* name="min_lists"[^>]*autofocus>', response.text)
+    assert field is not None
+    assert f'value="{value}"' in field.group(0)
+    with pytest.raises(NotFoundError):
+        _stored(tmp_path, "strict")
+
+
 def test_create_form_marks_the_domain_only_formats(client: TestClient, logged_in: str) -> None:
     page = client.get("/outputs").text
     assert ">hosts (domain only)</option>" in page
@@ -367,3 +435,177 @@ def test_reveal_drops_the_post_from_history(
         f"/outputs/{SPEC.name}/rotate", data={"csrf": logged_in, "confirm": "true"}
     )
     assert 'data-replace-url="/outputs"' in response.text
+
+
+# --- Change the minimum of an existing Output --------------------------------------
+
+
+def _seed_lists(tmp_path: Path, fresh: Sequence[str], stale: Sequence[str] = ()) -> None:
+    """Enable exactly these IP blocklists, each naming the same 10 addresses."""
+    ips = {Indicator(f"45.9.20.{i}", "ip") for i in range(1, 11)}
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(
+            conn,
+            [
+                make_entry(id=name, url=f"https://{name}.example/1", default_enabled=True)
+                for name in (*fresh, *stale)
+            ],
+        )
+        for name in fresh:
+            apply_listing(conn, name, ips, now=utcnow())
+        for name in stale:
+            apply_listing(conn, name, ips, now=utcnow() - timedelta(days=20))
+    finally:
+        conn.close()
+
+
+def _set_minimum(client: TestClient, csrf: str, value: str, name: str = SPEC.name) -> Response:
+    response: Response = client.post(
+        f"/outputs/{name}/min-lists", data={"csrf": csrf, "min_lists": value}
+    )
+    return response
+
+
+def test_changing_the_minimum_keeps_the_feed_until_the_next_compile(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    token = _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    out_dir = tmp_path / "outputs"
+    conn = open_database(tmp_path)
+    try:
+        assert compile_outputs(conn, out_dir, now=utcnow()).counts == {SPEC.name: 10}
+        hashes = feed_token_hashes(conn)
+        published = (out_dir / "ip-high.txt").read_bytes()
+
+        response = _set_minimum(client, logged_in, "5")
+        assert response.status_code == 200
+        assert "Saved. It applies from the next Compile." in response.text
+        assert "high, 5+ lists" in response.text
+
+        assert get_output(conn, SPEC.name).min_lists == 5
+        assert feed_token_hashes(conn) == hashes
+        assert (out_dir / "ip-high.txt").read_bytes() == published
+        feed = client.get(f"/o/{SPEC.name}", params={"token": token})
+        assert feed.content == published
+
+        report = compile_outputs(conn, out_dir, now=utcnow())
+        assert (report.status, report.counts) == ("ok", {SPEC.name: 0})
+
+        assert _set_minimum(client, logged_in, " ").status_code == 200
+        assert get_output(conn, SPEC.name).min_lists is None
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("value", ["0", "101", "abc"])
+def test_a_bad_minimum_is_an_inline_400_and_changes_nothing(
+    client: TestClient, logged_in: str, tmp_path: Path, value: str
+) -> None:
+    _seed(tmp_path)
+    assert _set_minimum(client, logged_in, "4").status_code == 200
+    response = _set_minimum(client, logged_in, value)
+    assert response.status_code == 400
+    assert MIN_LISTS_ERROR in response.text
+    assert _stored(tmp_path, SPEC.name).min_lists == 4
+
+
+@pytest.mark.parametrize("value", ["5", "abc"])
+def test_changing_the_minimum_of_an_unknown_output_is_404(
+    client: TestClient, logged_in: str, value: str
+) -> None:
+    assert _set_minimum(client, logged_in, value, name="does-not-exist").status_code == 404
+
+
+def test_changing_the_minimum_without_csrf_is_refused(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    response = client.post(f"/outputs/{SPEC.name}/min-lists", data={"min_lists": "5"})
+    assert response.status_code == 403
+    assert _stored(tmp_path, SPEC.name).min_lists is None
+
+
+UNREACHABLE = "Needs 3 lists; you have 2 that count, so the next Compile leaves this Output empty."
+
+
+def test_the_page_says_when_too_few_lists_count(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+    assert UNREACHABLE in client.get("/outputs").text
+
+    _seed_lists(tmp_path, ["a", "b"], stale=["c"])
+    assert UNREACHABLE in client.get("/outputs").text
+
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    page = client.get("/outputs").text
+    assert "that count, so the next Compile leaves this Output empty" not in page
+
+    conn = open_database(tmp_path)
+    try:
+        conn.execute("INSERT INTO source_pairs VALUES ('a', 'b', 'one', 0.95)")
+    finally:
+        conn.close()
+    assert UNREACHABLE in client.get("/outputs").text
+
+
+def test_the_page_survives_a_source_changing_role_while_it_loads(
+    client: TestClient, logged_in: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+
+    def change_then_load(reader: sqlite3.Connection) -> dict[str, str]:
+        conn = open_database(tmp_path)
+        try:
+            conn.execute("UPDATE sources SET role = 'allowlist' WHERE id = 'a'")
+        finally:
+            conn.close()
+        return load_groups(reader)
+
+    monkeypatch.setattr("threatcull.web.routes.outputs.load_groups", change_then_load)
+    response = client.get("/outputs")
+    assert response.status_code == 200
+    assert UNREACHABLE in response.text
+
+
+def test_a_list_that_never_fetched_does_not_count(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b"])
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(
+            conn,
+            [
+                make_entry(id=name, url=f"https://{name}.example/1", default_enabled=True)
+                for name in ("a", "b", "c")
+            ],
+        )
+        report = compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+        assert report.counts == {SPEC.name: 0}
+    finally:
+        conn.close()
+    assert UNREACHABLE in client.get("/outputs").text
+
+
+def test_the_notice_covers_the_minimum_and_a_single_list(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    _set_minimum(client, logged_in, "5")
+    page = client.get("/outputs").text
+    assert (
+        "Needs 5 lists; you have 3 that count, so the next Compile leaves this Output empty."
+        in page
+    )
+
+    page = _create(client, logged_in, min_tier="low", format="plain")
+    assert (
+        "Needs 1 list; you have 0 that count, so the next Compile leaves this Output empty." in page
+    )

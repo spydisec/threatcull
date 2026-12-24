@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The Sources page: enable or disable a Source, update the Catalog, add a custom Source
-and set or remove a custom Source's key."""
+"""The Sources page: enable or disable a Source, update the Catalog, add a custom Source,
+set or remove a custom Source's key and say whether near-identical lists count as one."""
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -20,6 +21,7 @@ from threatcull.health import frozen_source_ids, source_state
 from threatcull.source_key import PLAIN_HTTP_WARNING, SourceKey, make_key, sent_unencrypted
 from threatcull.store.db import transaction
 from threatcull.store.errors import NotFoundError, PolicyError
+from threatcull.store.runs import Run, compile_history, last_run
 from threatcull.store.settings import load_settings
 from threatcull.store.source_keys import (
     key_summaries,
@@ -27,6 +29,7 @@ from threatcull.store.source_keys import (
     set_source_key,
     wanted_keys,
 )
+from threatcull.store.source_pairs import PairAnswer, answer_pair, list_pairs, load_groups
 from threatcull.store.sources import (
     REMOVED_FROM_CATALOG_REASON,
     Source,
@@ -91,6 +94,73 @@ def _row_link(source_id: str) -> str:
     return f"/sources#source-row-{source_id}"
 
 
+@dataclass(frozen=True, slots=True)
+class PairRow:
+    """Two lists on the Sources page: an open question or a saved answer."""
+
+    a: str
+    b: str
+    first: str  # Source name; the smaller list when a Compile recorded both sizes
+    second: str
+    answer: PairAnswer | None
+    percent: int  # of the first list, rounded down; only an open question shows it
+    counted_as_one: bool  # now, by this answer or another way
+    would_join: str  # every list "Count as one" joins, when that is more than these two
+
+
+def _pair_rows(conn: sqlite3.Connection, sources: Sequence[Source]) -> list[PairRow]:
+    pairs = list_pairs(conn)
+    if not pairs:
+        return []
+    names = {source.id: source.name for source in sources}
+    groups = load_groups(conn)
+    run = last_run(conn, "compile", statuses=("ok", "blocked"))
+    latest = _list_sizes(run)
+    history: list[dict[str, int]] | None = None
+    rows: list[PairRow] = []
+    for pair in pairs:
+        first, second = pair.a, pair.b
+        sizes = latest
+        if pair.answer is None and not {first, second} <= sizes.keys():
+            # The last Compile left a Stale list out: use the newest one that had both.
+            if history is None:
+                history = [_list_sizes(past) for past in reversed(compile_history(conn))]
+            sizes = next((past for past in history if {first, second} <= past.keys()), {})
+        if first in sizes and second in sizes and sizes[second] < sizes[first]:
+            first, second = second, first
+        as_one = groups.get(first) is not None and groups.get(first) == groups.get(second)
+        rows.append(
+            PairRow(
+                a=pair.a,
+                b=pair.b,
+                first=names[first],
+                second=names[second],
+                answer=pair.answer,
+                # The small addition keeps 0.94 * 100 from landing just under 94.
+                percent=int((pair.overlap or 0.0) * 100 + 1e-9),
+                counted_as_one=as_one,
+                would_join="" if as_one else _would_join(pair.a, pair.b, groups, names),
+            )
+        )
+    return rows
+
+
+def _list_sizes(run: Run | None) -> dict[str, int]:
+    """Entries per Source in a Compile; empty without Compile Stats."""
+    if run is None or run.compile_stats is None:
+        return {}
+    return {sid: share.entries for sid, share in run.compile_stats.sources.items()}
+
+
+def _would_join(a: str, b: str, groups: Mapping[str, str], names: Mapping[str, str]) -> str:
+    """The names of every list that counts as one once ``a`` and ``b`` do, if over two."""
+    joined = {groups.get(a), groups.get(b)}
+    members = [names[source_id] for source_id, label in groups.items() if label in joined]
+    if len(members) <= len((a, b)):
+        return ""
+    return ", ".join(sorted(members, key=str.casefold))
+
+
 def _render_sources(
     request: Request,
     conn: sqlite3.Connection,
@@ -100,10 +170,13 @@ def _render_sources(
 ) -> Response:
     """The Sources page, with the Catalog in use shown in its Catalog card."""
     sources = list_sources(conn)
+    pairs = _pair_rows(conn, sources)
     page = {
         "sources": sources,
         "catalog": active_catalog(web_services(request).data_dir),
         "next_fetches": _next_fetches(request),
+        "pair_questions": [row for row in pairs if row.answer is None],
+        "compared_pairs": [row for row in pairs if row.answer is not None],
         **_source_row_context(conn, sources),
     }
     page.update(context)
@@ -177,6 +250,36 @@ def disable_source(
     source_id: str,
 ) -> Response:
     return _apply_enabled_change(request, conn, source_id, False)
+
+
+def _pair_answer(value: str) -> PairAnswer:
+    if value == "one":
+        return "one"
+    if value == "separate":
+        return "separate"
+    raise ValueError("choose Count as one or Keep separate")
+
+
+@router.post("/sources/pairs", dependencies=[Depends(check_csrf)])
+def answer_pair_page(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    *,
+    a: Annotated[str, Form()] = "",
+    b: Annotated[str, Form()] = "",
+    answer: Annotated[str, Form()] = "",
+) -> Response:
+    """Save whether two lists count as one, from a question or an earlier answer."""
+    try:
+        answer_pair(conn, a, b, _pair_answer(answer))
+    except NotFoundError as exc:
+        return _render_sources(request, conn, {"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        error = f"Could not save the answer: {exc}."
+        return _render_sources(request, conn, {"error": error}, status_code=400)
+    flash(request, "Saved. It applies from the next Compile.")
+    return RedirectResponse("/sources", status_code=303)
 
 
 @router.post("/sources/catalog/update", dependencies=[Depends(check_csrf)])

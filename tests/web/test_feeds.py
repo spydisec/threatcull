@@ -33,7 +33,7 @@ def _seed(tmp_path: Path, spec: OutputSpec, body: str) -> str:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = output_path(out_dir, spec)
         path.write_text(body, encoding="utf-8")
-        record_published(conn, spec.name, body.count("\n"), now=utcnow())
+        record_published(conn, spec.name, body.count("\n"), now=utcnow(), groups={})
     finally:
         conn.close()
     return token

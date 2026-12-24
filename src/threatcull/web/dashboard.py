@@ -20,7 +20,14 @@ from threatcull.clock import local, ts
 from threatcull.datadir import storage_bytes
 from threatcull.health import frozen_source_ids, source_state, stale_source_ids
 from threatcull.store.outputs import OutputSpec, list_outputs
-from threatcull.store.runs import CompileStats, Run, compile_history, last_run, recent_fetches
+from threatcull.store.runs import (
+    CompileStats,
+    Run,
+    SourceShare,
+    compile_history,
+    last_run,
+    recent_fetches,
+)
 from threatcull.store.settings import load_settings
 from threatcull.store.sources import list_sources
 from threatcull.tiers import TIERS
@@ -68,6 +75,14 @@ class SourceRow:
     unique_share: float  # 0..1
     width: float  # entries bar, in 0..100 of the largest Source
     unique_width: float
+    closest_text: str  # the Source sharing the most of these entries, "39% in IPsum", or "-"
+
+
+def _closest_text(share: SourceShare, names: Mapping[str, str]) -> str:
+    if share.closest is None or not share.entries:
+        return "-"
+    percent = 100 * share.closest_shared // share.entries  # rounded down: 100% means all
+    return f"{percent or '<1'}% in {names.get(share.closest, share.closest)}"
 
 
 def source_rows(stats: CompileStats, names: Mapping[str, str]) -> list[SourceRow]:
@@ -80,6 +95,7 @@ def source_rows(stats: CompileStats, names: Mapping[str, str]) -> list[SourceRow
             unique_share=share.unique / share.entries if share.entries else 0.0,
             width=100 * share.entries / largest if largest else 0.0,
             unique_width=100 * share.unique / largest if largest else 0.0,
+            closest_text=_closest_text(share, names),
         )
         for source_id, share in stats.sources.items()
     ]

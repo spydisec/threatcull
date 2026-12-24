@@ -18,6 +18,7 @@ from threatcull.store.outputs import (
     record_published,
     rotate_token,
     set_feed_token_hash,
+    set_min_lists,
     update_output,
     verify_token,
 )
@@ -50,9 +51,10 @@ def test_rotate_token_invalidates_old_one(conn: sqlite3.Connection) -> None:
 
 def test_record_published(conn: sqlite3.Connection, now: datetime) -> None:
     create_output(conn, OutputSpec("demo", "domain", frozenset({"spam"}), "low", None, "rpz"))
-    record_published(conn, "demo", 42, now=now)
+    record_published(conn, "demo", 42, now=now, sources=["a"], groups={"a": "a"})
     spec = get_output(conn, "demo")
     assert (spec.last_count, spec.last_published_at, spec.format) == (42, ts(now), "rpz")
+    assert (spec.last_sources, spec.last_groups) == (frozenset({"a"}), {"a": "a"})
 
 
 def test_unknown_output(conn: sqlite3.Connection) -> None:
@@ -113,7 +115,7 @@ def test_update_output_changes_definition_keeps_hash_resets_publish_state(
 ) -> None:
     token = create_output(conn, OutputSpec("demo", "ip", frozenset({"c2"}), "low", None, "plain"))
     assert token is not None
-    record_published(conn, "demo", 7, now=now, sources=["a"])
+    record_published(conn, "demo", 7, now=now, sources=["a"], groups={"a": "a"})
     update_output(conn, OutputSpec("demo", "ip", frozenset({"malicious"}), "high", 5, "csv"))
     out = get_output(conn, "demo")
     assert (out.categories, out.min_tier, out.max_entries, out.format) == (
@@ -124,6 +126,7 @@ def test_update_output_changes_definition_keeps_hash_resets_publish_state(
     )
     # A new definition starts a new baseline: the old count must not guard it.
     assert (out.last_count, out.last_published_at, out.last_sources) == (None, None, None)
+    assert out.last_groups is None
     assert verify_token(conn, "demo", token)
     with pytest.raises(NotFoundError):
         update_output(conn, OutputSpec("nope", "ip", frozenset({"c2"}), "low", None, "plain"))
@@ -136,3 +139,31 @@ def test_creating_an_output_with_a_taken_name_raises_already_exists(
     create_output(conn, spec)
     with pytest.raises(AlreadyExistsError, match="an Output named 'demo' already exists"):
         create_output(conn, spec)
+
+
+@pytest.mark.parametrize("min_lists", [0, 101])
+def test_min_lists_outside_1_to_100_is_refused(min_lists: int) -> None:
+    with pytest.raises(ValueError, match="Output min_lists must be 1 to 100"):
+        OutputSpec(
+            "demo", "ip", frozenset({"malicious"}), "high", None, "plain", min_lists=min_lists
+        )
+
+
+def test_set_min_lists_resets_the_grouping_only_when_the_value_changes(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    ensure_default_outputs(conn)
+    record_published(conn, "ip-high", 42, now=now, sources=["a"], groups={"a": "a"})
+
+    set_min_lists(conn, "ip-high", None)
+    assert get_output(conn, "ip-high").last_groups == {"a": "a"}
+
+    set_min_lists(conn, "ip-high", 5)
+    changed = get_output(conn, "ip-high")
+    assert (changed.min_lists, changed.last_groups) == (5, None)
+    assert (changed.last_count, changed.last_sources) == (42, frozenset({"a"}))
+
+    with pytest.raises(ValueError, match="1 to 100"):
+        set_min_lists(conn, "ip-high", 101)
+    with pytest.raises(NotFoundError):
+        set_min_lists(conn, "nope", 5)

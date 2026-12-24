@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
+from collections.abc import Mapping
+from itertools import combinations
 from typing import get_args
 
 from threatcull.indicators import SourceKind
@@ -20,7 +22,7 @@ from threatcull.policy.scoring import (
     decode_source_ids,
     tier_for,
 )
-from threatcull.store.runs import CompileStats, SourceShare, newest_invalid_counts
+from threatcull.store.runs import CompileStats, SourcePair, SourceShare, newest_invalid_counts
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import count_all
 from threatcull.store.sources import list_sources
@@ -36,6 +38,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
     categories: dict[str, Counter[str]] = {kind: Counter() for kind in KINDS}
     entries: Counter[str] = Counter()
     only: Counter[str] = Counter()
+    shared: Counter[tuple[str, str]] = Counter()
     # SQLite groups the rows: Indicators that share a kind, score, set of Sources,
     # categories and Allowlist result count the same way, so Python handles one row per
     # group instead of one per Indicator.
@@ -52,6 +55,9 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
             entries[source_id] += n
         if len(ids) == 1:
             only[ids[0]] += n
+        else:
+            for pair in combinations(ids, 2):  # ids are sorted, so each pair has one order
+                shared[pair] += n
         if row["allowlisted"] == HOME_NETWORK:
             home += n
         elif row["allowlisted"] != NOT_EXCLUDED:
@@ -64,6 +70,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
             kinds[kind][tier] += n
             for category in decode_categories(row["categories"]):
                 categories[kind][category] += n
+    closest = _closest(shared)
     return CompileStats(
         listed=listed,
         unique=unique,
@@ -72,11 +79,29 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
         home=home,
         ranges=ranges,
         tiers=dict(tiers),
-        sources={sid: SourceShare(entries[sid], only[sid]) for sid in sorted(entries)},
+        sources={
+            sid: SourceShare(entries[sid], only[sid], *closest.get(sid, (None, 0)))
+            for sid in sorted(entries)
+        },
         kinds={kind: dict(counts) for kind, counts in kinds.items()},
         categories={kind: dict(counts) for kind, counts in categories.items()},
         sightings=count_all(conn),
+        pairs=tuple(
+            SourcePair(a, b, n, n / min(entries[a], entries[b]))
+            for (a, b), n in sorted(shared.items())
+        ),
     )
+
+
+def _closest(shared: Mapping[tuple[str, str], int]) -> dict[str, tuple[str, int]]:
+    """Each Source's partner with the most shared entries; a tie goes to the smaller id."""
+    closest: dict[str, tuple[str, int]] = {}
+    # In sorted order every Source meets its partners from the smallest id up.
+    for (a, b), n in sorted(shared.items()):
+        for source_id, partner in ((a, b), (b, a)):
+            if source_id not in closest or n > closest[source_id][1]:
+                closest[source_id] = (partner, n)
+    return closest
 
 
 def _rejected(conn: sqlite3.Connection) -> int:

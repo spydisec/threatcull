@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Configuration export/import as YAML: settings, Source choices, custom Sources, the
-Allowlist (including the operator's own network) and Output definitions.
+"""Configuration export/import as YAML: settings, Source choices, custom Sources, which
+lists count as one, the Allowlist (including the operator's own network) and Output
+definitions.
 
 A configuration file holds no passwords, no raw tokens, no session secret, no Source
 keys and no threat data (Sightings, Runs, Indicators). It does hold Feed Token and API
@@ -34,6 +35,7 @@ from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, impor
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 from threatcull.store.outputs import (
+    MAX_MIN_LISTS,
     OutputSpec,
     create_output,
     feed_token_hashes,
@@ -48,6 +50,7 @@ from threatcull.store.source_keys import (
     key_specs,
     mark_needs_key,
 )
+from threatcull.store.source_pairs import PairAnswer, answer_pair, list_pairs
 from threatcull.store.sources import (
     add_custom_source,
     list_sources,
@@ -107,6 +110,12 @@ def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
             for s in sorted(sources, key=lambda s: s.id)
             if s.custom
         ],
+        # Answers only: an open question depends on data this file does not hold.
+        "source_pairs": [
+            {"a": pair.a, "b": pair.b, "answer": pair.answer}
+            for pair in list_pairs(conn)
+            if pair.answer is not None
+        ],
         "allowlist": [
             {"value": e.value, "note": e.note, "mine": e.mine}
             for e in sorted(operator_entries(conn), key=lambda e: e.value)
@@ -118,6 +127,7 @@ def export_config(conn: sqlite3.Connection, *, now: datetime) -> dict[str, Any]:
                 "categories": sorted(o.categories),
                 "min_tier": o.min_tier,
                 "max_entries": o.max_entries,
+                "min_lists": o.min_lists,
                 "format": o.format,
                 "feed_token_hash": hashes[o.name],
             }
@@ -208,6 +218,14 @@ class _CustomSourceIn(_Strict):
         return data
 
 
+class _SourcePairIn(_Strict):
+    """The operator's answer for two near-identical lists, named by Source id."""
+
+    a: str
+    b: str
+    answer: PairAnswer
+
+
 class _AllowIn(_Strict):
     value: str
     note: str = ""
@@ -229,6 +247,7 @@ class _OutputIn(_Strict):
     categories: list[Category] = Field(min_length=1)
     min_tier: Tier
     max_entries: int | None = Field(default=None, ge=1)
+    min_lists: int | None = Field(default=None, ge=1, le=MAX_MIN_LISTS)
     format: OutputFormat
     feed_token_hash: str | None = None  # only adopted when the import asks for it
 
@@ -249,6 +268,7 @@ class ConfigDocument(_Strict):
     settings: _SettingsIn | None = None
     catalog_sources: dict[str, bool] = Field(default_factory=dict)
     custom_sources: list[_CustomSourceIn] = Field(default_factory=list)
+    source_pairs: list[_SourcePairIn] = Field(default_factory=list)
     allowlist: list[_AllowIn] = Field(default_factory=list)
     home_network: list[_HomeIn] = Field(default_factory=list)  # before v1.1
     outputs: list[_OutputIn] = Field(default_factory=list)
@@ -338,7 +358,9 @@ def apply_config(
             if changed:
                 save_settings(conn, merged)
                 result.applied.append(f"updated settings: {', '.join(changed)}")
-        _apply_sources(conn, doc, result, url_check)
+        refused = _apply_sources(conn, doc, result, url_check)
+        # The pairs may name a custom Source added above.
+        _apply_source_pairs(conn, doc, result, refused)
         _apply_lists(conn, doc, result, now)
         stale = _apply_outputs(conn, doc, result, restore_tokens)
         if restore_tokens and restore_api_tokens:
@@ -359,7 +381,9 @@ def _apply_sources(
     doc: ConfigDocument,
     result: ImportResult,
     url_check: Callable[[str], str | None] | None,
-) -> None:
+) -> set[str]:
+    """Apply the Sources in ``doc``; return the ids of the custom Sources it skipped."""
+    refused: set[str] = set()
     sources = {s.id: s for s in list_sources(conn)}
     for source_id, enabled in doc.catalog_sources.items():
         source = sources.get(source_id)
@@ -386,10 +410,12 @@ def _apply_sources(
             result.skipped.append(
                 f"skipped custom Source {custom.id}: id belongs to a Catalog Source"
             )
+            refused.add(custom.id)
             continue
         refusal = url_check(custom.url) if url_check else None
         if refusal:
             result.skipped.append(f"skipped custom Source {custom.id}: {refusal}")
+            refused.add(custom.id)
             continue
         write = add_custom_source if existing is None else update_custom_source
         try:
@@ -407,6 +433,7 @@ def _apply_sources(
             )
         except ValueError as exc:
             result.skipped.append(f"skipped custom Source {custom.id}: {exc}")
+            refused.add(custom.id)
             continue
         verb = "added" if existing is None else "updated"
         result.applied.append(f"{verb} custom Source {custom.id}")
@@ -427,6 +454,38 @@ def _apply_sources(
             set_enabled(conn, custom.id, custom.enabled)
         except PolicyError as exc:
             result.skipped.append(f"skipped custom Source {exc}")
+    return refused
+
+
+def _apply_source_pairs(
+    conn: sqlite3.Connection, doc: ConfigDocument, result: ImportResult, refused: set[str]
+) -> None:
+    """Save the answers in ``doc``, except about a custom Source in ``refused``: the Source
+    here with that id is not the one the file describes."""
+    current = {(pair.a, pair.b): pair.answer for pair in list_pairs(conn)}
+    seen: set[tuple[str, str]] = set()
+    for item in doc.source_pairs:
+        label = f"skipped list pair {item.a} and {item.b}: "
+        first, second = sorted((item.a, item.b))
+        if (first, second) in seen:
+            result.skipped.append(label + "listed twice in the file")
+            continue
+        seen.add((first, second))
+        skipped = next((source_id for source_id in (first, second) if source_id in refused), None)
+        if skipped is not None:
+            result.skipped.append(label + f"custom Source {skipped} was skipped")
+            continue
+        try:
+            answer_pair(conn, first, second, item.answer)
+        except (NotFoundError, ValueError) as exc:
+            result.skipped.append(label + str(exc))
+            continue
+        if current.get((first, second)) != item.answer:
+            result.applied.append(
+                f"counted lists {first} and {second} as one"
+                if item.answer == "one"
+                else f"kept lists {first} and {second} separate"
+            )
 
 
 def _apply_lists(
@@ -484,6 +543,7 @@ def _apply_outputs(
                 item.min_tier,
                 item.max_entries,
                 item.format,
+                min_lists=item.min_lists,
             )
         except ValueError as exc:
             result.skipped.append(f"skipped Output {item.name}: {exc}")
@@ -553,4 +613,11 @@ def _yaml_problem(exc: yaml.YAMLError) -> str:
 
 
 def _definition(spec: OutputSpec) -> tuple[object, ...]:
-    return (spec.kind, spec.categories, spec.min_tier, spec.max_entries, spec.format)
+    return (
+        spec.kind,
+        spec.categories,
+        spec.min_tier,
+        spec.max_entries,
+        spec.min_lists,
+        spec.format,
+    )

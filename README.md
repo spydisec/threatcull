@@ -9,8 +9,8 @@
 [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-20808D)](https://deepwiki.com/spydisec/threatcull)
 
 ThreatCull is a self-hosted threat-feed compiler. It downloads public blocklists, drops duplicates,
-private ranges and your own infrastructure, scores each indicator by how many independent sources list
-it, and serves the result to your firewalls, DNS servers and SIEM.
+private ranges and your own infrastructure, scores each indicator by how many lists name it,
+and serves the result to your firewalls, DNS servers and SIEM.
 
 It's for anyone who runs a firewall, DNS filter or SIEM and wants one curated blocklist instead of many
 raw ones. ThreatCull ships no threat data and doesn't block traffic itself: your devices fetch its
@@ -23,7 +23,8 @@ sources ──> drop duplicates, private ranges, your allowlist ──> score by
 - [Catalog](docs/CATALOG.md) of public blocklist sources, plus your own sources (URL or local file)
 - Built-in CDN allowlists, your own entries and your own allowlist URLs; mark your own network to
   get an alert when a source lists it
-- Confidence tiers (high, medium, low) from source agreement
+- Confidence tiers (high, medium, low) from the number of lists that agree, with near-identical lists
+  counted once if you say so
 - Outputs as plain, hosts, AdGuard, RPZ, CSV or JSON, each at its own URL, protected by a Feed
   Token (a secret in the URL)
 - Web UI with a dashboard, lookup, run history and a built-in scheduler

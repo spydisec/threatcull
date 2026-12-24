@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Confidence Score (distinct Source Families agreeing) and Tiers."""
+"""Confidence Score (distinct groups of Sources agreeing) and Tiers."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from threatcull.clock import ts
 from threatcull.indicators import IndicatorKind
 from threatcull.store import sightings
+from threatcull.store.outputs import OutputSpec
 from threatcull.store.settings import Settings
 from threatcull.tiers import Tier
 
@@ -25,7 +27,8 @@ from threatcull.tiers import Tier
 # Columns (``create_scored_table`` fills all of them):
 #   value        TEXT  the Indicator
 #   kind         TEXT  its IndicatorKind
-#   score        INT   Confidence Score: distinct Source Families listing it
+#   score        INT   Confidence Score: distinct groups of Sources listing it
+#                      (``policy.groups``)
 #   source_ids   TEXT  comma-joined ids of the Sources listing it, in no order
 #                      (read it with ``decode_source_ids``)
 #   categories   TEXT  comma-joined distinct categories of those Sources (``HAS_ANY_CATEGORY``
@@ -47,14 +50,20 @@ NOT_EXCLUDED = 0
 ALLOWLISTED = 1
 HOME_NETWORK = 2
 
+# Every blocklist Source's group label, from the JSON object bound to ``:groups``. A Source
+# missing from it would score nothing, so callers pass ``source_pairs.load_groups``.
+_WITH_GROUPS = "WITH grp(id, label) AS MATERIALIZED (SELECT key, value FROM json_each(:groups))"
+
 _CREATE_SCORED = f"""
     CREATE TEMP TABLE scored AS
-    SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
+    {_WITH_GROUPS}
+    SELECT i.value, i.kind, COUNT(DISTINCT grp.label) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
         {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
         MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen, {NOT_EXCLUDED:d} AS allowlisted
     FROM sightings sg
     {sightings.JOIN_SOURCES}
+    JOIN grp ON grp.id = src.id
     JOIN indicators i ON i.id = sg.indicator_id
     WHERE src.enabled = 1 AND src.role = 'blocklist' AND {sightings.CURRENT}
         AND {sightings.CURRENT_LAST_SEEN} >= :window_start
@@ -63,13 +72,15 @@ _CREATE_SCORED = f"""
 """  # noqa: S608 (only module constants are interpolated)
 
 _SCORED_ONE = f"""
-    SELECT i.value, i.kind, COUNT(DISTINCT src.family) AS score,
+    {_WITH_GROUPS}
+    SELECT i.value, i.kind, COUNT(DISTINCT grp.label) AS score,
         GROUP_CONCAT(src.id) AS source_ids, GROUP_CONCAT(DISTINCT src.category) AS categories,
         {sightings.EARLIEST_FIRST_SEEN} AS first_seen,
         MAX({sightings.CURRENT_LAST_SEEN}) AS last_seen
     FROM indicators i
     JOIN sightings sg ON sg.indicator_id = i.id
     {sightings.JOIN_SOURCES}
+    JOIN grp ON grp.id = src.id
     WHERE i.value = :value AND src.enabled = 1 AND src.role = 'blocklist'
         AND {sightings.CURRENT}
         AND {sightings.CURRENT_LAST_SEEN} >= :window_start
@@ -115,11 +126,18 @@ def min_score(tier: Tier, settings: Settings) -> int:
     return {"high": settings.tier_high, "medium": settings.tier_medium, "low": 1}[tier]
 
 
-def create_scored_table(conn: sqlite3.Connection, *, now: datetime, settings: Settings) -> None:
+def output_floor(spec: OutputSpec, settings: Settings) -> int:
+    """The lowest Confidence Score ``spec`` publishes: its Tier and its minimum both apply."""
+    return max(min_score(spec.min_tier, settings), spec.min_lists or 1)
+
+
+def create_scored_table(
+    conn: sqlite3.Connection, *, now: datetime, settings: Settings, groups: Mapping[str, str]
+) -> None:
     """(Re)build the TEMP table ``scored`` on ``conn``, as the comment above ``_CREATE_SCORED``
-    describes."""
+    describes. ``groups`` maps every blocklist Source id to its group label."""
     conn.execute("DROP TABLE IF EXISTS temp.scored")
-    conn.execute(_CREATE_SCORED, _window(now, settings))
+    conn.execute(_CREATE_SCORED, _parameters(now, settings, groups))
     # Every Output reads ``scored`` strongest first (see ``outputs.stream._SELECT``).
     # Sorting once into a covering index, instead of once per Output, made writing a
     # 600k-entry Output take about 1 s instead of 9 s in scripts/bench.py.
@@ -168,19 +186,26 @@ def to_scored(row: sqlite3.Row, settings: Settings) -> ScoredIndicator | None:
 
 
 def scored_indicators(
-    conn: sqlite3.Connection, *, now: datetime, settings: Settings, value: str
+    conn: sqlite3.Connection,
+    *,
+    now: datetime,
+    settings: Settings,
+    groups: Mapping[str, str],
+    value: str,
 ) -> list[ScoredIndicator]:
     """Score the Indicators with ``value`` from enabled, fresh Sources' in-window Sightings.
 
     The lookup asks for one value. Compile scores every Indicator in the ``scored``
     table instead (see ``create_scored_table`` and ``outputs.stream``).
     """
-    rows = conn.execute(_SCORED_ONE, {**_window(now, settings), "value": value}).fetchall()
+    parameters = {**_parameters(now, settings, groups), "value": value}
+    rows = conn.execute(_SCORED_ONE, parameters).fetchall()
     return [item for item in (to_scored(row, settings) for row in rows) if item is not None]
 
 
-def _window(now: datetime, settings: Settings) -> dict[str, str]:
+def _parameters(now: datetime, settings: Settings, groups: Mapping[str, str]) -> dict[str, str]:
     return {
+        "groups": json.dumps(groups),
         "window_start": ts(now - timedelta(days=settings.active_window_days)),
         "stale_cutoff": ts(now - timedelta(hours=settings.stale_after_hours)),
     }

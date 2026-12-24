@@ -9,6 +9,39 @@
 {% if error is defined and error %}
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
+{% macro pair_form(pair, note_id) %}
+<form method="post" action="/sources/pairs">
+  {{ csrf_input() }}
+  <input type="hidden" name="a" value="{{ pair.a }}">
+  <input type="hidden" name="b" value="{{ pair.b }}">
+  {% if pair.answer != "one" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="one" aria-describedby="{{ note_id }}">Count as one</button>{% endif %}
+  {% if pair.answer != "separate" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="separate" aria-describedby="{{ note_id }}">{{ "Count separately" if pair.answer else "Keep separate" }}</button>{% endif %}
+</form>
+{% endmacro %}
+{% if pair_questions or compared_pairs %}
+<section class="card list-pairs" id="list-pairs">
+  {% for pair in pair_questions %}
+  <div class="notice notice-warn">
+    <p id="pair-question-{{ loop.index }}"><strong>{{ pair.percent }}% of "{{ pair.first }}" is already in {{ pair.second }}.</strong> They probably share the same data. Count them as one list?
+      {% if pair.would_join %}These would all count as one: {{ pair.would_join }}.{% endif %}</p>
+    {{ pair_form(pair, "pair-question-" ~ loop.index) }}
+  </div>
+  {% endfor %}
+  {% if compared_pairs %}
+  <h2>Lists you compared</h2>
+  <ul>
+    {% for pair in compared_pairs %}
+    <li>
+      <p id="pair-answer-{{ loop.index }}">{% if pair.answer == "one" and pair.counted_as_one %}{{ pair.first }} and {{ pair.second }} count as one list.{% elif pair.answer == "one" %}You chose to count {{ pair.first }} and {{ pair.second }} as one list. They count separately now, because they are no longer two blocklists of the same kind.{% else %}You kept {{ pair.first }} and {{ pair.second }} separate.
+        {% if pair.counted_as_one %}They still count as one, because other lists or the Catalog join them.{% endif %}
+        {% if pair.would_join %}Counted as one, these would all join: {{ pair.would_join }}.{% endif %}{% endif %}</p>
+      {{ pair_form(pair, "pair-answer-" ~ loop.index) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   {% if sources %}
   <div class="table-tools" data-filter-for="sources-table" hidden>

@@ -30,7 +30,7 @@
   </div>
   <dl class="stats">
     <dt>Score</dt>
-    <dd>{{ result.score_text }}</dd>
+    <dd>{{ result.score_text }}{% if result.count_text %}<br>{{ result.count_text }}{% endif %}</dd>
     <dt>Allowlist</dt>
     <dd>{{ result.allowlist_text }}</dd>
     <dt>Outputs</dt>

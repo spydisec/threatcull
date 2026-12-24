@@ -11,6 +11,7 @@ from threatcull.clock import utcnow
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, ensure_default_outputs
+from threatcull.store.source_pairs import answer_pair
 from threatcull.store.sources import set_enabled, sync_catalog
 from threatcull.web.jobs import PipelineRunner
 
@@ -97,6 +98,7 @@ def test_api_lookup(client: TestClient, logged_in: str, seeded: None) -> None:
     assert body["value"] == "45.9.20.1"
     assert body["kind"] == "ip"
     assert body["score"] == 2
+    assert body["counted_as_one"] == []
     assert [s["source_name"] for s in body["sightings"]] == ["Source A", "Source B"]
     assert body["allowlisted_by"] is None
     assert all(set(o) == {"name", "max_entries"} for o in body["eligible_outputs"])
@@ -264,3 +266,20 @@ def test_lookup_page_treats_whitespace_as_no_value(client: TestClient, logged_in
     assert "'' is not" not in page
     assert "Enter an IP, CIDR or domain." in page
     assert 'role="alert"' in page
+
+
+def test_lookup_page_and_api_explain_lists_counted_as_one(
+    client: TestClient, logged_in: str, seeded: None, tmp_path: Path
+) -> None:
+    assert "counted as" not in client.get("/lookup", params={"q": "45.9.20.1"}).text
+    conn = open_database(tmp_path)
+    try:
+        answer_pair(conn, "a", "b", "one")
+    finally:
+        conn.close()
+    page = client.get("/lookup", params={"q": "45.9.20.1"}).text
+    assert "score 1" in page
+    assert "In 2 lists, counted as 1: Source A and Source B count as one" in page
+    body = client.get("/api/v1/lookup", params={"q": "45.9.20.1"}).json()
+    assert body["score"] == 1
+    assert body["counted_as_one"] == [["Source A", "Source B"]]

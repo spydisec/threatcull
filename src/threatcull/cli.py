@@ -677,7 +677,10 @@ def _print_compile(report: CompileReport) -> int:
     for reason in report.reasons:
         print(f"guard: {reason}")
     for name in report.rebaselined:
-        print(f"guard: {name} baseline reset (a Source that fed it was disabled)")
+        print(
+            f"guard: {name} baseline reset (a Source was disabled, lists now count as one, "
+            "the minimum changed, or ThreatCull was upgraded)"
+        )
     if report.status == "blocked":
         print("Compile blocked: previous Outputs kept. Re-run with --force to publish anyway.")
         return EXIT_BLOCKED
@@ -709,6 +712,8 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         print(f"error: {not_an_indicator(args.value)}", file=sys.stderr)
         return EXIT_ERROR
     print(f"{result.value} ({result.kind}): {result.score_text}")
+    if result.count_text:
+        print(f"  {result.count_text}")
     for s in result.sightings:
         state = "current" if s.current else "no longer listed"
         print(
@@ -725,9 +730,11 @@ def _lookup(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 def _outputs_list(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     for spec in list_outputs(conn):
         cap = spec.max_entries or "no cap"
+        lists = f"{spec.min_lists}+" if spec.min_lists else "-"
         print(
             f"{spec.name:<20} {spec.kind:<7} {spec.format:<8} min={spec.min_tier:<7} "
-            f"cap={cap}  last={spec.last_count if spec.last_count is not None else '-'}"
+            f"lists={lists:<5} cap={cap}  "
+            f"last={spec.last_count if spec.last_count is not None else '-'}"
         )
     return EXIT_OK
 

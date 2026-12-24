@@ -105,7 +105,20 @@ SOURCES_SHA256 = {
     8: "dbf58aedcec2610f1c2d7a1a9ef273ef5438b0e3f86660fb744497a31b8c1097",
     # BlackHole TODAY IPs removed at the maintainer's request
     9: "af55aadc98a26c04016f7db2a7338fafbe13ff583a3167a9e12d4dce969d2027",
+    # Lists built from each other share a family
+    10: "25a5ae653e7fb720187e775c8637dbcc403c0a70a731c373cf4af925c5a3be89",
 }
+
+
+def test_lists_built_from_each_other_share_a_family() -> None:
+    catalog = shipped_catalog()
+    families = {entry.id: entry.family for entry in catalog.entries}
+    assert families["hagezi-tif-ips"] == families["ipsum-level3"] == "ipsum"
+    assert families["siberkapan-domains"] == families["durablenapkin-scam"] == "hagezi"
+    assert families["hagezi-tif-domains"] == "hagezi"
+    assert families["siberkapan-ips"] == "siberkapan"
+    # Older versions lack the Shrink Guard change these families need.
+    assert catalog.requires == "2.10.0"
 
 
 def test_changing_catalog_sources_raises_the_revision() -> None:

@@ -17,6 +17,7 @@ Each Output has:
 - the **categories** it takes entries from, such as `malicious` or `phishing`
 - a **lowest tier** (`min_tier`): it publishes every indicator in that tier or a higher one (see
   [Scoring](scoring.md))
+- an optional **minimum number of lists** (see [Require more lists](#require-more-lists))
 - an optional **cap** on the number of entries, which keeps the highest scores first
 - a **format**
 
@@ -36,6 +37,21 @@ since revision 7.
 
 Add your own Outputs on the **Outputs** page. Outputs list single IP addresses and domains, never
 CIDR ranges, and leave out everything on your allowlist and your own network.
+
+## Require more lists
+
+An Output can require each indicator to be in at least N lists, from 1 to 100. The indicator must
+meet both this number and the Output's lowest tier. Lists that
+[count as one](scoring.md#lists-that-count-as-one) add 1 together.
+
+When you add an Output, fill in the **In at least N lists** field. To change it later, enter it under
+**Min lists** in the Output's row and select **Save minimum**. Leave it empty for no minimum. The feed
+URL and Feed Token stay the same. The feed keeps serving its last file until the next Compile, and
+that Compile skips the [shrink check](#when-a-compile-is-blocked) for this Output once.
+
+When you have fewer lists that count than an Output needs, the **Outputs** page says so. The same
+notice appears when the Output's tier is out of reach. A new install shows it until enough Sources
+have been fetched.
 
 ## Formats
 
@@ -88,6 +104,10 @@ settings.
 
 The **Runs** page lists that Compile as `blocked`, with the reason, and the dashboard shows an
 **Outputs not updated** note.
+
+The shrink check skips an Output once after you disable a Source that counts towards its scores,
+count lists as one, change its minimum number of lists, or upgrade to 2.10. A Catalog update that
+joins or drops lists does the same. The Stale Source check still applies.
 
 When the drop is expected, publish anyway: on **Runs**, open **Force Compile**, tick the confirm
 box and select **Force Compile**. It rebuilds the Outputs without a Fetch and skips the Shrink

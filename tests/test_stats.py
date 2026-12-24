@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from tests.factories import apply_listing
+from tests.factories import apply_listing, make_entry
 from tests.test_compiling import _setup
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
@@ -14,11 +14,13 @@ from threatcull.store.db import SCHEMA_VERSION
 from threatcull.store.runs import (
     CompileStats,
     FetchCounts,
+    SourcePair,
     SourceShare,
     finish_run,
     last_run,
     start_run,
 )
+from threatcull.store.sources import sync_catalog
 
 
 def _fetch_run(conn: sqlite3.Connection, source_id: str, invalid: int, now: datetime) -> None:
@@ -49,7 +51,7 @@ def test_compile_records_the_cleanup_funnel(
     assert stats.home == 1
     assert stats.tiers == {"high": 0, "medium": 1, "low": 5}
     assert stats.published == 6
-    assert stats.sources == {"a": SourceShare(entries=10, unique=9), "b": SourceShare(1, 0)}
+    assert stats.sources == {"a": SourceShare(10, 9, "b", 1), "b": SourceShare(1, 0, "a", 1)}
     assert stats.kinds == {
         "ip": {"high": 0, "medium": 1, "low": 5},
         "domain": {"high": 0, "medium": 0, "low": 0},
@@ -88,6 +90,8 @@ def test_stats_from_before_the_kind_split_still_read_back() -> None:
     assert stats is not None
     assert stats.kinds == {}
     assert stats.kept("domain") == 0
+    assert stats.sources["a"] == SourceShare(2, 1)
+    assert stats.sources["a"].closest is None
 
 
 def test_blocklisted_ranges_are_counted_and_left_out_of_every_output(
@@ -141,3 +145,53 @@ def test_stats_from_before_the_sightings_count_read_back_without_it(
 
     assert restored is not None
     assert restored.sightings is None
+
+
+def _listed(
+    conn: sqlite3.Connection, now: datetime, lists: dict[str, list[int]], out: Path
+) -> CompileStats:
+    """Compile with one IP Source per key, listing 45.9.20.N for each number N."""
+    sync_catalog(
+        conn,
+        [make_entry(id=sid, url=f"https://{sid}.example/1", default_enabled=True) for sid in lists],
+    )
+    for sid, numbers in lists.items():
+        apply_listing(conn, sid, {Indicator(f"45.9.20.{n}", "ip") for n in numbers}, now=now)
+    stats = compile_outputs(conn, out, now=now).stats
+    assert stats is not None
+    return stats
+
+
+def test_stats_count_shared_entries_and_name_the_closest_match(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    lists = {"x": [1, 2, 3, 4], "y": [1, 2, 3, *range(11, 18)], "z": [4], "alone": [99]}
+    stats = _listed(conn, now, lists, tmp_path)
+
+    assert stats.sources == {
+        "alone": SourceShare(1, 1, None, 0),
+        "x": SourceShare(4, 0, "y", 3),
+        "y": SourceShare(10, 7, "x", 3),
+        "z": SourceShare(1, 0, "x", 1),
+    }
+    assert stats.pairs == (SourcePair("x", "y", 3, 0.75), SourcePair("x", "z", 1, 1.0))
+
+
+def test_a_tie_names_the_smaller_source_id(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    stats = _listed(conn, now, {"c": [1, 2], "m": [1, 2, 3], "a": [2, 3]}, tmp_path)
+    assert stats.sources["m"].closest == "a"
+    assert stats.sources["m"].closest_shared == 2
+
+
+def test_the_closest_match_is_stored_and_the_pairs_are_not(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    stats = _listed(conn, now, {"x": [1, 2], "y": [1]}, tmp_path)
+    stored = stats.to_json()
+    assert stored["sources"] == {"x": [2, 1, "y", 1], "y": [1, 0, "x", 1]}
+    assert "pairs" not in stored
+    restored = CompileStats.from_json(stored)
+    assert restored == stats
+    assert restored.pairs == ()

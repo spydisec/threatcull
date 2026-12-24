@@ -36,13 +36,13 @@ lists every option.
 
 ## Outputs and lookups
 
-- `threatcull outputs list` lists every Output with its kind, format, lowest tier, cap and last
-  count.
+- `threatcull outputs list` lists every Output with its kind, format, lowest tier, minimum number of
+  lists, cap and last count.
 - `threatcull outputs rotate-token <name>` replaces an Output's Feed Token and prints the new one
   once. The old feed URL stops working at once.
 - `threatcull lookup <value>` explains one IP, CIDR or domain, as the **Lookup** page does: its
-  score, the Sources that list it, the allowlist entry that covers it and the Outputs it would go
-  into.
+  score, the Sources that list it, which of them count as one, the allowlist entry that covers it and
+  the Outputs it would go into.
 
 ## Other pages
 

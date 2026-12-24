@@ -7,8 +7,9 @@ from tests.factories import dump_yaml
 from threatcull.catalog import shipped_catalog
 from threatcull.cli import main
 from threatcull.datadir import data_dir_lock
-from threatcull.store.db import connect
+from threatcull.store.db import connect, open_database
 from threatcull.store.outputs import verify_token
+from threatcull.store.source_pairs import answer_pair
 
 
 def _catalog(tmp_path: Path) -> Path:
@@ -72,6 +73,23 @@ def test_run_publishes_outputs_and_lookup_explains(
     assert "Source A" in out
     assert "ip-high" in out
     assert "ip-medium (cap 25000)" in out
+
+
+def test_lookup_explains_lists_counted_as_one(
+    cli: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*cli, "run"]) == 0
+    conn = open_database(tmp_path / "data")
+    try:
+        answer_pair(conn, "src-a", "src-b", "one")
+    finally:
+        conn.close()
+    capsys.readouterr()
+    assert main([*cli, "lookup", "45.9.20.1"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "  In 3 lists, counted as 2: Source A and Source B count as one" in lines
+    assert main([*cli, "lookup", "45.9.20.9"]) == 0
+    assert "counted as" not in capsys.readouterr().out
 
 
 def test_a_noncommercial_source_can_be_enabled(
@@ -181,7 +199,9 @@ def test_compile_blocked_exit_code(
 
 def test_outputs_list_and_rotate(cli: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert main([*cli, "outputs", "list"]) == 0
-    assert "ip-high" in capsys.readouterr().out
+    listed = capsys.readouterr().out
+    assert "ip-high" in listed
+    assert "lists=-" in listed
     assert main([*cli, "outputs", "rotate-token", "ip-high"]) == 0
     assert "Feed Token for Output 'ip-high'" in capsys.readouterr().out
     assert main([*cli, "outputs", "rotate-token", "nope"]) == 1
@@ -231,7 +251,9 @@ def test_compile_reports_outputs_whose_guard_baseline_was_reset(
     assert main([*cli, "sources", "disable", "src-a"]) == 0
     capsys.readouterr()
     assert main([*cli, "compile"]) == 0
-    assert "baseline reset (a Source that fed it was disabled)" in capsys.readouterr().out
+    assert (
+        "baseline reset (a Source was disabled, lists now count as one" in capsys.readouterr().out
+    )
 
 
 def test_custom_allowlist_source_without_an_id(

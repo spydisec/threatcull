@@ -127,6 +127,7 @@ def _lookup_json(result: LookupResult, outputs: list[OutputSpec]) -> dict[str, A
         "kind": result.kind,
         "score": result.score,
         "tier": result.tier,
+        "counted_as_one": [list(names) for names in result.counted_as_one],
         "sightings": [
             {
                 "source_id": s.source_id,
