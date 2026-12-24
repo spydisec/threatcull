@@ -253,6 +253,24 @@ def test_migration_12_stores_sightings_compactly_and_keeps_them(tmp_path: Path) 
     assert left == 1
 
 
+def test_migration_15_keeps_outputs_and_adds_source_pairs(tmp_path: Path) -> None:
+    conn = _at_version(tmp_path / "old.db", 14)
+    conn.execute(
+        "INSERT INTO outputs (name, kind, categories, min_tier, max_entries, format, "
+        "feed_token_hash, last_count) VALUES ('ip-high', 'ip', '[\"c2\"]', 'high', NULL, "
+        "'plain', 'hash', 7)"
+    )
+    before = dict(conn.execute("SELECT * FROM outputs").fetchone())
+    migrate(conn)
+    after = dict(conn.execute("SELECT * FROM outputs").fetchone())
+    pairs = conn.execute("SELECT COUNT(*) FROM source_pairs").fetchone()[0]
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.close()
+    assert after == {**before, "min_lists": None, "last_groups": None}
+    assert pairs == 0
+    assert version == SCHEMA_VERSION >= 15
+
+
 def _open_raw(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(
         path, timeout=db.BUSY_TIMEOUT_S, isolation_level=None, check_same_thread=False

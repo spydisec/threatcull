@@ -50,9 +50,10 @@ def test_rotate_token_invalidates_old_one(conn: sqlite3.Connection) -> None:
 
 def test_record_published(conn: sqlite3.Connection, now: datetime) -> None:
     create_output(conn, OutputSpec("demo", "domain", frozenset({"spam"}), "low", None, "rpz"))
-    record_published(conn, "demo", 42, now=now)
+    record_published(conn, "demo", 42, now=now, sources=["a"], groups={"a": "a"})
     spec = get_output(conn, "demo")
     assert (spec.last_count, spec.last_published_at, spec.format) == (42, ts(now), "rpz")
+    assert (spec.last_sources, spec.last_groups) == (frozenset({"a"}), {"a": "a"})
 
 
 def test_unknown_output(conn: sqlite3.Connection) -> None:
@@ -113,7 +114,7 @@ def test_update_output_changes_definition_keeps_hash_resets_publish_state(
 ) -> None:
     token = create_output(conn, OutputSpec("demo", "ip", frozenset({"c2"}), "low", None, "plain"))
     assert token is not None
-    record_published(conn, "demo", 7, now=now, sources=["a"])
+    record_published(conn, "demo", 7, now=now, sources=["a"], groups={"a": "a"})
     update_output(conn, OutputSpec("demo", "ip", frozenset({"malicious"}), "high", 5, "csv"))
     out = get_output(conn, "demo")
     assert (out.categories, out.min_tier, out.max_entries, out.format) == (
@@ -124,6 +125,7 @@ def test_update_output_changes_definition_keeps_hash_resets_publish_state(
     )
     # A new definition starts a new baseline: the old count must not guard it.
     assert (out.last_count, out.last_published_at, out.last_sources) == (None, None, None)
+    assert out.last_groups is None
     assert verify_token(conn, "demo", token)
     with pytest.raises(NotFoundError):
         update_output(conn, OutputSpec("nope", "ip", frozenset({"c2"}), "low", None, "plain"))

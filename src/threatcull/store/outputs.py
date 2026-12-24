@@ -8,7 +8,7 @@ import json
 import re
 import secrets
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import overload
@@ -47,6 +47,9 @@ class OutputSpec:
     # Sources that could feed this Output when it was last published (the Shrink
     # Guard's baseline); None if it was published before this was recorded.
     last_sources: frozenset[str] | None = None
+    # How the Sources that affect this Output's scores were grouped at that publish: Source
+    # id to group label. None if it was published before this was recorded.
+    last_groups: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
@@ -144,6 +147,7 @@ def _to_spec(row: sqlite3.Row) -> OutputSpec:
         last_sources=(
             frozenset(json.loads(row["last_sources"])) if row["last_sources"] is not None else None
         ),
+        last_groups=json.loads(row["last_groups"]) if row["last_groups"] is not None else None,
     )
 
 
@@ -188,7 +192,8 @@ def update_output(conn: sqlite3.Connection, spec: OutputSpec) -> None:
     get_output(conn, spec.name)
     conn.execute(
         "UPDATE outputs SET kind = ?, categories = ?, min_tier = ?, max_entries = ?, format = ?, "
-        "last_count = NULL, last_published_at = NULL, last_sources = NULL WHERE name = ?",
+        "last_count = NULL, last_published_at = NULL, last_sources = NULL, last_groups = NULL "
+        "WHERE name = ?",
         (
             spec.kind,
             json.dumps(sorted(spec.categories)),
@@ -212,8 +217,11 @@ def record_published(
     *,
     now: datetime,
     sources: Iterable[str] = (),
+    groups: Mapping[str, str],
 ) -> None:
+    """Record a publish: the Shrink Guard compares the next Compile with these values."""
     conn.execute(
-        "UPDATE outputs SET last_count = ?, last_published_at = ?, last_sources = ? WHERE name = ?",
-        (count, ts(now), json.dumps(sorted(sources)), name),
+        "UPDATE outputs SET last_count = ?, last_published_at = ?, last_sources = ?, "
+        "last_groups = ? WHERE name = ?",
+        (count, ts(now), json.dumps(sorted(sources)), json.dumps(groups, sort_keys=True), name),
     )

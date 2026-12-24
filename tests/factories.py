@@ -20,6 +20,7 @@ from threatcull.policy.scoring import (
 )
 from threatcull.store.settings import Settings
 from threatcull.store.sightings import apply_fetched, stage_fetched
+from threatcull.store.source_pairs import load_groups
 
 
 def apply_listing(
@@ -50,7 +51,7 @@ def all_scored(
     conn: sqlite3.Connection, *, now: datetime, settings: Settings
 ) -> list[ScoredIndicator]:
     """Every scored Indicator, read from the ``scored`` table the Compile builds."""
-    create_scored_table(conn, now=now, settings=settings)
+    create_scored_table(conn, now=now, settings=settings, groups=load_groups(conn))
     try:
         rows = conn.execute("SELECT * FROM scored ORDER BY rowid").fetchall()
     finally:

@@ -734,7 +734,7 @@ def test_restore_definition_change_resets_baseline_and_removes_the_stale_feed(
     update_output(conn, OutputSpec("ip-high", "ip", frozenset({"c2"}), "low", 10, "csv"))
     text = dump_config(conn, now=now)
     target = _fresh_defaults(tmp_path, "b")
-    record_published(target, "ip-high", 500, now=now, sources=["a"])
+    record_published(target, "ip-high", 500, now=now, sources=["a"], groups={"a": "a"})
     outputs_dir = tmp_path / "outputs"
     outputs_dir.mkdir()
     old_file = outputs_dir / "ip-high.txt"  # published under the old (plain) definition

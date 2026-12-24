@@ -31,7 +31,7 @@ def _seed(tmp_path: Path) -> None:
     try:
         sync_catalog(conn, [SOURCE])
         create_output(conn, OUTPUT_SPEC)
-        record_published(conn, OUTPUT_SPEC.name, 3, now=utcnow())
+        record_published(conn, OUTPUT_SPEC.name, 3, now=utcnow(), groups={})
         run_id = start_run(conn, "compile", now=utcnow())
         finish_run(
             conn, run_id, "ok", now=utcnow(), counts=CompileCounts(outputs={OUTPUT_SPEC.name: 3})

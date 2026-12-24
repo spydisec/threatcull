@@ -21,6 +21,7 @@ from threatcull.store.allowlist import (
 )
 from threatcull.store.outputs import list_outputs
 from threatcull.store.settings import load_settings
+from threatcull.store.source_pairs import load_groups
 from threatcull.tiers import Tier
 
 
@@ -126,7 +127,9 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
         for r in rows
     )
     settings = load_settings(conn)
-    matches = scored_indicators(conn, now=now, settings=settings, value=indicator.value)
+    matches = scored_indicators(
+        conn, now=now, settings=settings, groups=load_groups(conn), value=indicator.value
+    )
     scored = matches[0] if matches else None
     # The operator's own network first, so the reason reads "My network: <note>".
     allowlisted_by = Allowlist(mine_entries(conn)).match(

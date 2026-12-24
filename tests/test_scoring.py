@@ -7,6 +7,7 @@ import pytest
 
 from tests.factories import all_scored, apply_listing, make_entry
 from threatcull.indicators import Indicator
+from threatcull.lookup import lookup
 from threatcull.policy.scoring import (
     HAS_ANY_CATEGORY,
     INDICATOR_COLUMNS,
@@ -20,6 +21,7 @@ from threatcull.policy.scoring import (
     tier_for,
 )
 from threatcull.store.settings import Settings
+from threatcull.store.source_pairs import load_groups
 from threatcull.store.sources import set_enabled, sync_catalog
 
 IP = Indicator("1.2.3.4", "ip")
@@ -84,6 +86,42 @@ def test_same_domain_from_two_sources_scores_two(conn: sqlite3.Connection, now: 
     assert _by_value(conn, now)["example.com"] == 2
 
 
+def test_joined_sources_count_once(conn: sqlite3.Connection, now: datetime) -> None:
+    _seed(conn, now)
+    conn.execute("INSERT INTO source_pairs VALUES ('a', 'c', 'one', 0.95)")
+    assert _by_value(conn, now)["1.2.3.4"] == 2
+
+
+def test_an_open_or_separate_pair_changes_nothing(conn: sqlite3.Connection, now: datetime) -> None:
+    _seed(conn, now)
+    conn.execute(
+        "INSERT INTO source_pairs VALUES ('a', 'b1', NULL, 0.95), ('a', 'c', 'separate', 0.95)"
+    )
+    assert _by_value(conn, now)["1.2.3.4"] == 3
+
+
+def test_lookup_and_compile_score_alike_when_joined(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    _seed(conn, now)
+    conn.execute("INSERT INTO source_pairs VALUES ('a', 'c', 'one', 0.95)")
+    result = lookup(conn, "1.2.3.4", now=now)
+    assert result is not None
+    assert result.score == _by_value(conn, now)["1.2.3.4"]
+
+
+def test_a_chain_holds_while_its_middle_source_is_stale(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    _seed(conn, now)
+    conn.execute("INSERT INTO source_pairs VALUES ('a', 'b1', 'one', 0.95), ('b1', 'c', 'one', 1)")
+    later = now + timedelta(hours=73)
+    for source_id in ("a", "c"):
+        apply_listing(conn, source_id, {IP}, now=later)
+    (ip,) = all_scored(conn, now=later, settings=Settings())
+    assert (ip.score, ip.source_ids) == (1, ("a", "c"))
+
+
 def test_disabled_sources_do_not_count(conn: sqlite3.Connection, now: datetime) -> None:
     _seed(conn, now)
     set_enabled(conn, "a", False)
@@ -114,7 +152,9 @@ def test_sightings_outside_active_window_do_not_count(
 
 def test_value_filter(conn: sqlite3.Connection, now: datetime) -> None:
     _seed(conn, now)
-    (only,) = scored_indicators(conn, now=now, settings=Settings(), value="example.com")
+    (only,) = scored_indicators(
+        conn, now=now, settings=Settings(), groups=load_groups(conn), value="example.com"
+    )
     assert only.value == "example.com"
 
 
@@ -127,7 +167,7 @@ def test_tier_for(score: int, tier: str | None) -> None:
 
 def test_scored_table_has_the_documented_columns(conn: sqlite3.Connection, now: datetime) -> None:
     _seed(conn, now)
-    create_scored_table(conn, now=now, settings=Settings())
+    create_scored_table(conn, now=now, settings=Settings(), groups=load_groups(conn))
     try:
         columns = [row[1] for row in conn.execute("PRAGMA temp.table_info(scored)")]
         flags = {row[0] for row in conn.execute("SELECT DISTINCT allowlisted FROM scored")}

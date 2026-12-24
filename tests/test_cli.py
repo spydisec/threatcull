@@ -231,7 +231,9 @@ def test_compile_reports_outputs_whose_guard_baseline_was_reset(
     assert main([*cli, "sources", "disable", "src-a"]) == 0
     capsys.readouterr()
     assert main([*cli, "compile"]) == 0
-    assert "baseline reset (a Source that fed it was disabled)" in capsys.readouterr().out
+    assert (
+        "baseline reset (a Source was disabled, lists now count as one" in capsys.readouterr().out
+    )
 
 
 def test_custom_allowlist_source_without_an_id(
