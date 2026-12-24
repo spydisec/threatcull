@@ -8,6 +8,36 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+Near-identical lists can count once in the score, and an Output can require a minimum number of
+lists. **`ip-high` can shrink after this upgrade,** because some Catalog lists now count once
+together. The first start runs migration 15, which adds one small table and two columns. As with any
+upgrade, take a backup first: `docker compose run --rm threatcull backup create`.
+
+### Added
+
+- 🔎 **ThreatCull asks when two lists are nearly the same.** When 90% or more of a list is already in
+  another one, the Sources page asks whether to count them as one. The answer applies from the next
+  Compile, can be changed later and travels with a configuration export (`source_pairs`).
+- 🎚️ **A minimum number of lists per Output.** "In at least N lists" works together with the
+  Output's tier. Set it on a new Output or change it on an existing one; the feed URL and Feed Token
+  stay the same. The Outputs page says when an Output needs more lists than you have.
+- 📊 **Closest match in the Source overlap card.** The dashboard names the Source that shares the
+  most of each list's entries.
+- 💬 **Lookup explains a reduced score,** on the page, in the CLI and as `counted_as_one` in
+  `GET /api/v1/lookup`: "In 3 lists, counted as 2: List A and List B count as one".
+
+### Changed
+
+- 🧮 **Catalog revision 10 counts more related lists once.** The HaGeZi IP list counts together with
+  IPsum, because it holds most of IPsum's entries. The SiberKapan phishing domains and the scam list
+  `durablenapkin-scam` count together with the HaGeZi domain list, which uses both as inputs. The
+  revision needs ThreatCull 2.10.0; older versions keep the Catalog they have.
+- 🛡️ **The shrink check skips an Output once when its scores change on purpose:** at the first
+  Compile after this upgrade, after lists are counted as one, and after its minimum changes. The
+  Stale Source check still applies.
+
 ## [2.9.3] - 2026-12-23
 
 Updated base images with security fixes, and dependency updates. Upgrading is recommended; nothing
@@ -883,7 +913,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.9.3...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/spydisec/threatcull/compare/v2.9.3...v2.10.0
 [2.9.3]: https://github.com/spydisec/threatcull/compare/v2.9.2...v2.9.3
 [2.9.2]: https://github.com/spydisec/threatcull/compare/v2.9.1...v2.9.2
 [2.9.1]: https://github.com/spydisec/threatcull/compare/v2.9.0...v2.9.1

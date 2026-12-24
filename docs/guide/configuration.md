@@ -86,3 +86,25 @@ settings:
 
 ThreatCull refuses a value outside its range, or a pair of values that breaks a rule above, and
 changes nothing. The next Compile uses the new values.
+
+### Lists in a configuration file
+
+Two parts of the file affect how lists count in the score:
+
+- `min_lists` on an entry under `outputs:` is the Output's
+  [minimum number of lists](outputs.md#require-more-lists), 1 to 100, or `null` for none. A file from
+  before 2.10 has no `min_lists` and imports as none. An import skips an Output that exists with a
+  different definition, so change the minimum of an existing Output on the **Outputs** page.
+  [Restoring the Feed Tokens](backup-restore.md) from the file brings the Output back as the file
+  defines it, minimum included.
+- `source_pairs:` holds your answers about
+  [lists that count as one](scoring.md#lists-that-count-as-one). `answer` is `one` or `separate`. An
+  import skips a pair that names a Source this install doesn't have, and says so.
+
+```yaml
+threatcull_config: 1
+source_pairs:
+  - a: cins-army
+    b: custom-my-blocklist
+    answer: one
+```

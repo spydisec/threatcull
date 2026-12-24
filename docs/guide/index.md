@@ -6,8 +6,8 @@ sidebar:
 ---
 
 ThreatCull is a self-hosted threat-feed compiler. It downloads public blocklists, drops duplicates,
-private ranges and your own infrastructure, scores each indicator by how many independent sources list
-it, and serves the result to your firewalls, DNS servers and SIEM.
+private ranges and your own infrastructure, scores each indicator by how many lists name it,
+and serves the result to your firewalls, DNS servers and SIEM.
 
 It's for anyone who runs a firewall, DNS filter or SIEM and wants one curated blocklist instead of many
 raw ones. ThreatCull ships no threat data and doesn't block traffic itself: your devices fetch its
@@ -25,7 +25,7 @@ sources ──> drop duplicates, private ranges, your allowlist ──> score by
    [Catalog](sources.md) of public feeds or from your own URLs and files.
 2. **Clean.** It drops duplicates, private ranges and anything on your allowlist, including the
    built-in CDN allowlists and your own network.
-3. **Score.** Each indicator gets a score, the number of independent Sources that list it, and a
+3. **Score.** Each indicator gets a score, the number of lists that name it, and a
    confidence tier: high, medium or low. [Scoring](scoring.md) explains the rules.
 4. **Serve.** A Compile writes each Output, such as `ip-high`, in the format your device reads.
    Devices fetch it from a feed URL protected by a Feed Token. See [Outputs](outputs.md).

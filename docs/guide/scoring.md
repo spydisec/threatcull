@@ -1,18 +1,24 @@
 ---
 title: Scoring
-description: How ThreatCull scores each indicator by source agreement, sorts it into a confidence tier, and how to change the thresholds.
+description: How ThreatCull scores each indicator by the number of lists that name it, asks about near-identical lists, sorts scores into tiers, and how to change the thresholds.
 sidebar:
   order: 6
 ---
 
-ThreatCull trusts an indicator more when independent Sources agree on it. Each indicator gets a
-score, the score puts it in a confidence tier, and each Output publishes the tiers you choose.
+ThreatCull trusts an indicator more when several lists name it. Four rules decide what an Output
+publishes:
+
+1. The score is the number of lists that name the indicator. Lists that count as one add 1 together.
+2. A score of 1 is low, 2 is medium, and 3 or more is high, however many Sources you enable. You can
+   [change the thresholds](#change-the-thresholds).
+3. An Output can ask for more, such as "in at least 5 lists".
+4. When two lists are nearly the same, ThreatCull asks whether to count them as one.
 
 ## The score
 
-The score is the number of distinct Source **families** that list an indicator. Sources from the
-same upstream share a family, so they count once: two lists cut from one publisher's data are not
-two independent opinions.
+The score is the number of enabled Sources that name an indicator, with
+[lists that count as one](#lists-that-count-as-one) adding 1 together. It counts lists of every
+category.
 
 A Source counts toward the score when:
 
@@ -22,11 +28,39 @@ A Source counts toward the score when:
 - that Fetch is no older than `stale_after_hours` (default 72), so a Source that keeps failing
   stops counting
 
-Each Catalog Source names its family in `catalog.yaml`. A Catalog Source without a family, and
-every custom Source, is a family of its own.
-
 To see the score of one IP, CIDR or domain and the Sources behind it, use the **Lookup** page or
-[`GET /api/v1/lookup`](api.md#get-apiv1lookupqvalue).
+[`GET /api/v1/lookup`](api.md#get-apiv1lookupqvalue). When lists count as one, Lookup names them:
+"In 3 lists, counted as 2: List A and List B count as one".
+
+## Lists that count as one
+
+Two lists that carry the same data would count one report twice. Two things make lists count as one:
+
+- **The Catalog.** Sources that share a `family` in `catalog.yaml` come from the same publisher,
+  one is built from another, or they carry nearly the same entries. You can't
+   undo a relation the Catalog sets.
+- **Your answer.** Each Compile compares every pair of enabled blocklists of the same kind. When 90%
+  or more of the smaller list is also in the larger one, the **Sources** page asks whether to count
+  them as one. ThreatCull skips Stale Sources and pairs where the smaller list has fewer than 100
+  entries.
+
+Answer with **Count as one** or **Keep separate**. Until you answer, both lists count separately. The
+question goes away without an answer when a later Compile finds the overlap below 80%, or when you
+disable either Source. ThreatCull remembers each answer, and you can change it later on that page,
+under **Lists you compared**. An answer applies from the next Compile. It changes scores and removes
+nothing from the data.
+
+Answers join up. If A counts as one with B, and B with C, all three count once, even while B is
+disabled or Stale. That holds even if you kept A and C separate. When an answer would join more than
+two lists, the page names them all first. IP lists and domain lists never join each other.
+
+The **Source overlap** card on the dashboard shows each Source's **Closest match**: the Source that
+shares the most of its entries.
+
+ThreatCull can't find every copy. A list that copies only part of another still counts separately,
+because the data looks the same as two independent lists that agree. A small independent list can also
+sit inside a large one by chance: choose **Keep separate** for that. Agreement between lists doesn't
+prove an indicator is malicious.
 
 ## Tiers
 
@@ -48,6 +82,10 @@ one. An Output whose `min_tier` is `medium` publishes medium and high indicators
 | `ip-high` | high |
 | `ip-medium` | medium (at most 25,000 entries) |
 | `domains-malicious`, `domains-spam`, `domains-ads` | low |
+
+An Output can also set a minimum number of lists. An indicator then needs both the tier and that
+score. With many Sources enabled, 3 lists is easier to reach, so a higher minimum keeps an Output
+strict. See [Require more lists](outputs.md#require-more-lists).
 
 When an Output has a cap on its number of entries, it keeps the highest scores first. Your allowlist
 and your own network stay out of every Output whatever their score. [Outputs](outputs.md) covers

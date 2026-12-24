@@ -7,8 +7,9 @@ from tests.factories import dump_yaml
 from threatcull.catalog import shipped_catalog
 from threatcull.cli import main
 from threatcull.datadir import data_dir_lock
-from threatcull.store.db import connect
+from threatcull.store.db import connect, open_database
 from threatcull.store.outputs import verify_token
+from threatcull.store.source_pairs import answer_pair
 
 
 def _catalog(tmp_path: Path) -> Path:
@@ -72,6 +73,23 @@ def test_run_publishes_outputs_and_lookup_explains(
     assert "Source A" in out
     assert "ip-high" in out
     assert "ip-medium (cap 25000)" in out
+
+
+def test_lookup_explains_lists_counted_as_one(
+    cli: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([*cli, "run"]) == 0
+    conn = open_database(tmp_path / "data")
+    try:
+        answer_pair(conn, "src-a", "src-b", "one")
+    finally:
+        conn.close()
+    capsys.readouterr()
+    assert main([*cli, "lookup", "45.9.20.1"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "  In 3 lists, counted as 2: Source A and Source B count as one" in lines
+    assert main([*cli, "lookup", "45.9.20.9"]) == 0
+    assert "counted as" not in capsys.readouterr().out
 
 
 def test_a_noncommercial_source_can_be_enabled(

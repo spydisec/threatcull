@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from threatcull.indicators import IndicatorKind, normalize
+from threatcull.indicators import Indicator, IndicatorKind, normalize
 from threatcull.outputs.stream import qualifying_outputs
 from threatcull.policy.allowlist import Allowlist
 from threatcull.policy.scoring import scored_indicators
@@ -19,6 +20,7 @@ from threatcull.store.allowlist import (
     mine_entries,
     operator_entries,
 )
+from threatcull.store.db import transaction
 from threatcull.store.outputs import list_outputs
 from threatcull.store.settings import load_settings
 from threatcull.store.source_pairs import load_groups
@@ -53,6 +55,9 @@ class LookupResult:
     tier: Tier | None
     allowlisted_by: AllowlistEntry | None
     eligible_outputs: tuple[str, ...]
+    # The names of the Sources behind the score that count as one list together, one
+    # tuple per group of two or more.
+    counted_as_one: tuple[tuple[str, ...], ...] = ()
 
     @property
     def verdict(self) -> Verdict:
@@ -80,6 +85,18 @@ class LookupResult:
         return f"score {self.score} ({self.tier or 'not listed'})"
 
     @property
+    def count_text(self) -> str:
+        """Why the score is lower than the number of lists, or ``""`` when it isn't."""
+        if not self.counted_as_one:
+            return ""
+        # Each group adds 1 to the score, so its other members are the difference.
+        lists = self.score + sum(len(names) - 1 for names in self.counted_as_one)
+        groups = "; ".join(
+            f"{', '.join(names[:-1])} and {names[-1]} count as one" for names in self.counted_as_one
+        )
+        return f"In {lists} lists, counted as {self.score}: {groups}"
+
+    @property
     def allowlist_text(self) -> str:
         """Which Allowlist entry matched and its note, or ``not allowlisted``."""
         entry = self.allowlisted_by
@@ -104,6 +121,17 @@ _SIGHTINGS_OF = f"""
 """  # noqa: S608 (only module constants are interpolated)
 
 
+def _counted_as_one(
+    source_ids: tuple[str, ...], groups: Mapping[str, str], names: Mapping[str, str]
+) -> tuple[tuple[str, ...], ...]:
+    """The names behind each group label that two or more of ``source_ids`` share."""
+    members: dict[str, list[str]] = {}
+    for source_id in source_ids:
+        members.setdefault(groups[source_id], []).append(names[source_id])
+    shared = (tuple(sorted(m, key=str.casefold)) for m in members.values() if len(m) > 1)
+    return tuple(sorted(shared, key=lambda group: [name.casefold() for name in group]))
+
+
 def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult | None:
     """Explain one IP, CIDR or domain.
 
@@ -113,6 +141,13 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
     indicator = normalize(raw, "ip") or normalize(raw, "domain")
     if indicator is None:
         return None
+    # One snapshot, so a Fetch that commits meanwhile can't add a Source to the score that
+    # the Sightings don't name.
+    with transaction(conn, begin="DEFERRED"):
+        return _explain(conn, indicator, now=now)
+
+
+def _explain(conn: sqlite3.Connection, indicator: Indicator, *, now: datetime) -> LookupResult:
     rows = conn.execute(_SIGHTINGS_OF, (indicator.value,))
     sightings = tuple(
         SightingView(
@@ -127,8 +162,9 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
         for r in rows
     )
     settings = load_settings(conn)
+    groups = load_groups(conn)
     matches = scored_indicators(
-        conn, now=now, settings=settings, groups=load_groups(conn), value=indicator.value
+        conn, now=now, settings=settings, groups=groups, value=indicator.value
     )
     scored = matches[0] if matches else None
     # The operator's own network first, so the reason reads "My network: <note>".
@@ -148,6 +184,11 @@ def lookup(conn: sqlite3.Connection, raw: str, *, now: datetime) -> LookupResult
         tier=scored.tier if scored else None,
         allowlisted_by=allowlisted_by,
         eligible_outputs=eligible,
+        counted_as_one=_counted_as_one(
+            scored.source_ids, groups, {s.source_id: s.source_name for s in sightings}
+        )
+        if scored
+        else (),
     )
 
 
