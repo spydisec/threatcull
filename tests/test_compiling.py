@@ -85,6 +85,29 @@ def test_allowlisted_indicators_are_excluded(
     assert report.counts["ips"] == 3
 
 
+def test_an_allowlist_that_keeps_failing_still_protects(
+    conn: sqlite3.Connection, now: datetime, tmp_path: Path
+) -> None:
+    _setup(conn, now)
+    entries = [
+        make_entry(id=source_id, url=f"https://{source_id}.example/1", default_enabled=True)
+        for source_id in ("a", "b")
+    ]
+    safe = make_entry(
+        id="safe",
+        url="https://safe.example/1",
+        role="allowlist",
+        category="infrastructure",
+        default_enabled=True,
+    )
+    sync_catalog(conn, [*entries, safe])
+    apply_listing(conn, "safe", {Indicator("45.9.20.0/29", "cidr")}, now=now - timedelta(days=90))
+
+    report = compile_outputs(conn, tmp_path, now=now)
+    assert report.allowlisted == 7
+    assert report.counts["ips"] == 3
+
+
 def test_parent_of_an_allowlisted_domain_is_in_no_output(
     conn: sqlite3.Connection, now: datetime, tmp_path: Path
 ) -> None:

@@ -8,6 +8,21 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-24
+
+Fixes allowlists that lose their entries when their downloads keep failing. Upgrading is
+recommended if you use allowlist Sources; nothing else to do.
+
+### Fixed
+
+- 🛡️ **An allowlist that keeps failing to download still protects its entries.** ThreatCull deleted
+  them once the last successful download was older than `retention_days` (30 by default), so an
+  Output could then publish addresses or domains the allowlist covers.
+
+### Changed
+
+- 📦 Updated Python base images.
+
 ## [2.10.0] - 2026-12-24
 
 Near-identical lists can count once in the score, and an Output can require a minimum number of
@@ -918,7 +933,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.10.1...HEAD
+[2.10.1]: https://github.com/spydisec/threatcull/compare/v2.10.0...v2.10.1
 [2.10.0]: https://github.com/spydisec/threatcull/compare/v2.9.3...v2.10.0
 [2.9.3]: https://github.com/spydisec/threatcull/compare/v2.9.2...v2.9.3
 [2.9.2]: https://github.com/spydisec/threatcull/compare/v2.9.1...v2.9.2
