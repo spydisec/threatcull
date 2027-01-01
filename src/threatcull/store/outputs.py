@@ -33,6 +33,7 @@ OUTPUT_INDICATOR_KINDS: dict[str, tuple[IndicatorKind, ...]] = {
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _IP_CATEGORIES = frozenset({"malicious", "c2", "scanner"})
 MAX_MIN_LISTS = 100
+MAX_ENTRIES_LIMIT = 10**18 - 1  # 18 digits: SQLite stores whole numbers up to 19
 
 
 @dataclass(frozen=True, slots=True)

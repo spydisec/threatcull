@@ -62,7 +62,7 @@ def test_login_page_renders_a_form_with_a_csrf_token(client: TestClient) -> None
     assert response.headers["content-type"].startswith("text/html")
     assert '<form method="post" action="/login">' in response.text
     assert len(csrf_from(response.text)) >= 32
-    assert 'href="/static/app.css"' in response.text
+    assert 'href="/static/app.css?v=' in response.text
     assert "<script" not in response.text
 
 

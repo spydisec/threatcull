@@ -1,24 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Lookup · ThreatCull{% endblock %}
 {% block content %}
-<h1>Lookup</h1>
-<p class="lead">Why is an IP, CIDR or domain listed?</p>
+<header class="page-head">
+  <div class="page-head-title">
+    <h1>Lookup</h1>
+    <p class="lead">Why is an IP, CIDR or domain listed?</p>
+  </div>
+</header>
 
 <section class="card">
   <form class="form-row" method="get" action="/lookup">
     <label for="lookup-q">IP, CIDR or domain
-      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="{{ lookup_max_length }}" required autofocus>
+      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="{{ lookup_max_length }}" required autofocus{% if invalid %} aria-invalid="true" aria-describedby="lookup-error"{% endif %}>
     </label>
     <button type="submit">Look up</button>
   </form>
+  {% if invalid %}
+  <p class="error" role="alert" id="lookup-error">{{ invalid }}</p>
+  {% endif %}
 </section>
 
-{% if invalid %}
-<p class="error" role="alert">{{ invalid }}</p>
-{% endif %}
-
 {% if result %}
-<section class="card">
+<section class="card lookup-answer">
   <div class="card-head">
     <h2><span class="mono">{{ result.value }}</span> <span class="badge">{{ result.kind }}</span></h2>
     {% if result.verdict == "allowlisted" %}<span class="pill pill-ok">Allowlisted</span>

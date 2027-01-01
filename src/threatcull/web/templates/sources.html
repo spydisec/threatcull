@@ -1,76 +1,28 @@
 {% extends "base.html" %}
+{% from "_ui.html" import warning_icon %}
 {% block title %}Sources · ThreatCull{% endblock %}
 {% block content %}
-<h1>Sources</h1>
-<p class="lead">
-  ThreatCull downloads each Source straight from its publisher. You decide which Sources to use;
-  the Feed link shows where each list comes from.
-</p>
+{% set adding = (custom_error is defined and custom_error) or (open_add is defined and open_add) %}
+<header class="page-head">
+  <div class="page-head-title">
+    <h1>Sources</h1>
+    <p class="lead">
+      ThreatCull downloads each Source straight from its publisher. You decide which Sources to use;
+      the Feed link shows where each list comes from.
+    </p>
+  </div>
+  {# No #fragment: with one, browsers ignore the form's autofocus. #}
+  {% if not adding %}<a class="button btn-secondary" href="/sources?add=1">Add your own list</a>{% endif %}
+</header>
 {% if error is defined and error %}
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
-{% macro pair_form(pair, note_id) %}
-<form method="post" action="/sources/pairs">
-  {{ csrf_input() }}
-  <input type="hidden" name="a" value="{{ pair.a }}">
-  <input type="hidden" name="b" value="{{ pair.b }}">
-  {% if pair.answer != "one" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="one" aria-describedby="{{ note_id }}">Count as one</button>{% endif %}
-  {% if pair.answer != "separate" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="separate" aria-describedby="{{ note_id }}">{{ "Count separately" if pair.answer else "Keep separate" }}</button>{% endif %}
-</form>
-{% endmacro %}
-{% if pair_questions or compared_pairs %}
-<section class="card list-pairs" id="list-pairs">
-  {% for pair in pair_questions %}
-  <div class="notice notice-warn">
-    <p id="pair-question-{{ loop.index }}"><strong>{{ pair.percent }}% of "{{ pair.first }}" is already in {{ pair.second }}.</strong> They probably share the same data. Count them as one list?
-      {% if pair.would_join %}These would all count as one: {{ pair.would_join }}.{% endif %}</p>
-    {{ pair_form(pair, "pair-question-" ~ loop.index) }}
+{% if adding %}
+<section class="card" id="add-custom">
+  <div class="card-head">
+    <h2>Add your own list</h2>
+    <a class="button btn-secondary btn-small" href="/sources">Close</a>
   </div>
-  {% endfor %}
-  {% if compared_pairs %}
-  <h2>Lists you compared</h2>
-  <ul>
-    {% for pair in compared_pairs %}
-    <li>
-      <p id="pair-answer-{{ loop.index }}">{% if pair.answer == "one" and pair.counted_as_one %}{{ pair.first }} and {{ pair.second }} count as one list.{% elif pair.answer == "one" %}You chose to count {{ pair.first }} and {{ pair.second }} as one list. They count separately now, because they are no longer two blocklists of the same kind.{% else %}You kept {{ pair.first }} and {{ pair.second }} separate.
-        {% if pair.counted_as_one %}They still count as one, because other lists or the Catalog join them.{% endif %}
-        {% if pair.would_join %}Counted as one, these would all join: {{ pair.would_join }}.{% endif %}{% endif %}</p>
-      {{ pair_form(pair, "pair-answer-" ~ loop.index) }}
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-</section>
-{% endif %}
-<section class="card">
-  {% if sources %}
-  <div class="table-tools" data-filter-for="sources-table" hidden>
-    <input type="search" data-filter-text placeholder="Search Sources  ( / )" aria-label="Search Sources">
-    <select data-filter-state aria-label="Show"><option value="">All</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="failed">Failed</option><option value="frozen">Frozen</option><option value="blocklist">Blocklists</option><option value="allowlist">Allowlists</option></select>
-    <span class="muted" data-filter-count aria-live="polite"></span>
-  </div>
-  <div class="table-wrap">
-  <table class="table table-stack table-sources" id="sources-table">
-    <thead>
-      <tr>
-        <th>Source</th><th>Category</th><th>Feed</th>
-        <th>Status</th><th class="col-action">Action</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for source in sources | sort(attribute="enabled", reverse=true) %}
-      {% include "_source_row.html" %}
-      {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% else %}
-  <p>No Sources yet.</p>
-  {% endif %}
-</section>
-
-<details class="card" id="add-custom"{% if (custom_error is defined and custom_error) or (open_add is defined and open_add) %} open{% endif %}>
-  <summary>Add your own list</summary>
   <p class="hint">Any text list reachable by URL: one IP, CIDR or domain per line, <code>#</code> comments allowed.
     Choose <strong>Allowlist</strong> for values that must never appear in an Output.</p>
   {% if custom_error is defined and custom_error %}
@@ -81,7 +33,7 @@
   <form class="inline-form" method="post" action="/sources/custom">
     {{ csrf_input() }}
     <label>Name
-      <input type="text" name="name" value="{{ typed.get('name', '') }}" placeholder="My blocklist" required>
+      <input type="text" name="name" value="{{ typed.get('name', '') }}" placeholder="My blocklist" required{% if not (custom_error is defined and custom_error) %} autofocus{% endif %}>
     </label>
     <label>URL
       <input type="text" name="url" value="{{ typed.get('url', '') }}" placeholder="https://example.com/list.txt" required>
@@ -149,7 +101,89 @@
     </details>
     <button type="submit">Add and enable</button>
   </form>
-</details>
+</section>
+{% endif %}
+{% macro pair_form(pair, note_id) %}
+<form method="post" action="/sources/pairs">
+  {{ csrf_input() }}
+  <input type="hidden" name="a" value="{{ pair.a }}">
+  <input type="hidden" name="b" value="{{ pair.b }}">
+  {% if pair.answer != "one" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="one" aria-describedby="{{ note_id }}">Count as one</button>{% endif %}
+  {% if pair.answer != "separate" %}<button type="submit" class="btn-secondary btn-small" name="answer" value="separate" aria-describedby="{{ note_id }}">{{ "Count separately" if pair.answer else "Keep separate" }}</button>{% endif %}
+</form>
+{% endmacro %}
+{% for pair in pair_questions %}
+<div class="notice notice-warn pair-question">
+  {{ warning_icon() }}
+  <p id="pair-question-{{ loop.index }}"><strong>{{ pair.percent }}% of "{{ pair.first }}" is already in {{ pair.second }}.</strong> They probably share the same data. Count them as one list?
+    {% if pair.would_join %}These would all count as one: {{ pair.would_join }}.{% endif %}</p>
+  {{ pair_form(pair, "pair-question-" ~ loop.index) }}
+</div>
+{% endfor %}
+{% if sources and not enabled_sources %}
+<p class="notice notice-info" data-none-enabled>No Source is enabled, so there is nothing to fetch. Enable the lists you want below.</p>
+{% endif %}
+{% macro columns() %}
+<colgroup><col class="col-source"><col class="col-category"><col class="col-feed"><col class="col-status"><col class="col-toggle"></colgroup>
+{% endmacro %}
+<section class="card">
+  {% if sources %}
+  <div class="table-tools" data-filter-for="sources-table" hidden>
+    <input type="search" data-filter-text placeholder="Search Sources  ( / )" aria-label="Search Sources">
+    <select data-filter-state aria-label="Show"><option value="">All</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="failed">Failed</option><option value="frozen">Frozen</option><option value="blocklist">Blocklists</option><option value="allowlist">Allowlists</option></select>
+    <span class="muted" data-filter-count aria-live="polite"></span>
+    <span class="muted" data-filter-empty hidden>No Sources match.</span>
+  </div>
+  {# Two tables with the same columns: a <details> can't fold rows inside one table. #}
+  <div id="sources-table">
+    <table class="table table-stack stack-side table-sources">
+      {{ columns() }}
+      <thead>
+        <tr><th>Source</th><th>Category</th><th>Feed</th><th>Status</th><th><span class="sr-only">Action</span></th></tr>
+      </thead>
+      <tbody>
+        {% for source in enabled_sources %}
+        {% include "_source_row.html" %}
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if disabled_sources %}
+    <details class="fold" id="disabled-sources"{% if open_disabled %} open{% endif %}>
+      <summary><span data-fold-count>{{ disabled_sources | length }} disabled Source{{ "" if disabled_sources | length == 1 else "s" }}</span></summary>
+      <table class="table table-stack stack-side table-sources" aria-label="Disabled Sources">
+        {{ columns() }}
+        <thead class="sr-only">
+          <tr><th>Source</th><th>Category</th><th>Feed</th><th>Status</th><th>Action</th></tr>
+        </thead>
+        <tbody>
+          {% for source in disabled_sources %}
+          {% include "_source_row.html" %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endif %}
+  </div>
+  {% else %}
+  <p>No Sources yet.</p>
+  {% endif %}
+</section>
+
+{% if compared_pairs %}
+<section class="card list-pairs" id="list-pairs">
+  <h2>Lists you compared</h2>
+  <ul>
+    {% for pair in compared_pairs %}
+    <li>
+      <p id="pair-answer-{{ loop.index }}">{% if pair.answer == "one" and pair.counted_as_one %}{{ pair.first }} and {{ pair.second }} count as one list.{% elif pair.answer == "one" %}You chose to count {{ pair.first }} and {{ pair.second }} as one list. They count separately now, because they are no longer two blocklists of the same kind.{% else %}You kept {{ pair.first }} and {{ pair.second }} separate.
+        {% if pair.counted_as_one %}They still count as one, because other lists or the Catalog join them.{% endif %}
+        {% if pair.would_join %}Counted as one, these would all join: {{ pair.would_join }}.{% endif %}{% endif %}</p>
+      {{ pair_form(pair, "pair-answer-" ~ loop.index) }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="card" id="catalog">
   <div class="card-head">
@@ -166,7 +200,7 @@
       <p>Download the newest Catalog from the ThreatCull repository on GitHub.</p>
       <form method="post" action="/sources/catalog/update">
         {{ csrf_input() }}
-        <button type="submit">Check for updates</button>
+        <button type="submit" class="btn-secondary">Check for updates</button>
       </form>
     </div>
     <div>

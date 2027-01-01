@@ -8,6 +8,7 @@
 const normalise = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 function apply(toolbar: HTMLElement): void {
+  // A table, or a wrapper when the rows are split over more than one table.
   const table = document.getElementById(toolbar.dataset.filterFor ?? "");
   if (!table) return;
   const text = toolbar.querySelector<HTMLInputElement>("[data-filter-text]");
@@ -33,12 +34,46 @@ function apply(toolbar: HTMLElement): void {
     row.hidden = !visible;
     if (visible) shown += 1;
   }
+  // Rows can sit in a fold: open it while it holds matches, then put it back as it was.
+  const filtering = words.length > 0 || wanted !== "";
+  for (const fold of table.querySelectorAll<HTMLDetailsElement>("details.fold")) {
+    const inside = Array.from(fold.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
+    const label = fold.querySelector<HTMLElement>("[data-fold-count]");
+    // A row enabled here stays in place until the next page load: don't count it.
+    const disabled = inside.filter((row) => row.dataset.state?.split(" ").includes("disabled"));
+    if (label) {
+      label.textContent = `${disabled.length} disabled Source${disabled.length === 1 ? "" : "s"}`;
+    }
+    if (filtering) {
+      fold.dataset.before ??= String(fold.open);
+      fold.open = inside.some((row) => !row.hidden);
+      fold.hidden = !fold.open;
+    } else {
+      if (fold.dataset.before !== undefined) fold.open = fold.dataset.before === "true";
+      delete fold.dataset.before;
+      fold.hidden = false;
+    }
+  }
   if (empty) empty.hidden = shown > 0 || rows.length === 0;
   if (count) {
-    const filtering = words.length > 0 || wanted !== "";
-    const matched = shown ? `${shown} of ${rows.length}` : `No matches (0 of ${rows.length})`;
+    const matched = `${shown} of ${rows.length}`;
     count.textContent = filtering ? matched : `${rows.length} total`;
   }
+}
+
+// A link to a row inside a closed fold (/sources#source-row-x) opens the fold first.
+function openLinkedFold(): void {
+  let id: string;
+  try {
+    id = decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return; // a damaged link, such as "#%": nothing to open
+  }
+  const target = document.getElementById(id);
+  const fold = target?.closest<HTMLDetailsElement>("details.fold");
+  if (!target || !fold || fold.open) return;
+  fold.open = true;
+  target.scrollIntoView();
 }
 
 export function initFilters(): void {
@@ -47,8 +82,12 @@ export function initFilters(): void {
     toolbar.addEventListener("input", () => apply(toolbar));
     apply(toolbar);
   }
+  openLinkedFold();
+  window.addEventListener("hashchange", openLinkedFold);
   // htmx swaps a row in place (enable/disable a Source): keep it filtered.
   document.addEventListener("htmx:afterSwap", () => {
+    const notice = document.querySelector<HTMLElement>("[data-none-enabled]");
+    if (notice) notice.hidden = document.querySelector('tr[data-state~="enabled"]') !== null;
     for (const toolbar of document.querySelectorAll<HTMLElement>("[data-filter-for]")) {
       apply(toolbar);
     }

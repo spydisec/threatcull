@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The dashboard's cleanup funnel, Tier split, Source overlap and Compile trend."""
+"""The dashboard's Tier bars, Source table and Compile trend."""
 
 from __future__ import annotations
 
@@ -10,24 +10,26 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.factories import apply_listing
+from tests.factories import apply_listing, make_entry
 from tests.test_compiling import _setup
 from threatcull.clock import utcnow
 from threatcull.compiling import compile_outputs
 from threatcull.indicators import Indicator
 from threatcull.store.db import open_database
-from threatcull.store.outputs import OutputSpec
+from threatcull.store.outputs import OutputSpec, create_output
 from threatcull.store.runs import CompileStats, Run, SourceShare, compile_history
 from threatcull.store.settings import load_settings, save_settings
+from threatcull.store.sources import sync_catalog
 from threatcull.web.dashboard import (
-    FUNNEL_WIDTH,
     Health,
     OutputChange,
+    SourceChange,
     chart_data,
-    funnel,
     health,
     output_changes,
     source_rows,
+    tier_bars,
+    trend_view,
 )
 
 STATS = CompileStats(
@@ -45,27 +47,32 @@ def _run(stamp: str, stats: CompileStats) -> Run:
     return Run(1, "compile", None, stamp, stamp, "ok", {}, None, (), stats)
 
 
-def test_funnel_scales_every_step_against_what_was_received() -> None:
-    steps = funnel(STATS)
-    assert [(s.label, s.value) for s in steps] == [
-        ("Received from Sources", 1000),
-        ("Rejected as invalid", 100),
-        ("Duplicates merged", 300),
-        ("Allowlisted", 40),
-        ("My network", 10),
-        ("Ranges left out", 0),
-        ("Unique Indicators kept", 550),
+def test_source_rows_list_problems_first_then_the_largest() -> None:
+    states = {"new": "never fetched", "b": "ok", "a": "ok", "old": "Stale", "down": "failed"}
+    change = SourceChange("ok", 3, 1, "t")
+    rows = source_rows(STATS, {"a": "Source A"}, states, {"a": change})
+    assert [(r.name, r.state, r.entries) for r in rows] == [
+        ("down", "failed", None),
+        ("old", "Stale", None),
+        ("Source A", "ok", 700),
+        ("b", "ok", 200),
+        ("new", "never fetched", None),
     ]
-    assert steps[0].width == FUNNEL_WIDTH
-    assert steps[2].width == FUNNEL_WIDTH * 0.3
-    assert steps[2].note == "30.0% of received"
+    assert rows[2].unique_share == 400 / 700
+    assert rows[2].change == change
+    assert rows[0].unique_share is None
 
 
-def test_source_rows_are_largest_first_with_their_unique_share() -> None:
-    rows = source_rows(STATS, {"a": "Source A"})
-    assert [(r.name, r.entries, r.unique) for r in rows] == [("Source A", 700, 400), ("b", 200, 0)]
-    assert rows[0].width == 100
-    assert rows[0].unique_share == 400 / 700
+def test_tier_bars_fill_the_width_and_keep_a_small_tier_visible() -> None:
+    counts = {"high": 1, "medium": 0, "low": 999_999}
+    [bar] = tier_bars(replace(STATS, kinds={"ip": {}, "domain": counts}))
+    assert bar.label == "Domains"
+    high, medium, low = bar.segments
+    assert high.width > 1
+    assert medium.width == 0
+    assert round(low.x + low.width, 6) == 100
+    # Runs from before the kinds were counted still show their Tiers.
+    assert [b.label for b in tier_bars(STATS)] == ["All"]
 
 
 def test_source_rows_name_the_closest_match() -> None:
@@ -75,7 +82,12 @@ def test_source_rows_name_the_closest_match() -> None:
         "gone": SourceShare(3, 0, "dropped", 3),
         "alone": SourceShare(2, 2),
     }
-    rows = source_rows(replace(STATS, sources=sources), {"x": "List X", "y": "List Y"})
+    rows = source_rows(
+        replace(STATS, sources=sources),
+        {"x": "List X", "y": "List Y"},
+        dict.fromkeys(sources, "ok"),
+        {},
+    )
     assert {row.name: row.closest_text for row in rows} == {
         "List X": "75% in List Y",  # rounded down
         "List Y": "<1% in List X",
@@ -84,7 +96,7 @@ def test_source_rows_name_the_closest_match() -> None:
     }
 
 
-def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
+def test_chart_data_buckets_the_trends() -> None:
     stats = CompileStats(
         listed=10,
         unique=10,
@@ -96,7 +108,6 @@ def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
             "ip": {"high": 1, "medium": 2, "low": 3},
             "domain": {"high": 0, "medium": 0, "low": 4},
         },
-        categories={"ip": {"malicious": 6}, "domain": {"phishing": 3, "spam": 1}},
     )
     now = datetime(2026, 9, 25, 12, 0, tzinfo=UTC)
     history = [
@@ -104,16 +115,16 @@ def test_chart_data_splits_kinds_and_buckets_the_trends() -> None:
         _run("2026-09-25T09:00:00+00:00", stats),
         _run("2026-09-25T11:00:00+00:00", stats),
     ]
-    data = chart_data(stats, history, now=now)
-    assert data["tiers"]["values"] == [1, 2, 3]
-    assert data["tiers"]["kind"] == "IPs"
-    assert data["categories"]["keys"] == ["phishing", "spam"]
-    assert data["categories"]["labels"] == ["Phishing", "Spam / scam"]
-    assert data["categories"]["values"] == [3, 1]
+    data = chart_data(history, now=now)
     assert data["day"]["labels"] == ["09:00", "11:00"]
     assert data["day"]["ip"] == [6, 6]
-    assert data["day"]["delta"] == {"ip": 0, "domain": 0, "high": 0}
+    assert data["day"]["delta"] == {"ip": 0, "domain": 0}
     assert data["month"]["labels"] == ["Sep 20", "Sep 25"]
+    view = trend_view(data)
+    assert view["first"] == "month"
+    assert view["kinds"] == [("ip", "IPs"), ("domain", "Domains")]
+    # On the first day only the 24-hour view has a line to draw.
+    assert trend_view(chart_data(history[1:], now=now))["first"] == "day"
 
 
 def test_chart_labels_and_days_follow_tz(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,7 +133,7 @@ def test_chart_labels_and_days_follow_tz(monkeypatch: pytest.MonkeyPatch) -> Non
         _run("2026-09-24T15:00:00+00:00", STATS),  # Sep 25 01:00 in Melbourne
         _run("2026-09-25T09:00:00+00:00", STATS),  # Sep 25 19:00 in Melbourne
     ]
-    data = chart_data(STATS, history, now=datetime(2026, 9, 25, 12, 0, tzinfo=UTC))
+    data = chart_data(history, now=datetime(2026, 9, 25, 12, 0, tzinfo=UTC))
     assert data["day"]["labels"] == ["01:00", "19:00"]
     assert data["month"]["labels"] == ["Sep 25"]  # one local day, one point
 
@@ -150,7 +161,7 @@ def test_output_changes_compare_the_last_two_compiles() -> None:
     ]
 
 
-def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
+def test_dashboard_shows_the_flow_after_a_compile(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     assert "No Compile has run yet" in client.get("/").text
@@ -163,10 +174,10 @@ def test_dashboard_shows_the_cleanup_funnel_after_a_compile(
     finally:
         conn.close()
     page = client.get("/").text
-    assert "Duplicates merged" in page
-    assert "Unique Indicators kept" in page
+    assert "removed: 1 duplicate" in page
+    assert "IPs to block" in page
     assert "Source A" in page
-    assert 'data-chart="tiers"' in page
+    assert 'data-chart="day-ip"' in page
     assert 'id="chart-data"' in page
 
 
@@ -255,10 +266,10 @@ def test_a_fresh_install_offers_run_now_for_the_first_compile(
     page = client.get("/").text
     assert "first Compile" in page
     assert 'action="/runs/now"' in page
-    assert 'data-chart="day"' not in page
+    assert "data-chart=" not in page
 
 
-def test_one_compile_already_draws_the_trend_charts(
+def test_one_compile_says_when_the_trend_fills_in(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:
     conn = open_database(tmp_path)
@@ -268,10 +279,36 @@ def test_one_compile_already_draws_the_trend_charts(
     finally:
         conn.close()
     page = client.get("/").text
-    assert 'data-chart="day"' in page
-    assert 'data-chart="month"' in page
+    assert "data-chart=" not in page
     assert "fills in as Compiles run" in page
-    assert "Needs two Compiles" not in page
+
+
+def test_long_tables_stop_at_ten_rows_and_link_to_the_rest(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        ids = [f"s{i:02}" for i in range(12)]
+        entries = [
+            make_entry(id=i, name=f"List {i}", url=f"https://{i}.example/1", default_enabled=True)
+            for i in ids
+        ]
+        sync_catalog(conn, entries)
+        for name in ids:
+            create_output(
+                conn, OutputSpec(name, "ip", frozenset({"malicious"}), "low", None, "plain")
+            )
+            apply_listing(conn, name, {Indicator("45.9.20.1", "ip")}, now=utcnow())
+        conn.execute("UPDATE sources SET last_error = 'HTTP 404' WHERE id = 's11'")
+        compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+    finally:
+        conn.close()
+    page = client.get("/").text
+    assert "See all 12 Sources" in page
+    assert "See all 12 Outputs" in page
+    assert "1 of 12 Sources needs attention: 1 failing." in page
+    assert "List s11" in page  # the failing one leads, so the cut never hides it
+    assert "List s10" not in page
 
 
 def test_health_warns_about_frozen_sources() -> None:
@@ -292,5 +329,5 @@ def test_dashboard_counts_frozen_sources(
     finally:
         conn.close()
     html = client.get("/").text
-    assert "0 Stale, 1 frozen" in html
+    assert "1 of 2 Sources needs attention: 1 frozen." in html
     assert "Sources need attention: 1 frozen" in html

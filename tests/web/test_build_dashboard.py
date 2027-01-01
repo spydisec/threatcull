@@ -44,13 +44,26 @@ def test_build_dashboard_counts_failing_sources_once(
     conn.execute("UPDATE sources SET last_error = 'HTTP 500' WHERE id = 'broken'")
     context = build_dashboard(conn, services_of(client), utcnow())
     assert context["enabled_blocklist_count"] == 2
-    assert context["failing_count"] == 1
+    assert context["problems"] == "1 failing"
     assert context["waiting_count"] == 1
-    assert context["allowlist_count"] == 1
     assert context["health"].label == "No Compile yet"
     assert context["stats"] is None
-    assert "funnel" not in context
+    assert "flow" not in context
+    assert context["attention_count"] == 1
     assert context["running"] is False
+
+
+def test_a_failing_and_stale_source_counts_as_one_problem(
+    client: TestClient, conn: sqlite3.Connection
+) -> None:
+    sync_catalog(conn, [make_entry(id="broken", name="Broken")])
+    set_enabled(conn, "broken", True)
+    conn.execute(
+        "UPDATE sources SET last_error = 'HTTP 500', last_success_at = '2020-01-01T00:00:00+00:00'"
+    )
+    context = build_dashboard(conn, services_of(client), utcnow())
+    assert context["attention_count"] == 1
+    assert context["problems"] == "1 failing"  # not "1 failing, 1 Stale"
 
 
 def test_run_status_context_reports_an_idle_runner(

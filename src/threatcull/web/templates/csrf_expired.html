@@ -2,8 +2,10 @@
 {# Logged out on any form but the login form: the session ended, so say that. #}
 {% set session_ended = not user and request.url.path != "/login" %}
 {% block title %}{% if session_ended %}Session expired{% else %}Form expired{% endif %} · ThreatCull{% endblock %}
+{% from "_ui.html" import logo %}
 {% block content %}
-<section class="card">
+<section class="card{% if not user %} login{% endif %}">
+  {% if not user %}<p class="login-brand">{{ logo() }}ThreatCull</p>{% endif %}
   {% if session_ended %}
   <h1>Session expired</h1>
   <p>Your session ended, so the form was not sent. <a href="/login">Log in</a> again and try once more.</p>

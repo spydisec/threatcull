@@ -81,7 +81,9 @@ _CREATE_FIELD_ERRORS = {
     "kind": "Pick a kind from the list.",
     "categories": "Tick at least one category.",
     "min_tier": "Pick a min tier from the list.",
-    "max_entries": "Max entries must be 1 or more. Leave it empty for no cap.",
+    "max_entries": (
+        "Max entries must be 1 or more, with at most 18 digits. Leave it empty for no cap."
+    ),
     "min_lists": _MIN_LISTS_ERROR,
     "format": "Pick a format from the list.",
 }
@@ -92,8 +94,11 @@ def outputs_page(
     request: Request,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
     user: Annotated[str, Depends(require_user)],
+    create: bool = False,
 ) -> Response:
-    return render(request, "outputs.html", _outputs_context(request, conn))
+    """``?create=1`` opens the "Create an Output" form."""
+    context = _outputs_context(request, conn) | {"open_create": create}
+    return render(request, "outputs.html", context)
 
 
 @router.post("/outputs/{name}/rotate", dependencies=[Depends(check_csrf)])
@@ -109,6 +114,7 @@ def rotate_output_token_page(
         context["error"] = (
             f"Tick Confirm to rotate the token for {name}: its current feed URL stops working."
         )
+        context["rotate_error_name"] = name
         return render(request, "outputs.html", context, status_code=400)
     try:
         token = rotate_token(conn, name)

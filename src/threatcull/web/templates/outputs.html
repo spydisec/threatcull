@@ -1,9 +1,18 @@
 {% extends "base.html" %}
-{% from "_ui.html" import copy_field %}
+{% from "_ui.html" import copy_field, warning_icon %}
 {% block title %}Outputs · ThreatCull{% endblock %}
 {% block content %}
-<h1>Outputs</h1>
-<p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
+{% set f = form if form is defined else {} %}
+{% set bad = create_error_field if create_error is defined and create_error else "" %}
+{% macro invalid(field) %}{% if bad == field %} aria-invalid="true" aria-describedby="create-output-error" autofocus{% endif %}{% endmacro %}
+{% set creating = bad or (open_create is defined and open_create) %}
+<header class="page-head">
+  <div class="page-head-title">
+    <h1>Outputs</h1>
+    <p class="lead">Each Output has a feed URL for your firewall or DNS server. Rotate its token to get a working URL; the token shows once.</p>
+  </div>
+  {% if not creating %}<a class="button btn-secondary" href="/outputs?create=1">Create an Output</a>{% endif %}
+</header>
 
 {% if error is defined and error %}
 <p class="error" id="outputs-error" role="alert">{{ error }}</p>
@@ -12,11 +21,11 @@
 {% if revealed_token is defined and revealed_token %}
 <section class="card reveal" data-replace-url="/outputs">
   <h2>New Feed Token for {{ revealed_name }}</h2>
-  <p class="notice notice-warn">
-    This token is shown once and will not be shown again.
-    {% if revealed_rotated %}The old token for {{ revealed_name }} has stopped working.{% endif %}
-  </p>
-  <p><strong>Copy it now: refreshing this page won't show it again.</strong></p>
+  <div class="notice notice-warn">
+    {{ warning_icon() }}
+    <p><strong>Copy it now: refreshing this page won't show it again.</strong>
+      {% if revealed_rotated %}The old token for {{ revealed_name }} has stopped working.{% endif %}</p>
+  </div>
   {% set revealed = outputs | selectattr("name", "equalto", revealed_name) | first %}
   {% if revealed and not revealed.last_published_at %}
   <p>This feed URL answers 404 until the next Compile publishes {{ revealed_name }}. Start one from <a href="/runs">Runs</a>.</p>
@@ -28,61 +37,19 @@
 </section>
 {% endif %}
 
-<section class="card">
-  {% if outputs %}
-  <div class="table-wrap">
-  <table class="table table-stack">
-    <thead>
-      <tr>
-        <th>Output</th><th>Min Tier</th><th class="num">Cap</th>
-        <th class="num">Entries</th><th>Last published</th><th class="col-action"><span class="sr-only">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for output in outputs %}
-      <tr>
-        <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }} · {{ output.categories | sort | join(", ") }}</span>
-          <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div>
-          {%- if output.name in unreachable %}<div class="sub">{{ unreachable[output.name] }}</div>{% endif %}</td>
-        <td data-label="Min Tier">{{ output.min_tier }}{% if output.min_lists %}, {{ output.min_lists }}+ lists{% endif %}</td>
-        <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
-        <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "never" }}</td>
-        <td class="nowrap" data-label="Last published">{% if output.last_published_at %}{{ output.last_published_at | when }}{% else %}<span class="pill pill-off">not published yet</span><div class="sub">The next Compile writes it; its feed URL answers 404 until then.</div>{% endif %}</td>
-        <td class="actions">
-          {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
-          <form method="post" action="/outputs/{{ output.name }}/rotate">
-            {{ csrf_input() }}
-            <label><input type="checkbox" name="confirm" value="true" required> Confirm</label>
-            <button type="submit" class="btn-secondary btn-small" aria-label="Rotate the token for {{ output.name }}">Rotate token</button>
-          </form>
-          <form class="min-lists" method="post" action="/outputs/{{ output.name }}/min-lists">
-            {{ csrf_input() }}
-            <label>Min lists <input type="number" name="min_lists" min="1" max="100" value="{{ output.min_lists or "" }}" placeholder="any" aria-label="Min lists for {{ output.name }}"{% if min_lists_error_name is defined and min_lists_error_name == output.name %} aria-invalid="true" aria-describedby="outputs-error" autofocus{% endif %}></label>
-            <button type="submit" class="btn-secondary btn-small" aria-label="Save minimum for {{ output.name }}">Save minimum</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+{% if creating %}
+<section class="card" id="create-output">
+  <div class="card-head">
+    <h2>Create an Output</h2>
+    <a class="button btn-secondary btn-small" href="/outputs">Close</a>
   </div>
-  {% else %}
-  <p>No Outputs configured.</p>
-  {% endif %}
-</section>
-
-{% set f = form if form is defined else {} %}
-{% set bad = create_error_field if create_error is defined and create_error else "" %}
-{% macro invalid(field) %}{% if bad == field %} aria-invalid="true" aria-describedby="create-output-error" autofocus{% endif %}{% endmacro %}
-<details class="card"{% if bad %} open{% endif %}>
-  <summary>Create an Output</summary>
   {% if bad %}
   <p class="error" id="create-output-error" role="alert">{{ create_error }}</p>
   {% endif %}
   <form class="inline-form" method="post" action="/outputs">
     {{ csrf_input() }}
     <label>Name
-      <input type="text" name="name" value="{{ f.get("name", "") }}" placeholder="my-output" required{{ invalid("name") }}>
+      <input type="text" name="name" value="{{ f.get("name", "") }}" placeholder="my-output" required{{ invalid("name") }}{% if not bad %} autofocus{% endif %}>
     </label>
     <label>Kind
       <select name="kind"{{ invalid("kind") }}>
@@ -119,5 +86,63 @@
     </fieldset>
     <button type="submit">Create Output</button>
   </form>
-</details>
+</section>
+{% endif %}
+
+<section class="card">
+  {% if outputs %}
+  <div class="table-wrap">
+  <table class="table table-stack stack-side table-outputs">
+    <thead>
+      <tr>
+        <th>Output</th><th>Min Tier</th><th class="num">Cap</th>
+        <th class="num">Entries</th><th>Last published</th><th class="col-action"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for output in outputs %}
+      <tr>
+        <td><strong>{{ output.name }}</strong> <span class="sub-inline">{{ output.kind }} · {{ output.format }} · {{ output.categories | sort | join(", ") }}</span>
+          <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div>
+          {%- if output.name in unreachable %}<div class="sub sub-warn">{{ unreachable[output.name] }}</div>{% endif %}
+          {% set bad_minimum = min_lists_error_name is defined and min_lists_error_name == output.name %}
+          <details class="advanced output-controls"{% if bad_minimum or (rotate_error_name is defined and rotate_error_name == output.name) %} open{% endif %}>
+            <summary aria-label="Token and minimum for {{ output.name }}">Token and minimum</summary>
+            <div class="control-pair">
+              <fieldset>
+                <legend>Feed token</legend>
+                <p class="hint">A new token makes a new feed URL. The old one stops working at once.</p>
+                <form class="row" method="post" action="/outputs/{{ output.name }}/rotate">
+                  {{ csrf_input() }}
+                  <label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm</label>
+                  <button type="submit" class="btn-secondary btn-small" aria-label="Rotate the token for {{ output.name }}">Rotate token</button>
+                </form>
+              </fieldset>
+              <fieldset>
+                <legend>Minimum lists</legend>
+                <p class="hint">Publish only entries that at least this many lists agree on.</p>
+                <form class="row min-lists" method="post" action="/outputs/{{ output.name }}/min-lists">
+                  {{ csrf_input() }}
+                  <input type="number" name="min_lists" min="1" max="100" value="{{ output.min_lists or "" }}" placeholder="any" aria-label="Min lists for {{ output.name }}"{% if bad_minimum %} aria-invalid="true" aria-describedby="outputs-error" autofocus{% endif %}>
+                  <button type="submit" class="btn-secondary btn-small" aria-label="Save minimum for {{ output.name }}">Save minimum</button>
+                </form>
+              </fieldset>
+            </div>
+          </details></td>
+        <td data-label="Min Tier">{{ output.min_tier }}{% if output.min_lists %}, {{ output.min_lists }}+ lists{% endif %}</td>
+        <td class="num nowrap" data-label="Cap">{{ "{:,}".format(output.max_entries) if output.max_entries else "no cap" }}</td>
+        <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "never" }}</td>
+        <td data-label="Last published">{% if output.last_published_at %}<span class="nowrap">{{ output.last_published_at | when }}</span>{% else %}<span class="pill pill-off nowrap">not published yet</span><div class="sub">The next Compile writes it; its feed URL answers 404 until then.</div>{% endif %}</td>
+        <td class="actions">
+          {% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p>No Outputs configured.</p>
+  {% endif %}
+</section>
 {% endblock %}

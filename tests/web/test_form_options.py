@@ -45,7 +45,7 @@ def _select(html: str, name: str) -> list[str]:
 
 @pytest.mark.usefixtures("logged_in")
 def test_outputs_form_lists_every_kind_format_tier_and_category(client: TestClient) -> None:
-    html = client.get("/outputs").text
+    html = client.get("/outputs?create=1").text
     assert _select(html, "kind") == list(get_args(SourceKind))
     assert _select(html, "format") == list(get_args(OutputFormat))
     assert _select(html, "min_tier") == list(get_args(Tier))
@@ -56,7 +56,7 @@ def test_outputs_form_lists_every_kind_format_tier_and_category(client: TestClie
 def test_custom_source_form_lists_every_role_kind_category_and_format(
     client: TestClient,
 ) -> None:
-    html = client.get("/sources").text
+    html = client.get("/sources?add=1").text
     assert _select(html, "role") == ["blocklist", "allowlist"]
     assert _select(html, "kind") == list(get_args(SourceKind))
     assert _select(html, "category") == list(get_args(Category))

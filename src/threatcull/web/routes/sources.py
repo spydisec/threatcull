@@ -47,6 +47,8 @@ from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
 
+_PROBLEMS_FIRST = {"failed": 0, "frozen": 1}
+
 
 @router.get("/sources")
 def sources_page(
@@ -171,13 +173,26 @@ def _render_sources(
     """The Sources page, with the Catalog in use shown in its Catalog card."""
     sources = list_sources(conn)
     pairs = _pair_rows(conn, sources)
+    rows = _source_row_context(conn, sources)
+    states = rows["source_states"]
+    disabled = [source for source in sources if not source.enabled]
+    # A key form that failed on a disabled Source must not end up inside a closed fold.
+    failed_key = context.get("key_error", {}).get("source_id")
     page = {
         "sources": sources,
+        # Sources that need a look come first; the sort keeps the rest in their usual order.
+        "enabled_sources": sorted(
+            (source for source in sources if source.enabled),
+            key=lambda source: _PROBLEMS_FIRST.get(states[source.id], len(_PROBLEMS_FIRST)),
+        ),
+        "disabled_sources": disabled,
+        "open_disabled": len(disabled) == len(sources)
+        or any(source.id == failed_key for source in disabled),
         "catalog": active_catalog(web_services(request).data_dir),
         "next_fetches": _next_fetches(request),
         "pair_questions": [row for row in pairs if row.answer is None],
         "compared_pairs": [row for row in pairs if row.answer is not None],
-        **_source_row_context(conn, sources),
+        **rows,
     }
     page.update(context)
     return render(request, "sources.html", page, status_code=status_code)

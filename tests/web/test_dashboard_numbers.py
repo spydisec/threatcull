@@ -70,7 +70,7 @@ def test_a_blocked_compile_does_not_replace_the_published_numbers(
     context = build_dashboard(conn, services_of(client), utcnow())
     assert context["last_compile"].status == "blocked"
     assert context["stats"].kept("ip") == 4667
-    changes = {row.name: row for row in context["output_changes"]}
+    changes = {now.name: now for _, now in context["output_rows"]}
     assert changes["ip-medium"].count == 4667
     assert changes["ip-medium"].change == 667
     assert context["chart_data"]["day"]["ip"] == [4000, 4667]
@@ -79,17 +79,17 @@ def test_a_blocked_compile_does_not_replace_the_published_numbers(
 def test_a_not_modified_fetch_does_not_hide_the_change_before_it() -> None:
     def fetch(run_id: int, status: RunStatus, added: int) -> Run:
         counts = FetchCounts(added=added).to_json()
-        return Run(run_id, "fetch", "a", "t", "t", status, counts, None)
+        return Run(run_id, "fetch", "a", "t", f"t{run_id}", status, counts, None)
 
-    names = {"a": "Source A"}
     newest_first = [fetch(3, "not_modified", 0), fetch(2, "ok", 148), fetch(1, "ok", 9)]
-    [change] = source_changes(newest_first, names)
+    change = source_changes(newest_first)["a"]
     assert (change.status, change.added) == ("ok", 148)
+    assert change.at == "t3"  # but the Source was last fetched then, not at t2
     # Only unchanged Fetches: the newest one still shows.
-    [only] = source_changes([fetch(3, "not_modified", 0)], names)
+    only = source_changes([fetch(3, "not_modified", 0)])["a"]
     assert only.status == "not_modified"
     # A failure after the change is the news.
-    [failed] = source_changes([fetch(4, "failed", 0), fetch(2, "ok", 148)], names)
+    failed = source_changes([fetch(4, "failed", 0), fetch(2, "ok", 148)])["a"]
     assert failed.status == "failed"
 
 
