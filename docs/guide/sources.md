@@ -50,7 +50,7 @@ To suggest a Source for the Catalog, see [Suggest a Source](../CATALOG.md#sugges
 
 ## Your own Sources
 
-Add a custom Source on the **Sources** page under **Add your own list**, or on the command line.
+Add a custom Source on the **Sources** page with **Add your own list**, or on the command line.
 In Docker, put `docker exec threatcull` in front of each `threatcull` command shown here:
 
 ```bash
@@ -108,7 +108,7 @@ the custom Source a key, and ThreatCull sends it with each Fetch of that Source.
 
 ### Add a key
 
-On the **Sources** page, open **Add your own list**, then **Advanced**, and fill in **Key**:
+On the **Sources** page, click **Add your own list**, then **Advanced**, and fill in **Key**:
 
 - **Send the key as**: **Header** or **Query parameter**, whichever the publisher's documentation
   asks for.

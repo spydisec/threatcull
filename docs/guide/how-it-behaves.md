@@ -10,8 +10,8 @@ In Docker, run any `threatcull <command>` shown in these docs as
 `docker compose run --rm threatcull <command>` when it is stopped.
 
 - **Ranges:** Outputs list single IP addresses and domains. ThreatCull leaves CIDR ranges out,
-  because one range can block many unrelated hosts, and the dashboard counts them as "Ranges left
-  out". Ranges on the allowlist still cover every address inside them.
+  because one range can block many unrelated hosts, and the dashboard counts them among the
+  removed entries, for example "5 ranges left out". Ranges on the allowlist still cover every address inside them.
 - **Frozen Sources:** a blocklist Source whose list has not gained or lost an entry for 30 days
   (`frozen_after_days`) shows as **frozen** on the Sources page and the dashboard. Its entries still
   count; check the Source's URL and disable the Source if the publisher stopped updating it.
