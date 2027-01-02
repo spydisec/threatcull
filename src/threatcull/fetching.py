@@ -18,6 +18,7 @@ from typing import Literal
 from threatcull import __version__
 from threatcull.fetcher import Fetcher, FetchError, FetchResult
 from threatcull.indicators import Indicator, normalize
+from threatcull.netguard import private_addresses_allowed
 from threatcull.parsers import LINE_FORMATS, ParseError, SourceFormat, parse
 from threatcull.source_key import SourceKey, redact
 from threatcull.store.errors import PolicyError
@@ -168,7 +169,8 @@ def _fetch(
         # A 304 only refreshes the Sightings already there: when some were pruned
         # meanwhile, ask for the whole list so they come back.
         trusted = sightings_unchanged(conn, source.id)
-        with timer.stage("download"):
+        # The operator typed a custom Source's URL, so it may name their own network.
+        with timer.stage("download"), private_addresses_allowed(source.custom):
             result = fetcher(
                 source.url,
                 etag=source.etag if trusted else None,

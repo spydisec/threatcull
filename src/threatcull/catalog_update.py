@@ -20,6 +20,7 @@ from typing import BinaryIO, Literal
 from threatcull.catalog import Catalog, CatalogError, parse_catalog, shipped_catalog
 from threatcull.datadir import catalog_path
 from threatcull.fetcher import Fetcher, HttpFetcher, make_client
+from threatcull.netguard import private_addresses_allowed
 from threatcull.outputs.files import sync_directory
 from threatcull.store.db import transaction
 from threatcull.store.sources import custom_id_clashes, sync_catalog
@@ -147,7 +148,8 @@ def download_catalog(url: str = DEFAULT_CATALOG_URL, *, fetcher: Fetcher | None 
         raise CatalogError("Catalog updates download over https:// only")
     if fetcher is not None:
         return _download(fetcher, url)
-    with make_client() as client:
+    # A mirror named with ``--url`` may sit on the operator's own network.
+    with make_client() as client, private_addresses_allowed(url != DEFAULT_CATALOG_URL):
         return _download(HttpFetcher(client, max_bytes=MAX_CATALOG_BYTES, retry_delays=()), url)
 
 

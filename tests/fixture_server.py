@@ -41,6 +41,7 @@ class FixtureServer:
             def log_message(self, format: str, *args: object) -> None:
                 return
 
+        self._handler = Handler
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = int(self._httpd.server_address[1])
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
@@ -51,6 +52,10 @@ class FixtureServer:
     def stop(self) -> None:
         self._httpd.shutdown()
         self._httpd.server_close()
+
+    def keep_connections(self) -> None:
+        """Answer as HTTP/1.1, so a client may send its next request on the same connection."""
+        self._handler.protocol_version = "HTTP/1.1"
 
     def add(self, path: str, *responses: Response) -> None:
         self.routes[path] = Route(list(responses))
