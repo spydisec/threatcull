@@ -36,6 +36,8 @@ How the maintainer builds and changes ThreatCull:
    PYTHON_RUNTIME_IMAGE=python:3.15-slim .`
 5. Add or change tests in `tests/` with the code. `make test` runs the offline suite; tests
    marked `network` reach real upstream URLs and run only with `uv run pytest -m network`.
+   `make test-browser` checks the web UI in a real browser; CI runs it in Chromium, Firefox and
+   WebKit.
 6. Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user
    would notice: an emoji, a bold one-line summary, then what changed and what to do about it.
 7. Use [Conventional Commits](https://www.conventionalcommits.org/) with a subject of 72
