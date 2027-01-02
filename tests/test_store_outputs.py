@@ -9,6 +9,7 @@ from threatcull.clock import ts
 from threatcull.store.errors import AlreadyExistsError, NotFoundError
 from threatcull.store.outputs import (
     DEFAULT_OUTPUTS,
+    MAX_ENTRIES_LIMIT,
     OutputSpec,
     create_output,
     ensure_default_outputs,
@@ -18,6 +19,7 @@ from threatcull.store.outputs import (
     record_published,
     rotate_token,
     set_feed_token_hash,
+    set_max_entries,
     set_min_lists,
     update_output,
     verify_token,
@@ -167,6 +169,30 @@ def test_set_min_lists_resets_the_grouping_only_when_the_value_changes(
         set_min_lists(conn, "ip-high", 101)
     with pytest.raises(NotFoundError):
         set_min_lists(conn, "nope", 5)
+
+
+def test_set_max_entries_resets_the_grouping_only_when_the_value_changes(
+    conn: sqlite3.Connection, now: datetime
+) -> None:
+    ensure_default_outputs(conn)
+    record_published(conn, "ip-medium", 42, now=now, sources=["a"], groups={"a": "a"})
+
+    set_max_entries(conn, "ip-medium", 25_000)
+    assert get_output(conn, "ip-medium").last_groups == {"a": "a"}
+
+    set_max_entries(conn, "ip-medium", 150_000)
+    changed = get_output(conn, "ip-medium")
+    assert (changed.max_entries, changed.last_groups) == (150_000, None)
+    assert (changed.last_count, changed.last_sources) == (42, frozenset({"a"}))
+
+    set_max_entries(conn, "ip-medium", None)
+    assert get_output(conn, "ip-medium").max_entries is None
+
+    for bad in (0, MAX_ENTRIES_LIMIT + 1):
+        with pytest.raises(ValueError, match="max_entries"):
+            set_max_entries(conn, "ip-medium", bad)
+    with pytest.raises(NotFoundError):
+        set_max_entries(conn, "nope", 5)
 
 
 def test_an_overlong_name_is_refused_by_its_length_without_repeating_it() -> None:

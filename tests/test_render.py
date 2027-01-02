@@ -180,4 +180,4 @@ def test_line_refuses_a_value_with_a_line_break(fmt: OutputFormat) -> None:
 
 
 def test_csv_and_json_are_not_line_formats() -> None:
-    assert frozenset({"plain", "hosts", "adguard", "rpz"}) == LINE_FORMATS
+    assert frozenset({"plain", "plain-no-comments", "hosts", "adguard", "rpz"}) == LINE_FORMATS

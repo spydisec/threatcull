@@ -6,7 +6,7 @@ sidebar:
 ---
 
 1. On **Sources**, enable the Sources you want.
-2. On **Outputs**, open **Token and minimum** under the Output you want, for example `ip-high`
+2. On **Outputs**, open **Token and limits** under the Output you want, for example `ip-high`
    (high-confidence IPs as plain text). Tick **Confirm** and click **Rotate token**. When `serve` created the Outputs, as on a
    Docker install, it keeps their tokens out of the log, so there is no token you can read until
    you rotate one. ThreatCull shows the feed URL once, so copy it.

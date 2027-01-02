@@ -26,7 +26,7 @@ def holds(path: Path, spec: OutputSpec, value: str) -> bool:
     what a blocked Compile kept. An Output without a file holds nothing.
     """
     needle = entry_start(spec.format, value).encode()
-    carry = b""
+    carry = b"\n"  # the start of the file counts as a line break, for a file without a header
     try:
         with path.open("rb") as file:
             while chunk := file.read(_CHUNK_SIZE):

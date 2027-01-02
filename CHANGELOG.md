@@ -8,6 +8,15 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Added
+
+- **Change an Output's cap on the Outputs page.** Open **Token and limits**, the new name of **Token and
+  minimum**, and enter it under **Max entries**. The feed URL stays the same.
+- **A `plain-no-comments` format** for IP and domain Outputs: one entry per line and no comment lines,
+  for firewalls that refuse them.
+- The guide has the IP list limits of pfSense, Palo Alto and FortiGate, and how to
+  [fit an Output to them](docs/guide/outputs.md#fit-a-firewalls-limit).
+
 ### Changed
 
 - The **Enable** and **Disable** buttons on the Sources page have the size of the other row buttons.
