@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-OutputFormat = Literal["plain", "hosts", "adguard", "rpz", "csv", "json"]
+OutputFormat = Literal["plain", "plain-no-comments", "hosts", "adguard", "rpz", "csv", "json"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,8 @@ _TEXT = "text/plain; charset=utf-8"
 # 0.0.0.0 in "hosts" is the hosts-file sink address (routes nowhere), not a bind address.
 FORMATS: dict[OutputFormat, FormatSpec] = {
     "plain": FormatSpec("txt", _TEXT, "#", "{0}\n", domain_only=False),
+    # For devices that read a comment line as a bad entry.
+    "plain-no-comments": FormatSpec("txt", _TEXT, None, "{0}\n", domain_only=False),
     "hosts": FormatSpec("txt", _TEXT, "#", "0.0.0.0 {0}\n", domain_only=True),
     "adguard": FormatSpec("txt", _TEXT, "!", "||{0}^\n", domain_only=True),
     "rpz": FormatSpec("rpz", _TEXT, ";", "{0} CNAME .\n*.{0} CNAME .\n", domain_only=True),

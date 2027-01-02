@@ -26,6 +26,7 @@ from threatcull.store.outputs import (
     get_output,
     list_outputs,
     rotate_token,
+    set_max_entries,
     set_min_lists,
 )
 from threatcull.store.settings import load_settings
@@ -73,6 +74,11 @@ def _unreachable(conn: sqlite3.Connection, outputs: Sequence[OutputSpec]) -> dic
 _MIN_LISTS_ERROR = (
     f"At least N lists must be a whole number from 1 to {MAX_MIN_LISTS}. "
     "Leave it empty for no minimum."
+)
+
+_MAX_ENTRIES_ERROR = (
+    "Max entries must be a whole number, 1 or more, with at most 18 digits. "
+    "Leave it empty for no cap."
 )
 
 # The create form's message for a field OutputCreateIn refuses, in the form's own words.
@@ -145,6 +151,29 @@ def set_output_min_lists_page(
     except ValueError:
         context = _outputs_context(request, conn)
         context.update({"error": _MIN_LISTS_ERROR, "min_lists_error_name": name})
+        return render(request, "outputs.html", context, status_code=400)
+    flash(request, "Saved. It applies from the next Compile.")
+    return RedirectResponse("/outputs", status_code=303)
+
+
+@router.post("/outputs/{name}/max-entries", dependencies=[Depends(check_csrf)])
+def set_output_max_entries_page(
+    request: Request,
+    conn: Annotated[sqlite3.Connection, Depends(get_conn)],
+    user: Annotated[str, Depends(require_user)],
+    name: str,
+    max_entries: Annotated[str, Form()] = "",
+) -> Response:
+    try:
+        get_output(conn, name)
+        set_max_entries(conn, name, _optional_int(max_entries))
+    except NotFoundError as exc:
+        context = _outputs_context(request, conn)
+        context["error"] = str(exc)
+        return render(request, "outputs.html", context, status_code=404)
+    except ValueError:
+        context = _outputs_context(request, conn)
+        context.update({"error": _MAX_ENTRIES_ERROR, "max_entries_error_name": name})
         return render(request, "outputs.html", context, status_code=400)
     flash(request, "Saved. It applies from the next Compile.")
     return RedirectResponse("/outputs", status_code=303)

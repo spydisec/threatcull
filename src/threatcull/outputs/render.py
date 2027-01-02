@@ -44,6 +44,8 @@ def head(fmt: OutputFormat, ctx: RenderContext, count: int) -> str:
         # Reopen the object after "attribution" so the indicators array can be streamed.
         return json.dumps(document, indent=2).removesuffix("\n}") + ',\n  "indicators": ['
     prefix = FORMATS[fmt].comment_prefix
+    if prefix is None:
+        return ""
     lines = [f"{prefix} {line}" for line in _header(ctx, count)]
     if fmt == "rpz":
         serial = int(datetime.fromisoformat(ctx.generated_at).timestamp())
@@ -106,7 +108,8 @@ def entry(fmt: OutputFormat, item: ScoredIndicator, ctx: RenderContext, index: i
 def entry_start(fmt: OutputFormat, value: str) -> str:
     """The text that stands in a published file exactly when ``value`` has an entry there.
 
-    It starts at a line break, so neither a header line nor a longer value matches.
+    It starts at a line break, so neither a header line nor a longer value matches. A format
+    without header lines has its first entry at the start of the file, with no line break.
     """
     if fmt in LINE_FORMATS:
         return f"\n{line(fmt, value)}"

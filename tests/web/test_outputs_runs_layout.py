@@ -37,7 +37,7 @@ def outputs(conn: sqlite3.Connection) -> None:
 
 
 def _open_controls(page: str) -> list[str]:
-    """The Outputs whose "Token and minimum" fold is open."""
+    """The Outputs whose "Token and limits" fold is open."""
     return re.findall(CONTROLS + r' open>\s*<summary aria-label="[^"]* for ([^"]+)"', page)
 
 

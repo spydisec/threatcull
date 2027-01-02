@@ -8,6 +8,14 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Added
+
+- **Change an Output's cap on the Outputs page.** Open **Token and limits**, the new name of **Token and
+  minimum**, and enter it under **Max entries**. The feed URL stays the same.
+- **A `plain-no-comments` format** for IP and domain Outputs: one entry per line and no comment lines,
+  for firewalls that refuse them.
+- The guide says how to [use an Output with a firewall](docs/guide/outputs.md#use-it-with-a-firewall).
+
 ### Changed
 
 - The **Enable** and **Disable** buttons on the Sources page have the size of the other row buttons.

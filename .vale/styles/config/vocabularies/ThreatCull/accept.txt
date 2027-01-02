@@ -27,3 +27,5 @@ SBOMs
 uid
 Dependabot
 Starlette
+pfSense
+Palo

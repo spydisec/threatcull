@@ -45,29 +45,47 @@ meet both this number and the Output's lowest tier. Lists that
 [count as one](scoring.md#lists-that-count-as-one) add 1 together.
 
 When you add an Output, fill in the **In at least N lists** field. To change it later, open **Token and
-minimum** under the Output, enter it under **Minimum lists** and select **Save minimum**. Leave it empty for no minimum. The feed
-URL and Feed Token stay the same. The feed keeps serving its last file until the next Compile, and
+limits** under the Output, enter it under **Minimum lists** and select **Save minimum**. Leave it
+empty for no minimum. The feed URL and Feed Token stay the same. The feed keeps serving its last file until the next Compile, and
 that Compile skips the [shrink check](#when-a-compile-is-blocked) for this Output once.
 
 When you have fewer lists that count than an Output needs, the **Outputs** page says so. The same
 notice appears when the Output's tier is out of reach. A new install shows it until enough Sources
 have been fetched.
 
+## Use it with a firewall
+
+An IP Output in the `plain` format works with any firewall that loads a text list from a URL. Paste
+its feed URL into the firewall:
+
+- pfSense: [URL Table alias](https://docs.netgate.com/pfsense/en/latest/firewall/aliases-types.html)
+- Palo Alto: [External Dynamic List](https://docs.paloaltonetworks.com/network-security/security-policy/objects/external-dynamic-lists)
+- FortiGate: [threat feed](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/9463/threat-feeds)
+
+If your firewall refuses the comment lines at the top, use `plain-no-comments`.
+
+Firewalls limit how many addresses they load, often across all lists together. To stay under the
+limit, open **Token and limits** under the Output, set **Max entries** and select **Save cap**. The cap
+keeps the highest scores first and applies from the next Compile.
+
 ## Formats
 
 | Format | Use it for | Each entry |
 |---|---|---|
 | `plain` | IP and domain lists for firewall aliases and pfBlockerNG | `example.org` |
+| `plain-no-comments` | The same lists, for devices that refuse comment lines | `example.org` |
 | `hosts` | Pi-hole and other hosts-file blockers | `0.0.0.0 example.org` |
 | `adguard` | AdGuard Home filter syntax | `\|\|example.org^` |
 | `rpz` | Response policy zones for BIND and other RPZ-capable DNS servers | `example.org CNAME .` and `*.example.org CNAME .` |
 | `csv` | SIEMs, scripts and anything that wants structured data | one row |
 | `json` | SIEMs, scripts and anything that wants structured data | one object |
 
-`hosts`, `adguard` and `rpz` can't be used for IP Outputs. `plain`, `csv` and `json` suit both kinds.
+`hosts`, `adguard` and `rpz` can't be used for IP Outputs. The other formats suit
+both kinds.
 
-The text formats start with comment lines that name the Output, the generation time, the
-number of entries and the Sources it draws on. The `csv` and `json` formats carry the same fields
+`plain`, `hosts`, `adguard` and `rpz` start with comment lines that name the Output, the generation
+time, the number of entries and the Sources it draws on. `plain-no-comments` has the entries and
+nothing else. The `csv` and `json` formats carry the same fields
 for each entry: `indicator`, `kind`, `score`, `tier`, `sources`, `first_seen` and `last_seen`. The
 `json` document has `output`, `generated_at`, `count` and `attribution` at the top level, and an
 `indicators` array that holds one object per entry.
@@ -83,7 +101,7 @@ http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
 ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when
-you tick **Confirm** and click **Rotate token** under **Token and minimum** on the **Outputs** page, or with
+you tick **Confirm** and click **Rotate token** under **Token and limits** on the **Outputs** page, or with
 `threatcull outputs rotate-token <name>`. The first command on a new install creates the default
 Outputs. `serve`, which a Docker install starts with, keeps their tokens out of the log, so you
 rotate one before you can read it. Any other first command, such as `init` or `user create`,
@@ -106,7 +124,7 @@ The **Runs** page lists that Compile as `blocked`, with the reason, and the dash
 **Outputs not updated** note.
 
 The shrink check skips an Output once after you disable a Source that counts towards its scores,
-count lists as one, change its minimum number of lists, or upgrade to 2.10. A Catalog update that
+count lists as one, change its minimum number of lists or its cap, or upgrade to 2.10. A Catalog update that
 joins or drops lists does the same. The Stale Source check still applies.
 
 When the drop is expected, publish anyway: on **Runs**, open **Force Compile**, tick the confirm

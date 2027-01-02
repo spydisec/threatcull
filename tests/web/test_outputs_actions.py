@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -529,6 +530,91 @@ def test_changing_the_minimum_without_csrf_is_refused(
     response = client.post(f"/outputs/{SPEC.name}/min-lists", data={"min_lists": "5"})
     assert response.status_code == 403
     assert _stored(tmp_path, SPEC.name).min_lists is None
+
+
+# --- Change the cap of an existing Output ------------------------------------------
+
+
+def _set_cap(client: TestClient, csrf: str, value: str, name: str = SPEC.name) -> Response:
+    response: Response = client.post(
+        f"/outputs/{name}/max-entries", data={"csrf": csrf, "max_entries": value}
+    )
+    return response
+
+
+def test_a_lower_cap_applies_from_the_next_compile_without_blocking_it(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    token = _seed(tmp_path)
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    out_dir = tmp_path / "outputs"
+    conn = open_database(tmp_path)
+    try:
+        assert compile_outputs(conn, out_dir, now=utcnow()).counts == {SPEC.name: 10}
+        published = (out_dir / "ip-high.txt").read_bytes()
+
+        response = _set_cap(client, logged_in, "2")
+        assert response.status_code == 200
+        assert "Saved. It applies from the next Compile." in response.text
+        assert get_output(conn, SPEC.name).max_entries == 2
+        assert client.get(f"/o/{SPEC.name}", params={"token": token}).content == published
+
+        report = compile_outputs(conn, out_dir, now=utcnow())
+        assert (report.status, report.counts) == ("ok", {SPEC.name: 2})
+
+        assert _set_cap(client, logged_in, " ").status_code == 200
+        assert get_output(conn, SPEC.name).max_entries is None
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "abc", "1" * 19, "9" * 30])
+def test_a_bad_cap_is_an_inline_400_and_changes_nothing(
+    client: TestClient, logged_in: str, tmp_path: Path, value: str
+) -> None:
+    _seed(tmp_path)
+    assert _set_cap(client, logged_in, "4").status_code == 200
+    response = _set_cap(client, logged_in, value)
+    assert response.status_code == 400
+    assert "Max entries must be a whole number, 1 or more" in response.text
+    field = re.search(r'<input[^>]* name="max_entries"[^>]*autofocus>', response.text)
+    assert field
+    assert 'aria-invalid="true"' in field[0]
+    assert _stored(tmp_path, SPEC.name).max_entries == 4
+
+
+@pytest.mark.parametrize("value", ["5", "abc"])
+def test_changing_the_cap_of_an_unknown_output_is_404(
+    client: TestClient, logged_in: str, value: str
+) -> None:
+    assert _set_cap(client, logged_in, value, name="does-not-exist").status_code == 404
+
+
+def test_changing_the_cap_without_csrf_is_refused(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path)
+    before = _stored(tmp_path, SPEC.name).max_entries
+    response = client.post(f"/outputs/{SPEC.name}/max-entries", data={"max_entries": "5"})
+    assert response.status_code == 403
+    assert _stored(tmp_path, SPEC.name).max_entries == before
+
+
+def test_a_feed_without_comments_is_only_addresses(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed_lists(tmp_path, ["a", "b", "c"])
+    conn = open_database(tmp_path)
+    try:
+        spec = replace(SPEC, name="firewall", format="plain-no-comments")
+        token = create_output(conn, spec)
+        compile_outputs(conn, tmp_path / "outputs", now=utcnow())
+    finally:
+        conn.close()
+    feed = client.get(f"/o/firewall/{token}")
+    assert feed.headers["content-type"] == "text/plain; charset=utf-8"
+    assert sorted(feed.text.splitlines()) == sorted(f"45.9.20.{i}" for i in range(1, 11))
+    assert feed.text.endswith("\n")
 
 
 UNREACHABLE = "Needs 3 lists; you have 2 that count, so the next Compile leaves this Output empty."

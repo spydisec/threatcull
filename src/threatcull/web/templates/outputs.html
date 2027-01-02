@@ -106,8 +106,9 @@
           <div class="sub mono feed-url">{{ feed_url(base_url, output.name, "<feed-token>") }}</div>
           {%- if output.name in unreachable %}<div class="sub sub-warn">{{ unreachable[output.name] }}</div>{% endif %}
           {% set bad_minimum = min_lists_error_name is defined and min_lists_error_name == output.name %}
-          <details class="advanced output-controls"{% if bad_minimum or (rotate_error_name is defined and rotate_error_name == output.name) %} open{% endif %}>
-            <summary aria-label="Token and minimum for {{ output.name }}">Token and minimum</summary>
+          {% set bad_cap = max_entries_error_name is defined and max_entries_error_name == output.name %}
+          <details class="advanced output-controls"{% if bad_minimum or bad_cap or (rotate_error_name is defined and rotate_error_name == output.name) %} open{% endif %}>
+            <summary aria-label="Token and limits for {{ output.name }}">Token and limits</summary>
             <div class="control-pair">
               <fieldset>
                 <legend>Feed token</legend>
@@ -125,6 +126,15 @@
                   {{ csrf_input() }}
                   <input type="number" name="min_lists" min="1" max="100" value="{{ output.min_lists or "" }}" placeholder="any" aria-label="Min lists for {{ output.name }}"{% if bad_minimum %} aria-invalid="true" aria-describedby="outputs-error" autofocus{% endif %}>
                   <button type="submit" class="btn-secondary btn-small" aria-label="Save minimum for {{ output.name }}">Save minimum</button>
+                </form>
+              </fieldset>
+              <fieldset>
+                <legend>Max entries</legend>
+                <p class="hint">Keep the highest scores up to this number. Leave it empty for no cap.</p>
+                <form class="row max-entries" method="post" action="/outputs/{{ output.name }}/max-entries">
+                  {{ csrf_input() }}
+                  <input type="number" name="max_entries" min="1" value="{{ output.max_entries or "" }}" placeholder="no cap" aria-label="Max entries for {{ output.name }}"{% if bad_cap %} aria-invalid="true" aria-describedby="outputs-error" autofocus{% endif %}>
+                  <button type="submit" class="btn-secondary btn-small" aria-label="Save cap for {{ output.name }}">Save cap</button>
                 </form>
               </fieldset>
             </div>

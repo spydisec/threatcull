@@ -72,6 +72,8 @@ class OutputSpec:
             raise ValueError("an Output needs at least one category")
         if self.max_entries is not None and self.max_entries < 1:
             raise ValueError("Output max_entries must be positive")
+        if self.max_entries is not None and self.max_entries > MAX_ENTRIES_LIMIT:
+            raise ValueError("Output max_entries must have at most 18 digits")
         if self.min_lists is not None and not 1 <= self.min_lists <= MAX_MIN_LISTS:
             raise ValueError(f"Output min_lists must be 1 to {MAX_MIN_LISTS}")
 
@@ -237,6 +239,22 @@ def set_min_lists(conn: sqlite3.Connection, name: str, min_lists: int | None) ->
     conn.execute(
         "UPDATE outputs SET min_lists = ?, last_groups = NULL WHERE name = ?",
         (changed.min_lists, name),
+    )
+
+
+def set_max_entries(conn: sqlite3.Connection, name: str, max_entries: int | None) -> None:
+    """Change the named Output's cap; None removes it.
+
+    Like ``set_min_lists``, it applies from the next Compile, which skips the shrink check
+    for this Output once when the value changed.
+    """
+    current = get_output(conn, name)
+    if max_entries == current.max_entries:
+        return
+    changed = replace(current, max_entries=max_entries)  # OutputSpec checks the range
+    conn.execute(
+        "UPDATE outputs SET max_entries = ?, last_groups = NULL WHERE name = ?",
+        (changed.max_entries, name),
     )
 
 

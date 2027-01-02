@@ -194,7 +194,7 @@ http://<server-ip>:6969/o/<name>/<feed-token>
 http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
-Get the token by clicking **Rotate token** under **Token and minimum** on **Outputs**, or with the rotate endpoint above.
+Get the token by clicking **Rotate token** under **Token and limits** on **Outputs**, or with the rotate endpoint above.
 ThreatCull shows it once.
 
 - `GET` returns the file. `HEAD` returns only its headers.
