@@ -92,7 +92,9 @@ def test_a_fetch_shows_its_changes_and_folds_its_timings(
     assert "<strong>Source A</strong>" in history
     assert '+412 <div class="sub">' in history  # and no "-0" after it
     assert "1,204 valid, 4 invalid" in history
-    assert re.search(r"<details[^>]*> <summary>[^<]+</summary> <ul[^>]*><li>download 2", history)
+    assert re.search(
+        r"<details[^>]*> <summary[^>]*>[^<]+</summary> <ul[^>]*><li>download 2", history
+    )
 
 
 def test_a_fetch_without_changes_says_so(
@@ -110,7 +112,7 @@ def test_a_compile_folds_its_counts_and_keeps_its_error_visible(
     finish_run(conn, run_id, "blocked", now=utcnow(), counts=counts, error="two would shrink")
     history = _history(client)
     assert "<strong>All Outputs</strong>" in history
-    fold = history[history.index("<summary>2 Outputs</summary>") :]
+    fold = history[history.index(">2 Outputs</summary>") :]
     assert fold.index("1,200") < fold.index("home_hits") < fold.index("</details>")
     assert fold.index("</details>") < fold.index("two would shrink")
 

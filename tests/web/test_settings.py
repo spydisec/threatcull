@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
@@ -294,3 +295,24 @@ def test_saving_needs_a_login(client: TestClient, admin: str, tmp_path: Path) ->
     assert response.status_code == 303
     assert response.headers["location"] == "/login"
     assert _stored(tmp_path) == Settings()
+
+
+@pytest.mark.parametrize(
+    ("changes", "marked"),
+    [
+        ({"tier_medium": "3", "tier_high": "3"}, ["tier_high", "tier_medium"]),
+        (
+            {"active_window_days": "30", "retention_days": "10"},
+            ["active_window_days", "retention_days"],
+        ),
+        ({"max_shrink": "0"}, ["max_shrink", "max_stale_ratio"]),
+        ({"tier_high": "101"}, ["tier_high"]),
+    ],
+)
+def test_an_error_about_two_fields_marks_both(
+    client: TestClient, logged_in: str, changes: dict[str, str], marked: list[str]
+) -> None:
+    response = _post(client, logged_in, **changes)
+    fields = re.findall(r'<input type="number" name="(\w+)"([^>]*)>', response.text)
+    assert sorted(name for name, rest in fields if 'aria-invalid="true"' in rest) == marked
+    assert sum("autofocus" in rest for _, rest in fields) == 1

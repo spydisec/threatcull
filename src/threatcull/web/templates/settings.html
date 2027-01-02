@@ -12,7 +12,7 @@
 {# At the top of the page, where the reveal card and the flash message also show: the
    API tokens card sits below the fold. #}
 {% if api_token_error is defined and api_token_error %}
-<p class="error" role="alert">{{ api_token_error }}</p>
+<p class="error" id="api-token-error" role="alert">{{ api_token_error }}</p>
 {% endif %}
 
 {% if revealed_api_token is defined and revealed_api_token %}
@@ -37,8 +37,8 @@
   {% endif %}
   {% macro number_field(name, label, help, low, high) %}
     <label>{{ label }}
-      {% set invalid = pipeline_error_field is defined and pipeline_error_field == name %}
-      <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required{% if invalid %} aria-invalid="true" aria-describedby="pipeline-error" autofocus{% endif %}>
+      {% set invalid = pipeline_error_fields is defined and name in pipeline_error_fields %}
+      <input type="number" name="{{ name }}" value="{{ pipeline_form[name] }}" min="{{ low }}" max="{{ high }}" step="1" required{% if invalid %} aria-invalid="true" aria-describedby="pipeline-error"{% if name == pipeline_error_fields[0] %} autofocus{% endif %}{% endif %}>
       {# What the page showed: the route saves only the fields whose value differs. #}
       <input type="hidden" name="orig_{{ name }}" value="{{ pipeline_orig[name] }}">
       <span>{{ help }}</span>
@@ -111,7 +111,7 @@
     {{ csrf_input() }}
     <label><span>Name, for example <code>monitoring</code></span>
       <input type="text" name="name" required maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}"
-        title="1-64 characters of A-Z, a-z, 0-9, '_', '.' or '-'" autocomplete="off">
+        title="1-64 characters of A-Z, a-z, 0-9, '_', '.' or '-'" autocomplete="off"{% if api_token_name is defined %} value="{{ api_token_name }}" aria-invalid="true" aria-describedby="api-token-error"{% endif %}>
     </label>
     <button type="submit" class="btn-secondary">Create token</button>
   </form>

@@ -167,3 +167,15 @@ def test_set_min_lists_resets_the_grouping_only_when_the_value_changes(
         set_min_lists(conn, "ip-high", 101)
     with pytest.raises(NotFoundError):
         set_min_lists(conn, "nope", 5)
+
+
+def test_an_overlong_name_is_refused_by_its_length_without_repeating_it() -> None:
+    OutputSpec("a" * 63, "ip", frozenset({"malicious"}), "medium", 10, "plain")
+    with pytest.raises(ValueError, match=r"^Output name has 64 characters, the limit is 63$"):
+        OutputSpec("a" * 64, "ip", frozenset({"malicious"}), "medium", 10, "plain")
+
+
+@pytest.mark.parametrize("name", ["Upper", "-dash", "with space", ""])
+def test_a_wrong_name_says_what_is_allowed(name: str) -> None:
+    with pytest.raises(ValueError, match="lowercase letters, digits and dashes, and start with"):
+        OutputSpec(name, "ip", frozenset({"malicious"}), "medium", 10, "plain")

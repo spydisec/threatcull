@@ -30,7 +30,8 @@ OUTPUT_INDICATOR_KINDS: dict[str, tuple[IndicatorKind, ...]] = {
 # Public so callers that must validate a name before it becomes an OutputSpec
 # (e.g. the web layer's /o/{name} route, before it ever touches the
 # database) can reuse this exact pattern instead of duplicating it.
-NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+NAME_LENGTH = 63
+NAME_PATTERN = re.compile(rf"^[a-z0-9][a-z0-9-]{{0,{NAME_LENGTH - 1}}}$")
 _IP_CATEGORIES = frozenset({"malicious", "c2", "scanner"})
 MAX_MIN_LISTS = 100
 MAX_ENTRIES_LIMIT = 10**18 - 1  # 18 digits: SQLite stores whole numbers up to 19
@@ -57,7 +58,14 @@ class OutputSpec:
 
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
-            raise ValueError(f"Output name {self.name!r} must be lowercase letters, digits, dashes")
+            if len(self.name) > NAME_LENGTH:  # too long to repeat in the message
+                raise ValueError(
+                    f"Output name has {len(self.name)} characters, the limit is {NAME_LENGTH}"
+                )
+            raise ValueError(
+                f"Output name {self.name!r} must be lowercase letters, digits and dashes, "
+                "and start with a letter or digit"
+            )
         if self.kind == "ip" and FORMATS[self.format].domain_only:
             raise ValueError(f"Output format {self.format} only suits domain Outputs")
         if not self.categories:

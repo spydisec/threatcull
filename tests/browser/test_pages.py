@@ -165,3 +165,32 @@ def test_dashboard_shows_a_finished_run_without_a_reload(new_page: NewPage) -> N
     expect(old).to_have_count(0)
     expect(page.locator("#dashboard-body")).to_have_count(1)
     assert page.evaluate("window.samePage") is True
+
+
+def test_an_open_run_stays_open_when_a_new_run_arrives(new_page: NewPage) -> None:
+    page = new_page()
+    page.goto("/runs")
+    summary = page.locator("summary[id^=run-][id$=-outputs]").first
+    summary.click()
+    kept = f"details:has(> #{summary.get_attribute('id')})"
+    page.evaluate("document.getElementById('runs-history').dataset.old = 'yes'")
+    page.evaluate("htmx.trigger(document.body, 'run-finished')")
+    expect(page.locator("#runs-history[data-old]")).to_have_count(0)
+    expect(page.locator(kept)).to_have_attribute("open", "")
+    expect(page.locator("#runs-history details[open]")).to_have_count(1)
+
+
+def test_a_mistake_in_a_folded_field_opens_the_fold(new_page: NewPage) -> None:
+    page = new_page()
+    page.goto("/sources?add=1")
+    column = page.locator("input[name=csv_column]")
+    column.evaluate("field => { field.value = '-1'; }")
+    form = page.locator("form", has=column)
+    for field in form.locator("input[required]:visible").all():
+        field.fill(
+            "https://lists.example/a.txt" if "url" in str(field.get_attribute("name")) else "A"
+        )
+    expect(column).to_be_hidden()
+    form.get_by_role("button", name="Add and enable").click()
+    expect(column).to_be_visible()
+    expect(column).to_be_focused()
