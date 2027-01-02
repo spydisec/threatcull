@@ -39,7 +39,7 @@ How the maintainer builds and changes ThreatCull:
    `make test-browser` checks the web UI in a real browser; CI runs it in Chromium, Firefox and
    WebKit.
 6. Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user
-   would notice: an emoji, a bold one-line summary, then what changed and what to do about it.
+   would notice: a bold one-line summary, then what changed and what to do about it.
 7. Use [Conventional Commits](https://www.conventionalcommits.org/) with a subject of 72
    characters or less, for example `fix(outputs): keep the header on an empty Output`.
 
