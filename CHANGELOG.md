@@ -14,8 +14,7 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
   minimum**, and enter it under **Max entries**. The feed URL stays the same.
 - **A `plain-no-comments` format** for IP and domain Outputs: one entry per line and no comment lines,
   for firewalls that refuse them.
-- The guide has the IP list limits of pfSense, Palo Alto and FortiGate, and how to
-  [fit an Output to them](docs/guide/outputs.md#fit-a-firewalls-limit).
+- The guide says how to [use an Output with a firewall](docs/guide/outputs.md#use-it-with-a-firewall).
 
 ### Changed
 

@@ -53,33 +53,20 @@ When you have fewer lists that count than an Output needs, the **Outputs** page 
 notice appears when the Output's tier is out of reach. A new install shows it until enough Sources
 have been fetched.
 
-## Fit a firewall's limit
+## Use it with a firewall
 
-Firewalls load a text list of IP addresses from a URL. Palo Alto calls it an External Dynamic List,
-FortiGate a threat feed and pfSense a URL Table alias. An IP Output in the `plain` or
-`plain-no-comments` format is such a list, and its feed URL goes into the firewall.
+An IP Output in the `plain` format works with any firewall that loads a text list from a URL. Paste
+its feed URL into the firewall:
 
-Each firewall has a limit on IP addresses. It covers **all lists together**, so a second list does not
-add room:
+- pfSense: [URL Table alias](https://docs.netgate.com/pfsense/en/latest/firewall/aliases-types.html)
+- Palo Alto: [External Dynamic List](https://docs.paloaltonetworks.com/network-security/security-policy/objects/external-dynamic-lists)
+- FortiGate: [threat feed](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/9463/threat-feeds)
 
-| Firewall | IP addresses in all lists together | Above the limit |
-|---|---|---|
-| pfSense | about 200,000: half of [Firewall Maximum Table Entries](https://docs.netgate.com/pfsense/en/latest/config/advanced-firewall-nat.html), which is 400,000 by default and can be raised if the firewall has the memory | the firewall rules can fail to load |
-| Palo Alto | 50,000 to 300,000, by [model and PAN-OS version](https://docs.paloaltonetworks.com/network-security/security-policy/objects/external-dynamic-lists) | it skips the rest |
-| FortiGate, FortiOS 7.4.4 and later | 300,000 entry-level, 1,000,000 mid-range, 5,000,000 high-end ([threat feeds](https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/9463/threat-feeds)) | it cuts off the rest |
+If your firewall refuses the comment lines at the top, use `plain-no-comments`.
 
-Vendors change these numbers, so check the page for your model and version.
-
-To fill the room you have with the strongest entries, use one Output with the lowest tier `medium` and
-a cap below the limit. The cap keeps the highest scores first, then the most recently seen, so the
-list holds every high IP address before the first medium one. Leave room for the firewall's other
-lists: 150,000 suits a pfSense with default settings, and 45,000 a Palo Alto with a limit of 50,000.
-
-To change the cap of an Output, open **Token and limits** under it, enter the number under **Max
-entries** and select **Save cap**. Leave it empty for no cap. The feed URL and Feed Token stay the
-same, and the new cap applies from the next Compile.
-
-pfSense fetches a URL Table alias once a day at most.
+Firewalls limit how many addresses they load, often across all lists together. To stay under the
+limit, open **Token and limits** under the Output, set **Max entries** and select **Save cap**. The cap
+keeps the highest scores first and applies from the next Compile.
 
 ## Formats
 
