@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from pathlib import Path
@@ -100,6 +101,10 @@ def test_create_rejects_an_invalid_name(
 
     assert response.status_code == 400
     assert "must be 1-64 characters" in response.text
+    field = re.search(r'<input type="text" name="name"[^>]*>', response.text)
+    assert field is not None
+    assert f'value="{html.escape(name.strip())}"' in field[0]  # kept, to correct it
+    assert 'aria-describedby="api-token-error"' in field[0]
     assert _REVEALED.search(response.text) is None
     assert _tokens(tmp_path) == []
 

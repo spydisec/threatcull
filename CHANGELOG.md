@@ -8,6 +8,19 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Changed
+
+- 🎛️ The **Enable** and **Disable** buttons on the Sources page have the size of the other row buttons.
+- 🔵 A Run in progress and **my network** entries show in blue. Amber now means something needs a look.
+
+### Fixed
+
+- 📂 An opened entry in the Runs history stays open when a Run finishes.
+- 👉 **Add and enable** opens **Advanced** when a field in there has a mistake, so you see what to fix.
+- 🔢 A Pipeline settings error about two fields marks both.
+- 🏷️ Too long an Output name gets a short message with the limit, and a refused API token name stays
+  in its field.
+
 ## [2.11.1] - 2027-01-02
 
 Follow-ups to the new web UI. The upgrade needs no action from you.

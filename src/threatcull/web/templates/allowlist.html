@@ -60,7 +60,7 @@
     <tbody>
       {% for entry in operator_entries %}
       <tr data-state="{{ 'mine' if entry.mine else '' }}">
-        <td><span class="mono">{{ entry.value }}</span>{% if entry.mine %} <span class="pill pill-warn" title="Alerts you when a Source lists it">my network</span>{% endif %}</td>
+        <td><span class="mono">{{ entry.value }}</span>{% if entry.mine %} <span class="pill pill-info" title="Alerts you when a Source lists it">my network</span>{% endif %}</td>
         <td data-label="Kind">{{ entry.kind }}</td>
         <td data-label="Note">{{ entry.note }}</td>
         <td class="actions">

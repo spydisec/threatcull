@@ -182,6 +182,7 @@ details.danger > summary { color: var(--bad); }
 .badge, .pill { display: inline-block; padding: 0.0625rem 0.4375rem; color: var(--muted); font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; background: var(--surface-2); border-radius: 4px; }
 .badge { margin-right: 0.25rem; }
 .pill-ok { color: var(--ok); background: var(--ok-bg); }
+.pill-info { color: var(--accent-hover); background: var(--selected); }
 .pill-warn { color: var(--warn); background: var(--warn-bg); }
 .pill-bad { color: var(--bad); background: var(--bad-bg); }
 .kvs { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
@@ -398,13 +399,6 @@ progress::-moz-progress-bar { background: var(--accent); }
 .switch label:last-of-type { border-left: 0; border-radius: 0 6px 6px 0; }
 .switch input:checked + label { color: var(--fg); font-weight: 600; background: var(--selected); }
 .switch input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* htmx request indicator (we disable htmx's own injected <style> via
-   includeIndicatorStyles: false in the htmx-config meta tag, since an
-   inline <style> would be blocked by our CSP). Mirrors htmx's defaults. */
-.htmx-indicator { opacity: 0; transition: opacity 200ms ease-in; }
-.htmx-request .htmx-indicator { opacity: 1; }
-.htmx-request.htmx-indicator { opacity: 1; }
 
 /* ---- Narrower screens ---- */
 @media (max-width: 75rem) {

@@ -94,7 +94,7 @@
           {% if not run.finished_at %}running
           {% elif run.timings %}
           <details class="advanced">
-            <summary>{{ run.duration_seconds | duration }}</summary>
+            <summary id="run-{{ run.id }}-took">{{ run.duration_seconds | duration }}</summary>
             <ul class="run-timings">{% for stage, seconds in run.timings.items() %}<li>{{ stage }} {{ seconds | duration }}</li>{% endfor %}</ul>
           </details>
           {% else %}{{ run.duration_seconds | duration }}{% endif %}
@@ -104,7 +104,7 @@
           {% elif run.type == "compile" and run.compile_counts.outputs %}
           <details class="advanced">
             {% set published = run.compile_counts.outputs | length %}
-            <summary>{{ published }} Output{{ "" if published == 1 else "s" }}</summary>
+            <summary id="run-{{ run.id }}-outputs">{{ published }} Output{{ "" if published == 1 else "s" }}</summary>
             {{ counts(run.counts_json()) }}
           </details>
           {% elif run.type == "compile" %}{{ counts(run.counts_json()) }}
