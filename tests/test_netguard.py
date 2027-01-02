@@ -141,6 +141,32 @@ def test_only_your_own_list_may_use_a_private_address(
     assert _get("http://nas.lan/list", own=True) == LIST.decode()
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "10.0.0.5",
+        "172.16.4.2",
+        "192.168.1.20",
+        "127.0.0.1",
+        "fd12:3456::5",
+        "100.101.102.103",  # Tailscale
+        "fd7a:115c:a1e0::5",  # Tailscale over IPv6
+    ],
+)
+def test_your_own_list_may_sit_on_a_lan_or_tailscale_address(
+    connected: list[str],
+    fixture_server: FixtureServer,
+    monkeypatch: pytest.MonkeyPatch,
+    address: str,
+) -> None:
+    monkeypatch.setitem(HOSTS, "box.example", [address])
+    fixture_server.add("/list", (200, LIST, {}))
+    with pytest.raises(FetchError, match="private address"):
+        _get("http://box.example/list")
+    assert _get("http://box.example/list", own=True) == LIST.decode()
+    assert connected == [address]
+
+
 def test_an_internal_server_may_redirect_to_another(
     connected: list[str], fixture_server: FixtureServer
 ) -> None:

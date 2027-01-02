@@ -66,7 +66,8 @@ ThreatCull downloads lists from inside your network, so it checks the address of
 redirects included:
 
 - A Catalog list can't use a private address, such as your router's.
-- A list you add yourself can, and one internal server may redirect to another.
+- A list you add yourself can, for example on your LAN or Tailscale, and one internal server may
+  redirect to another.
 - A redirect from a public site to another public site works. One to a private address is refused.
 - Link-local addresses, which cloud providers use for credentials (`169.254.169.254`), are refused
   for every list.
