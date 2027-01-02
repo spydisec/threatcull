@@ -30,7 +30,7 @@ from threatcull.store.outputs import (
     get_output,
     verify_token,
 )
-from threatcull.web.deps import get_conn, require_user
+from threatcull.web.deps import current_user, get_conn
 from threatcull.web.feed_urls import FEED_PREFIX, PATH_TOKEN_ROUTE, QUERY_TOKEN_ROUTE
 from threatcull.web.services import web_services
 
@@ -252,14 +252,27 @@ def install_feed_token_redaction() -> None:
         logger.addFilter(FeedTokenAccessFilter())
 
 
+_DOWNLOAD_NEEDS_LOGIN = (
+    "This is the Download link of the web UI and needs a login. "
+    "For a device, use the Output's feed URL from the Outputs page.\n"
+)
+
+
 @router.get("/outputs/{name}/download")
 def download_output(
     request: Request,
     name: str,
     conn: Annotated[sqlite3.Connection, Depends(get_conn)],
-    user: Annotated[str, Depends(require_user)],
 ) -> Response:
-    """A logged-in operator downloads an Output's file, no Feed Token needed."""
+    """A logged-in operator downloads an Output's file, no Feed Token needed.
+
+    Logged out it answers in plain text, the same for every name: the usual redirect to
+    the login page would give a device with this link an HTML page as its list.
+    """
+    if current_user(request, conn) is None:
+        return PlainTextResponse(
+            _DOWNLOAD_NEEDS_LOGIN, status_code=401, headers={"Cache-Control": "no-store"}
+        )
     spec = _lookup_spec(conn, name)
     if spec is None:
         return _not_found()

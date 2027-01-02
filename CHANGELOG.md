@@ -23,6 +23,8 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ### Fixed
 
+- A device given an Output's **Download** link gets a message that says to use the feed URL, where it got
+  the login page.
 - An opened entry in the Runs history stays open when a Run finishes.
 - **Add and enable** opens **Advanced** when a field in there has a mistake, so you see what to fix.
 - A Pipeline settings error about two fields marks both.
