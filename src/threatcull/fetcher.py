@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlparse
 
 import httpx
 
-from threatcull import __version__
+from threatcull import __version__, netguard
 from threatcull.source_key import KeyLeakError, SourceKey, apply_to, origin, redact
 
 USER_AGENT = f"ThreatCull/{__version__} (+https://github.com/spydisec/threatcull)"
@@ -203,15 +203,20 @@ def make_client(
 ) -> httpx.Client:
     """The httpx.Client for ThreatCull's downloads: it sends the ThreatCull User-Agent.
 
-    By default it follows redirects and waits ``DEFAULT_TIMEOUT`` seconds. The
+    By default it follows redirects and waits ``DEFAULT_TIMEOUT`` seconds. It refuses
+    private addresses (see ``netguard``) unless it gets a ``transport`` of its own. The
     caller closes it.
     """
-    return httpx.Client(
+    client = httpx.Client(
         timeout=timeout,
         follow_redirects=follow_redirects,
         headers={"User-Agent": USER_AGENT},
         transport=transport,
+        limits=netguard.LIMITS,
     )
+    if transport is None:
+        netguard.guard(client)
+    return client
 
 
 class Fetcher(Protocol):
@@ -304,10 +309,13 @@ class HttpFetcher:
 
     def _get(self, url: str, headers: dict[str, str], key: SourceKey | None) -> FetchResult:
         try:
-            if key is not None:
-                return self._get_keyed(url, headers, key)
-            with self._client.stream("GET", url, headers=headers) as response:
-                return self._read(url, response)
+            with netguard.download():
+                if key is not None:
+                    return self._get_keyed(url, headers, key)
+                with self._client.stream("GET", url, headers=headers) as response:
+                    return self._read(url, response)
+        except netguard.RefusedAddressError as exc:
+            raise FetchError(f"Refused {url}: {exc}") from exc
         except httpx.TransportError as exc:
             raise _RetryableError(f"{type(exc).__name__} fetching {url}: {exc}") from exc
         except httpx.RequestError as exc:

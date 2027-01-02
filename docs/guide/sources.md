@@ -64,7 +64,8 @@ Source counts separately in the score until you count it as one with another lis
 Add `--allowlist` to make it an allowlist Source, and `--category` to file a blocklist under
 another category (the default is `malicious`).
 
-The URL starts with `https://`, `http://` or `file://`.
+The URL starts with `https://`, `http://` or `file://`. It may name a server on your own network; see
+[Addresses a list can reach](security.md#addresses-a-list-can-reach).
 
 ### Local files
 

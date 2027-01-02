@@ -29,6 +29,12 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 - Too long an Output name gets a short message with the limit, and a refused API token name stays
   in its field.
 
+### Security
+
+- **A Catalog list can't reach private addresses,** and a public site can't redirect ThreatCull to one.
+  Lists you add yourself may still name a server on your own network. See
+  [Addresses a list can reach](docs/guide/security.md#addresses-a-list-can-reach).
+
 ## [2.11.1] - 2027-01-02
 
 Follow-ups to the new web UI. The upgrade needs no action from you.

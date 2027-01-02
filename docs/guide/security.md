@@ -60,4 +60,21 @@ table of its own. What protects it:
 
 Rotate a key at the publisher if a copy of the volume or a full backup leaves your control.
 
+## Addresses a list can reach
+
+ThreatCull downloads lists from inside your network, so it checks the address of each connection,
+redirects included:
+
+- A Catalog list can't use a private address, such as your router's.
+- A list you add yourself can, and one internal server may redirect to another.
+- A redirect from a public site to another public site works. One to a private address is refused.
+- Link-local addresses, which cloud providers use for credentials (`169.254.169.254`), are refused
+  for every list.
+
+A refused list shows as failed with the reason and keeps its previous entries.
+
+Two cases fall outside the check. When `HTTP_PROXY` or `HTTPS_PROXY` is set, the proxy looks up the
+address. And a list you add by name follows that name, so if its owner points the name at a private
+address, ThreatCull connects there.
+
 To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
