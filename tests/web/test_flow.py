@@ -118,3 +118,27 @@ def test_ribbons_fill_the_middle_bar_and_small_flows_stay_visible() -> None:
 
 def test_nothing_listed_draws_no_picture() -> None:
     assert flow(CompileStats(0, 0, 0, 0, 0), {}) is None
+
+
+def test_bars_are_to_scale_and_the_smallest_stay_visible() -> None:
+    picture = flow(
+        replace(
+            STATS,
+            sources={**STATS.sources, "ips": SourceShare(199, 1), "more-ips": SourceShare(1, 1)},
+        ),
+        KINDS,
+    )
+    assert picture is not None
+    assert [n.percent for n in picture.inputs] == pytest.approx([80, 20])
+    assert picture.results[-1].percent == pytest.approx(100 * picture.results[-1].value / 1000)
+    small = flow(
+        replace(STATS, sources={"ads": SourceShare(999, 1), "ips": SourceShare(1, 1)}), KINDS
+    )
+    assert small is not None
+    assert small.inputs[-1].percent == 2
+
+
+def test_a_source_that_changed_kind_keeps_the_kind_it_had_in_that_compile() -> None:
+    picture = flow(replace(STATS, source_kinds=KINDS), {**KINDS, "ads": "ip"})
+    assert picture is not None
+    assert [n.label for n in picture.inputs] == ["from 1 domain list", "from 2 IP lists"]

@@ -57,6 +57,21 @@ def test_failed_then_frozen_sources_lead_the_enabled_ones(
     assert _rows(client.get("/sources").text) == ["dd", "cc", "aa", "bb"]
 
 
+def test_a_stale_source_is_marked_and_comes_before_the_frozen_ones(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    _seed(tmp_path, ("aa", "bb", "cc"))
+    now, old = utcnow(), ts(utcnow() - timedelta(days=400))
+    _run(tmp_path, "UPDATE sources SET last_success_at = ?, last_changed_at = ?", ts(now), ts(now))
+    _run(tmp_path, "UPDATE sources SET last_changed_at = ? WHERE id = 'bb'", old)
+    _run(tmp_path, "UPDATE sources SET last_success_at = ? WHERE id = 'cc'", old)
+    page = client.get("/sources").text
+    assert _rows(page) == ["cc", "bb", "aa"]
+    assert '<span class="pill pill-warn">Stale</span>' in page
+    assert 'data-state="enabled stale blocklist"' in page
+    assert '<option value="stale">Stale</option>' in page
+
+
 def test_disabled_sources_start_folded_under_their_count(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:

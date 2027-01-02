@@ -8,6 +8,20 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+### Changed
+
+- 📏 **The dashboard's bars on phones and narrow windows are to scale.** Only the smallest ones are
+  drawn wider, so you can still see them.
+
+### Fixed
+
+- ⏳ **The Sources page marks a Stale Source,** as the dashboard does, where it said "ok". You can also
+  filter the table by Stale.
+- 📈 A trend with one number shows it as a dot.
+- 🧾 A CSV feed keeps each entry on one line, also when a Source's name has a line break.
+- 🔀 The dashboard's picture keeps the right kind for a list that changed its kind since the last
+  Compile.
+
 ## [2.11.0] - 2027-01-02
 
 A new look for the web UI. Your data, settings, feed URLs, API and command line stay the same, and

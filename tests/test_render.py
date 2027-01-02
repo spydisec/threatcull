@@ -145,6 +145,14 @@ def test_csv_quotes_like_the_csv_module() -> None:
     assert render("csv", [odd], ctx).splitlines(keepends=True)[1] == buffer.getvalue()
 
 
+def test_csv_keeps_an_entry_on_one_line_when_a_source_name_has_a_line_break() -> None:
+    odd = replace(ITEMS[1], source_ids=("src-x",))
+    ctx = replace(CTX, source_names={"src-x": "First\n45.9.20.1,ip"})
+    lines = render("csv", [odd], ctx).splitlines()
+    assert len(lines) == 2
+    assert '"First 45.9.20.1,ip"' in lines[1]
+
+
 @pytest.mark.parametrize("fmt", ["plain", "hosts", "adguard", "rpz"])
 def test_a_value_with_a_line_break_is_never_written(fmt: OutputFormat) -> None:
     item = ITEMS[0].__class__(
