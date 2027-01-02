@@ -32,7 +32,7 @@ sources ──> drop duplicates, private ranges, your allowlist ──> score by
 
 A short tour of the web UI:
 
-https://github.com/user-attachments/assets/d78a93ce-2fdb-4fbf-9664-20ed0162c54a
+https://github.com/user-attachments/assets/beb5afff-a7d4-47e2-8672-a4d047540bfe
 
 <table>
   <tr>
