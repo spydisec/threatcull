@@ -8,6 +8,8 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.11.0] - 2027-01-02
+
 A new look for the web UI. Your data, settings, feed URLs, API and command line stay the same, and
 there is nothing to do after the upgrade.
 
@@ -25,6 +27,7 @@ there is nothing to do after the upgrade.
   without opening anything. A list that did not change reads "unchanged"; the API still returns
   `not_modified`.
 - ⚙️ **Settings groups the pipeline values** into Scoring and Safety.
+- 📦 Updated Python base images, with security fixes for SQLite, and updated dependencies.
 
 ### Fixed
 
@@ -962,7 +965,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.10.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/spydisec/threatcull/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/spydisec/threatcull/compare/v2.10.0...v2.10.1
 [2.10.0]: https://github.com/spydisec/threatcull/compare/v2.9.3...v2.10.0
 [2.9.3]: https://github.com/spydisec/threatcull/compare/v2.9.2...v2.9.3
