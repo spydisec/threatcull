@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, get_args
 
@@ -15,7 +17,7 @@ from markupsafe import Markup
 from starlette.responses import HTMLResponse, Response
 
 from threatcull.catalog import Category, SourceRole
-from threatcull.clock import local, utcnow
+from threatcull.clock import local, ts, utcnow
 from threatcull.indicators import SourceKind
 from threatcull.lookup import LOOKUP_MAX_LENGTH
 from threatcull.outputs.formats import OutputFormat
@@ -29,6 +31,18 @@ from threatcull.web.session import csrf_token, pop_flash, pop_flash_tone, sessio
 
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
+
+
+@cache
+def static_url(name: str) -> str:
+    """The address of a static file, changing with its content.
+
+    Browsers keep static files without asking again, so after an upgrade a fixed address
+    would show new pages with the old styles.
+    """
+    digest = hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()
+    return f"/static/{name}?v={digest[:12]}"
+
 
 _env = jinja2.Environment(
     loader=jinja2.FileSystemLoader(WEB_DIR / "templates"),
@@ -48,6 +62,21 @@ def _when(value: str | None, missing: str = "never") -> Markup:
         return Markup("{}").format(value)
     return Markup('<time datetime="{}" title="{}">{}</time>').format(
         value, value, moment.strftime("%Y-%m-%d %H:%M %Z")
+    )
+
+
+def _when_short(value: str | None, missing: str = "-") -> Markup:
+    """``07:53`` for a time today and ``2026-09-24 07:53`` before that, for table cells;
+    the zone is in the page header and the stored UTC value in the tooltip."""
+    if not value:
+        return Markup("{}").format(missing)
+    try:
+        moment = local(value)
+    except ValueError:
+        return Markup("{}").format(value)
+    today = moment.date() == local(ts(utcnow())).date()
+    return Markup('<time datetime="{}" title="{}">{}</time>').format(
+        value, value, moment.strftime("%H:%M" if today else "%Y-%m-%d %H:%M")
     )
 
 
@@ -129,6 +158,7 @@ def _size(value: int | None) -> str:
 
 
 _env.filters["when"] = _when
+_env.filters["when_short"] = _when_short
 _env.filters["age"] = _age
 _env.filters["size"] = _size
 _env.filters["duration"] = _duration
@@ -136,6 +166,7 @@ _env.filters["feed_label"] = feed_label
 _env.globals["category_labels"] = CATEGORY_LABELS  # readable category names
 _env.globals["lookup_max_length"] = LOOKUP_MAX_LENGTH
 _env.globals["feed_url"] = feed_url
+_env.globals["static_url"] = static_url
 _env.globals["csrf_input"] = csrf_input
 
 
@@ -171,9 +202,6 @@ _env.globals["source_kind_options"] = literal_options(
 )
 _env.globals["source_format_options"] = literal_options(
     SourceFormat, {"plain": "plain (one value per line)"}
-)
-_env.globals["output_group_options"] = literal_options(
-    SourceKind, {"ip": "IP blocklists", "domain": "Domain blocklists"}
 )
 templates = Jinja2Templates(env=_env)
 

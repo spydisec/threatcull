@@ -1,29 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Lookup · ThreatCull{% endblock %}
 {% block content %}
-<h1>Lookup</h1>
-<p class="lead">Why is an IP, CIDR or domain listed?</p>
+<header class="page-head">
+  <div class="page-head-title">
+    <h1>Lookup</h1>
+    <p class="lead">Why is an IP, CIDR or domain listed?</p>
+  </div>
+</header>
 
 <section class="card">
   <form class="form-row" method="get" action="/lookup">
     <label for="lookup-q">IP, CIDR or domain
-      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="{{ lookup_max_length }}" required autofocus>
+      <input id="lookup-q" class="mono" type="text" name="q" value="{{ q }}" maxlength="{{ lookup_max_length }}" required autofocus{% if invalid %} aria-invalid="true" aria-describedby="lookup-error"{% endif %}>
     </label>
     <button type="submit">Look up</button>
   </form>
+  {% if invalid %}
+  <p class="error" role="alert" id="lookup-error">{{ invalid }}</p>
+  {% endif %}
 </section>
 
-{% if invalid %}
-<p class="error" role="alert">{{ invalid }}</p>
-{% endif %}
-
 {% if result %}
-<section class="card">
+<section class="card lookup-answer">
   <div class="card-head">
     <h2><span class="mono">{{ result.value }}</span> <span class="badge">{{ result.kind }}</span></h2>
     {% if result.verdict == "allowlisted" %}<span class="pill pill-ok">Allowlisted</span>
-    {% elif result.verdict == "published" and published_count %}<span class="pill pill-bad">Published in {{ published_count }} Output{{ "s" if published_count != 1 }}</span>
-    {% elif result.verdict == "published" %}<span class="pill pill-warn">Qualifies, not published yet</span>
+    {% elif published %}<span class="pill pill-bad">Published in {{ published|length }} Output{{ "s" if published|length != 1 }}</span>
+    {% elif result.verdict == "published" %}<span class="pill pill-warn">Qualifies, not published{{ " yet" if joining }}</span>
     {% elif result.verdict == "range" %}<span class="pill pill-warn">Range, left out of Outputs</span>
     {% elif result.verdict == "listed" %}<span class="pill pill-warn">Listed, in no Output</span>
     {% else %}<span class="pill pill-off">Not listed</span>{% endif %}
@@ -34,16 +37,22 @@
     <dt>Allowlist</dt>
     <dd>{{ result.allowlist_text }}</dd>
     <dt>Outputs</dt>
-    <dd>{{ labels|join(", ") if labels else "none" }}</dd>
+    <dd>{{ published|join(", ") if published else "none" }}</dd>
   </dl>
   {% if result.verdict == "range" %}
   <p class="muted">Outputs list single addresses only: a blocklisted range could block many innocent hosts. Look up an address inside it to see that address.</p>
   {% endif %}
-  {% if capped %}
-  <p class="muted">An Output with a cap may still leave this Indicator out during Compile.</p>
+  {% if blocked and (joining or capped or leaving) %}
+  <p class="muted">The Shrink Guard blocked the last Compile, so devices still get the earlier lists.</p>
   {% endif %}
-  {% if unpublished %}
-  <p class="muted">An Output marked not published yet gets this Indicator at the next Compile{% if capped %}, unless a cap leaves it out{% endif %}.</p>
+  {% if joining %}
+  <p class="muted">The next Compile that publishes adds it to {{ joining|join(", ") }}.</p>
+  {% endif %}
+  {% if capped %}
+  <p class="muted">It qualifies for {{ capped|join(", ") }}, but a cap keeps the highest scores first and may leave it out.</p>
+  {% endif %}
+  {% if leaving %}
+  <p class="muted">The next Compile that publishes removes it from {{ leaving|join(", ") }}.</p>
   {% endif %}
 </section>
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Run now / force Compile from the UI: single-flight, PRG flash messages."""
 
+import re
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -229,6 +230,7 @@ def test_status_names_the_source_being_fetched_and_the_trigger(
         fragment = client.get("/partials/status").text
         assert "Fetching <strong>" in fragment
         assert "(1 of " in fragment
+        assert re.search(r'<progress value="1" max="\d+" aria-label="Sources fetched">', fragment)
         assert "started by Run now" in fragment
     finally:
         fake.release.set()

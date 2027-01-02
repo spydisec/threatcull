@@ -9,17 +9,51 @@
 {% endif %}
 
 <section class="card">
-  <div class="card-head"><h2>Your entries</h2><span class="muted">{{ operator_entries | length }} total</span></div>
+  <h2>Add</h2>
+  <form class="form-row" method="post" action="/allowlist">
+    {{ csrf_input() }}
+    <label>Value
+      <input type="text" name="value" placeholder="8.8.8.8, 45.9.20.0/24 or example.com"
+             value="{{ value if value is defined else '' }}" required
+             {%- if error is defined and error and value is defined %} aria-invalid="true" aria-describedby="allowlist-error"{% endif %}>
+    </label>
+    <label>Note
+      <input type="text" name="note" value="{{ note if note is defined else '' }}">
+    </label>
+    <label class="check"><input type="checkbox" name="mine" value="true"{% if mine is defined and mine %} checked{% endif %}> My network</label>
+    <button type="submit">Add</button>
+  </form>
+  <p class="hint"><strong>My network:</strong> your own public addresses or domains. ThreatCull also warns you on the dashboard when a Source lists one.</p>
+  <details class="fold"{% if import_failed is defined and import_failed %} open{% endif %}>
+  <summary>Import from a file</summary>
+  <form class="form-row" method="post" action="/allowlist/import" enctype="multipart/form-data">
+    {{ csrf_input() }}
+    <label>A .txt or .csv file, up to 1 MiB and 10,000 entries
+      <input type="file" name="file" accept=".txt,.csv,text/plain,text/csv" required
+             data-max-bytes="{{ list_max_bytes }}">
+    </label>
+    <label class="check"><input type="checkbox" name="mine" value="true"> My network</label>
+    <button type="submit" class="btn-secondary">Import</button>
+  </form>
+  <p class="hint">One value per line with an optional <code># note</code>, or csv <code>value,note</code>.
+    Values already on the allowlist keep their note. With My network ticked, they are marked as
+    my network too.</p>
+  </details>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Your entries</h2>{% if operator_entries | length <= 5 %}<span class="muted">{{ operator_entries | length }} total</span>{% endif %}</div>
   {% if operator_entries %}
   {% if operator_entries | length > 5 %}
   <div class="table-tools" data-filter-for="allowlist-table" hidden>
     <input type="search" data-filter-text placeholder="Search entries  ( / )" aria-label="Search entries">
     <select data-filter-state aria-label="Show"><option value="">All</option><option value="mine">My network</option></select>
     <span class="muted" data-filter-count aria-live="polite"></span>
+    <span class="muted" data-filter-empty hidden>No entries match.</span>
   </div>
   {% endif %}
   <div class="table-wrap">
-  <table class="table table-stack" id="allowlist-table">
+  <table class="table table-stack stack-side" id="allowlist-table">
     <thead>
       <tr><th>Value</th><th>Kind</th><th>Note</th><th class="col-action"><span class="sr-only">Actions</span></th></tr>
     </thead>
@@ -51,37 +85,6 @@
   {% else %}
   <p class="muted">No entries yet.</p>
   {% endif %}
-</section>
-
-<section class="card">
-  <h2>Add</h2>
-  <form class="form-row" method="post" action="/allowlist">
-    {{ csrf_input() }}
-    <label>Value
-      <input type="text" name="value" placeholder="8.8.8.8, 45.9.20.0/24 or example.com"
-             value="{{ value if value is defined else '' }}" required
-             {%- if error is defined and error and value is defined %} aria-invalid="true" aria-describedby="allowlist-error"{% endif %}>
-    </label>
-    <label>Note
-      <input type="text" name="note" value="{{ note if note is defined else '' }}">
-    </label>
-    <label class="check"><input type="checkbox" name="mine" value="true"{% if mine is defined and mine %} checked{% endif %}> My network</label>
-    <button type="submit">Add</button>
-  </form>
-  <p class="hint"><strong>My network:</strong> your own public addresses or domains. ThreatCull also warns you on the dashboard when a Source lists one.</p>
-  <h3>Import from a file</h3>
-  <form class="form-row" method="post" action="/allowlist/import" enctype="multipart/form-data">
-    {{ csrf_input() }}
-    <label>A .txt or .csv file, up to 1 MiB and 10,000 entries
-      <input type="file" name="file" accept=".txt,.csv,text/plain,text/csv" required
-             data-max-bytes="{{ list_max_bytes }}">
-    </label>
-    <label class="check"><input type="checkbox" name="mine" value="true"> My network</label>
-    <button type="submit" class="btn-secondary">Import</button>
-  </form>
-  <p class="hint">One value per line with an optional <code># note</code>, or csv <code>value,note</code>.
-    Values already on the allowlist keep their note. With My network ticked, they are marked as
-    my network too.</p>
 </section>
 
 <section class="card" id="find-addresses">
@@ -146,7 +149,7 @@
   <p class="hint">Lists fetched from a URL. Every value on an enabled one is kept out of all Outputs.</p>
   {% if allowlist_sources %}
   <div class="table-wrap">
-  <table class="table">
+  <table class="table table-fixed">
     <thead>
       <tr><th>Source</th><th>Status</th><th class="num">Entries</th></tr>
     </thead>

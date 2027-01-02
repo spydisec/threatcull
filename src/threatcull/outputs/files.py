@@ -8,11 +8,35 @@ import os
 from pathlib import Path
 
 from threatcull.outputs.formats import FORMATS
+from threatcull.outputs.render import entry_start
 from threatcull.store.outputs import OutputSpec
 
 
 def output_path(out_dir: Path, spec: OutputSpec) -> Path:
     return out_dir / f"{spec.name}.{FORMATS[spec.format].extension}"
+
+
+_CHUNK_SIZE = 1024 * 1024
+
+
+def holds(path: Path, spec: OutputSpec, value: str) -> bool:
+    """Whether the published file at ``path`` has an entry for ``value``.
+
+    Reads the file a device downloads, so the answer includes what a cap left out and
+    what a blocked Compile kept. An Output without a file holds nothing.
+    """
+    needle = entry_start(spec.format, value).encode()
+    carry = b""
+    try:
+        with path.open("rb") as file:
+            while chunk := file.read(_CHUNK_SIZE):
+                window = carry + chunk
+                if needle in window:
+                    return True
+                carry = window[-(len(needle) - 1) :]  # an entry may span two chunks
+    except FileNotFoundError:
+        pass
+    return False
 
 
 # fsync on a directory fails with these where the filesystem can't sync directories

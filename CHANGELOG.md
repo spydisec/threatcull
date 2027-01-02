@@ -8,6 +8,35 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+A new look for the web UI. Your data, settings, feed URLs, API and command line stay the same, and
+there is nothing to do after the upgrade.
+
+### Changed
+
+- 🎨 **Every page of the web UI has a new layout,** in light and dark, from phone to wide screen.
+- 📊 **The dashboard shows how lists become Outputs.** One picture follows the entries from your
+  enabled Sources, through the duplicates and the allowlist, to the domains
+  and IPs left to block. The category chart, the cleanup funnel and the download links box are gone.
+- 📋 **Sources and Outputs open with your own lists.** A button opens the form for adding one, and
+  disabled Sources stay folded until you open them or a search finds a match there.
+- 🔑 **Rotating a Feed Token and setting a minimum number of lists** moved under **Token and minimum**
+  on each Output.
+- 📈 **Runs shows progress while it fetches,** what each Fetch added and removed, and a Run's errors
+  without opening anything. A list that did not change reads "unchanged"; the API still returns
+  `not_modified`.
+- ⚙️ **Settings groups the pipeline values** into Scoring and Safety.
+
+### Fixed
+
+- 🕒 **The dashboard's "Fetched" time is the last download,** also when the list had not changed.
+- 🔄 **Browsers load the new styles and scripts right after an upgrade,** not their saved copies.
+- 🔎 **Lookup counts an Output as published only when its feed holds the value.** It reads the files
+  your devices download, so a cap, a blocked Compile or a change since the last Compile no longer
+  gives a wrong answer. It also says what the next Compile adds or removes.
+- 🚨 **The dashboard says when a run crashed.** Its badge no longer reads "Pipeline healthy" then.
+- 🧾 **A Max entries value too large to store is a form error** and no longer a server error page.
+- 📐 **Long notes, feed URLs and lookup values no longer push buttons off the screen.**
+
 ## [2.10.1] - 2026-12-24
 
 Fixes allowlists that lose their entries when their downloads keep failing. Upgrading is

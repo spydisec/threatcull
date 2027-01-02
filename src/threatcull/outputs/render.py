@@ -101,6 +101,19 @@ def entry(fmt: OutputFormat, item: ScoredIndicator, ctx: RenderContext, index: i
     return f"{',' if index else ''}\n    {text}"
 
 
+def entry_start(fmt: OutputFormat, value: str) -> str:
+    """The text that stands in a published file exactly when ``value`` has an entry there.
+
+    It starts at a line break, so neither a header line nor a longer value matches.
+    """
+    if fmt in LINE_FORMATS:
+        return f"\n{line(fmt, value)}"
+    _refuse_line_breaks(value)
+    if fmt == "csv":
+        return f"\n{value},"
+    return f'\n      "indicator": {json.dumps(value)},'
+
+
 def tail(fmt: OutputFormat, count: int) -> str:
     """Everything after the last entry."""
     if fmt != "json":

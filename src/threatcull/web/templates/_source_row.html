@@ -26,7 +26,7 @@
   </td>
   <td data-label="Feed">
     {% if source.url.startswith("http") %}
-    <a href="{{ source.url }}" rel="noopener noreferrer">{{ source.url | feed_label }}</a>
+    <a href="{{ source.url }}" rel="noopener noreferrer">{{ source.url | feed_label | e | replace(".", ".<wbr>" | safe) }}</a>
     {% if source.custom %}
     <details class="advanced key-details"{% if key_error %} open{% endif %}>
       <summary>{{ key_label }}</summary>
@@ -87,8 +87,10 @@
     {% set next_fetch = (next_fetches if next_fetches is defined else {}).get(source.id) %}
     <div class="sub">First fetch {% if next_fetch %}at {{ next_fetch | when }}{% else %}at the next scheduled run{% endif %}, or use <a href="/runs">Run now</a>.</div>
     {% endif %}
-    {% if source.last_success_at %}<div class="sub nowrap">Last fetched {{ source.last_success_at | when }}</div>{% endif %}
-    {% if source.last_changed_at and not frozen %}<div class="sub nowrap">changed {{ source.last_changed_at | age }} ago</div>{% endif %}
+    {% set changed = source.last_changed_at and not frozen %}
+    {% if source.last_success_at or changed %}
+    <div class="sub">{% if source.last_success_at %}Last fetched {{ source.last_success_at | when_short }}{{ ", " if changed }}{% endif %}{% if changed %}changed {{ source.last_changed_at | age }} ago{% endif %}</div>
+    {% endif %}
   </td>
   <td class="actions">
     {% if source.enabled %}

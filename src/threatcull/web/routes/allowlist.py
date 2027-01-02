@@ -63,10 +63,12 @@ def _allowlist_error(
     value: str = "",
     note: str = "",
     mine: bool = False,
+    import_failed: bool = False,
     status_code: int,
 ) -> Response:
     context = _allowlist_context(conn)
     context.update({"error": message, "value": value, "note": note, "mine": mine})
+    context["import_failed"] = import_failed
     return render(request, "allowlist.html", context, status_code=status_code)
 
 
@@ -131,7 +133,7 @@ def import_allowlist_page(
     try:
         lines = parse_list_file(read_upload(file, MAX_BYTES))
     except ValueError as exc:
-        return _allowlist_error(request, conn, str(exc), status_code=400)
+        return _allowlist_error(request, conn, str(exc), import_failed=True, status_code=400)
     flash(request, summary(import_entries(conn, lines, mine=mine, now=utcnow())))
     return RedirectResponse("/allowlist", status_code=303)
 
