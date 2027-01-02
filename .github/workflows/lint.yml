@@ -79,19 +79,50 @@ jobs:
       - name: pytest (parallel, with coverage)
         run: uv run pytest -n auto --cov
 
-  # One stable check name for the branch ruleset: passes when every pytest job passed
-  # or all of them were skipped because the change cannot affect them.
+  # The web UI in the engines behind Chrome and Edge, Firefox, and Safari.
+  browser:
+    needs: changes
+    # Runs when the change can affect it, and always if the changes check failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Install the browser
+        run: uv run playwright install --with-deps "$ENGINE"
+        env:
+          ENGINE: ${{ matrix.engine }}
+      - name: pytest (browser)
+        run: uv run pytest -m browser -n auto tests/browser
+        env:
+          THREATCULL_BROWSER: ${{ matrix.engine }}
+
+  # One stable check name for the branch ruleset: passes when every pytest and browser job
+  # passed or was skipped because the change cannot affect it.
   test:
-    needs: pytest
+    needs: [pytest, browser]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULT: ${{ needs.pytest.result }}
+          PYTEST: ${{ needs.pytest.result }}
+          BROWSER: ${{ needs.browser.result }}
         run: |
-          echo "pytest: $RESULT"
-          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
+          echo "pytest: $PYTEST, browser: $BROWSER"
+          for result in "$PYTEST" "$BROWSER"; do
+            [ "$result" = "success" ] || [ "$result" = "skipped" ] || exit 1
+          done
 
   islands:
     needs: changes

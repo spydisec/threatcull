@@ -74,7 +74,8 @@ function trendChart(series: Series, kind: Kind): ChartConfiguration<"line"> {
           borderWidth: 2,
           fill: true,
           tension: 0.2,
-          pointRadius: series.labels.length < 3 ? 3.5 : 0, // points until they read as a line
+          // Points until they read as a line; an older Compile may have no number.
+          pointRadius: series[kind].filter((value) => value !== null).length < 3 ? 3.5 : 0,
           pointHitRadius: 12,
           pointBackgroundColor: color,
           spanGaps: true,

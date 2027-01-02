@@ -77,6 +77,8 @@ def entry(fmt: OutputFormat, item: ScoredIndicator, ctx: RenderContext, index: i
     _refuse_line_breaks(item.value)
     names = [ctx.source_names.get(source_id, source_id) for source_id in item.source_ids]
     if fmt == "csv":
+        # One line per entry, whatever a Source is called: ``entry_start`` relies on it.
+        names = [" ".join(name.splitlines()) for name in names]
         return _csv_row(
             [
                 item.value,

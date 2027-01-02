@@ -126,6 +126,9 @@ class CompileStats:
     # Rows in the sightings table, disabled and Stale Sources included. Counted here, once
     # per Compile, so the Settings page never scans the table. None for older Runs.
     sightings: int | None = None
+    # Each Source's kind at this Compile; a Source can change its kind later. Empty for
+    # older Runs.
+    source_kinds: dict[str, str] = field(default_factory=dict)
     # Every pair of Sources sharing an entry. Kept in memory for this Compile's questions
     # (``store.source_pairs``) and never stored, so a Run read back has none.
     pairs: tuple[SourcePair, ...] = field(default=(), compare=False)
@@ -158,6 +161,7 @@ class CompileStats:
             "kinds": self.kinds,
             "categories": self.categories,
             "sightings": self.sightings,
+            "source_kinds": self.source_kinds,
         }
 
     @classmethod
@@ -175,6 +179,7 @@ class CompileStats:
             kinds={kind: dict(tiers) for kind, tiers in data.get("kinds", {}).items()},
             categories={kind: dict(c) for kind, c in data.get("categories", {}).items()},
             sightings=data.get("sightings"),
+            source_kinds=dict(data.get("source_kinds", {})),
         )
 
 

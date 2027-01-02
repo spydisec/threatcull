@@ -52,6 +52,7 @@ def test_compile_records_the_cleanup_funnel(
     assert stats.tiers == {"high": 0, "medium": 1, "low": 5}
     assert stats.published == 6
     assert stats.sources == {"a": SourceShare(10, 9, "b", 1), "b": SourceShare(1, 0, "a", 1)}
+    assert set(stats.source_kinds) == {"a", "b"}
     assert stats.kinds == {
         "ip": {"high": 0, "medium": 1, "low": 5},
         "domain": {"high": 0, "medium": 0, "low": 0},

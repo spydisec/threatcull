@@ -17,7 +17,7 @@ from threatcull.store.settings import Settings
 from threatcull.store.sources import Source
 
 FetchState = Literal["failed", "ok", "never fetched"]
-SourceState = Literal["disabled", "failed", "frozen", "ok", "never fetched"]
+SourceState = Literal["disabled", "failed", "Stale", "frozen", "ok", "never fetched"]
 
 
 def fetch_state(source: Source) -> FetchState:
@@ -35,7 +35,8 @@ def source_state(source: Source, *, now: datetime, settings: Settings) -> Source
     """The one status the Sources page and the dashboard show for ``source``.
 
     The first match wins: ``disabled`` (the operator turned it off), ``failed``
-    (the last Fetch left an error), ``frozen`` (a Frozen Source with a successful
+    (the last Fetch left an error), ``Stale`` (a blocklist whose entries stopped
+    counting, see ``stale_source_ids``), ``frozen`` (a Frozen Source with a successful
     Fetch, see ``is_frozen``), ``ok`` (a Fetch has succeeded) and ``never
     fetched``. A disabled Source never shows its Fetch outcome here; ask
     ``fetch_state`` for that.
@@ -43,6 +44,9 @@ def source_state(source: Source, *, now: datetime, settings: Settings) -> Source
     if not source.enabled:
         return "disabled"
     state = fetch_state(source)
+    blocklist = source.role == "blocklist"
+    if state == "ok" and blocklist and stale_source_ids([source], now=now, settings=settings):
+        return "Stale"
     if state == "ok" and is_frozen(source, now=now, settings=settings):
         return "frozen"
     return state

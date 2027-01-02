@@ -8,6 +8,24 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.11.1] - 2027-01-02
+
+Follow-ups to the new web UI. The upgrade needs no action from you.
+
+### Changed
+
+- 📏 **The dashboard's bars on phones and narrow windows are to scale.** Only the smallest ones are
+  drawn wider, so you can still see them.
+
+### Fixed
+
+- ⏳ **The Sources page marks a Stale Source,** as the dashboard does, where it said "ok". You can also
+  filter the table by Stale.
+- 📈 A trend with one number shows it as a dot.
+- 🧾 A CSV feed keeps each entry on one line, also when a Source's name has a line break.
+- 🔀 The dashboard's picture keeps the right kind for a list that changed its kind since the last
+  Compile.
+
 ## [2.11.0] - 2027-01-02
 
 A new look for the web UI. Your data, settings, feed URLs, API and command line stay the same, and
@@ -965,7 +983,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.11.1...HEAD
+[2.11.1]: https://github.com/spydisec/threatcull/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/spydisec/threatcull/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/spydisec/threatcull/compare/v2.10.0...v2.10.1
 [2.10.0]: https://github.com/spydisec/threatcull/compare/v2.9.3...v2.10.0

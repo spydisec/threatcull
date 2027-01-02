@@ -86,6 +86,7 @@ def compile_stats(conn: sqlite3.Connection, settings: Settings) -> CompileStats:
         kinds={kind: dict(counts) for kind, counts in kinds.items()},
         categories={kind: dict(counts) for kind, counts in categories.items()},
         sightings=count_all(conn),
+        source_kinds={s.id: s.kind for s in list_sources(conn) if s.id in entries},
         pairs=tuple(
             SourcePair(a, b, n, n / min(entries[a], entries[b]))
             for (a, b), n in sorted(shared.items())

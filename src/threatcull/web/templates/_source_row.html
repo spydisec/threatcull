@@ -14,7 +14,7 @@
 {#- The table search reads data-search, not the row's text, so the closed key form's
     labels and options never match. #}
 <tr id="source-row-{{ source.id }}"{% if not source.enabled %} class="row-off"{% endif %}
-    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if state == 'failed' else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}"
+    data-state="{{ 'enabled' if source.enabled else 'disabled' }}{{ ' failed' if state == 'failed' else '' }}{{ ' stale' if state == 'Stale' else '' }}{{ ' frozen' if frozen else '' }} {{ source.role }}"
     data-search="{{ source.name }} {{ source.id }} {{ category_labels.get(source.category, source.category) }} {{ source.role }} {{ source.kind }} {{ source.url | feed_label if source.url.startswith('http') else 'local file' }}{% if source.custom and source.url.startswith('http') %} {{ key_label }}{% endif %} {{ state }}{% if state == 'disabled' %} {{ reason }}{% endif %}">
   <td>
     <strong>{{ source.name }}</strong>
@@ -77,6 +77,9 @@
     {% elif state == "failed" %}
     {{ pill("failed") }}
     <div class="sub sub-bad">{{ source.last_error }}</div>
+    {% elif state == "Stale" %}
+    {{ pill("Stale") }}
+    <div class="sub sub-warn">No successful Fetch for too long, so its entries don't count until the next one.</div>
     {% elif state == "frozen" %}
     {{ pill("frozen") }}
     <div class="sub sub-warn">No entries added or removed for {{ source.last_changed_at | age }}. Check the feed or disable it.</div>
