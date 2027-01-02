@@ -30,6 +30,10 @@ there is nothing to do after the upgrade.
 
 - 🕒 **The dashboard's "Fetched" time is the last download,** also when the list had not changed.
 - 🔄 **Browsers load the new styles and scripts right after an upgrade,** not their saved copies.
+- 🔎 **Lookup counts an Output as published only when its feed holds the value.** It reads the files
+  your devices download, so a cap, a blocked Compile or a change since the last Compile no longer
+  gives a wrong answer. It also says what the next Compile adds or removes.
+- 🚨 **The dashboard says when a run crashed.** Its badge no longer reads "Pipeline healthy" then.
 - 🧾 **A Max entries value too large to store is a form error** and no longer a server error page.
 - 📐 **Long notes, feed URLs and lookup values no longer push buttons off the screen.**
 

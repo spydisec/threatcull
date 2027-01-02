@@ -47,6 +47,23 @@ def test_the_dashboard_hides_the_idle_line_only_after_a_good_run(
     assert ('class="run-idle"' in page) is hidden
 
 
+def test_the_badge_is_not_healthy_after_a_run_that_crashed(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        compile_run(conn, "ok", 5, minutes_ago=60)
+    finally:
+        conn.close()
+    assert "Pipeline healthy" in client.get("/").text
+    runner = services_of(client).runner
+    assert isinstance(runner, PipelineRunner)
+    runner.last_result = RunResult(status="failed", error="disk full", finished_at=ts(utcnow()))
+    page = client.get("/").text
+    assert "Last run failed" in page
+    assert "Pipeline healthy" not in page
+
+
 def test_a_trend_of_empty_compiles_says_so(
     client: TestClient, logged_in: str, tmp_path: Path
 ) -> None:

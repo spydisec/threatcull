@@ -100,16 +100,25 @@ def problem_text(failing: int, stale: int, frozen: int) -> str:
     return ", ".join(f"{count} {name}" for count, name in counts if count)
 
 
-def health(last_compile: Run | None, failing: int, stale: int, frozen: int = 0) -> Health:
+def health(
+    last_compile: Run | None,
+    failing: int,
+    stale: int,
+    frozen: int = 0,
+    *,
+    run_failed: bool = False,
+) -> Health:
     """The pipeline health badge: the last Compile first, then Sources needing attention.
 
     ``failing``, ``stale`` and ``frozen`` count enabled blocklists in those states;
-    the caller takes them from ``threatcull.health``.
+    the caller takes them from ``threatcull.health``. ``run_failed`` is a run that ended
+    in an error, which may stop it before its Compile leaves a record.
     """
+    compile_failed = last_compile is not None and last_compile.status == "failed"
+    if compile_failed or run_failed:
+        return Health("bad", "Last Compile failed" if compile_failed else "Last run failed")
     if last_compile is None:
         return Health("off", "No Compile yet")
-    if last_compile.status == "failed":
-        return Health("bad", "Last Compile failed")
     if last_compile.status == "blocked":
         return Health("warn", "Compile blocked by the Shrink Guard")
     if problems := problem_text(failing, stale, frozen):
@@ -332,13 +341,18 @@ def build_dashboard(
     ]
     stats = history[-1].compile_stats if history else None
     outputs = list_outputs(conn)
+    last_result = services.runner.last_result
     context: dict[str, Any] = {
         "enabled_blocklist_count": len(blocklists),
         "attention_count": sum(state in _PROBLEMS for state in states.values()),
         "waiting_count": counted["never fetched"],
         "last_compile": last_compile,
         "problems": problem_text(*problem_counts),
-        "health": health(last_compile, *problem_counts),
+        "health": health(
+            last_compile,
+            *problem_counts,
+            run_failed=last_result is not None and last_result.status == "failed",
+        ),
         "home_alerts": home_alerts,
         "home_hit_count": home_compile.compile_counts.home_hits if home_compile else 0,
         "outputs": outputs,
