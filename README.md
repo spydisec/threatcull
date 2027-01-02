@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/d78a93ce-2fdb-4fbf-9664-20ed0162c54a
 <table>
   <tr>
     <td width="33%" align="center">
-      <a href="docs/images/dashboard-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.webp"><img alt="Dashboard with indicator counts, confidence tiers and domain categories" src="docs/images/dashboard-light.webp"></picture></a>
+      <a href="docs/images/dashboard-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.webp"><img alt="Dashboard showing how the enabled lists become published Outputs, with confidence tiers and a trend" src="docs/images/dashboard-light.webp"></picture></a>
       <br><sub><b>Dashboard</b></sub>
     </td>
     <td width="33%" align="center">
@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/d78a93ce-2fdb-4fbf-9664-20ed0162c54a
       <br><sub><b>Sources</b></sub>
     </td>
     <td width="33%" align="center">
-      <a href="docs/images/lookup-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/lookup-dark.webp"><img alt="Lookup page showing the score and sightings for one IP" src="docs/images/lookup-light.webp"></picture></a>
+      <a href="docs/images/lookup-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/lookup-dark.webp"><img alt="Lookup page showing the score and sightings for one domain" src="docs/images/lookup-light.webp"></picture></a>
       <br><sub><b>Lookup</b></sub>
     </td>
   </tr>

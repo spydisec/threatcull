@@ -44,8 +44,8 @@ An Output can require each indicator to be in at least N lists, from 1 to 100. T
 meet both this number and the Output's lowest tier. Lists that
 [count as one](scoring.md#lists-that-count-as-one) add 1 together.
 
-When you add an Output, fill in the **In at least N lists** field. To change it later, enter it under
-**Min lists** in the Output's row and select **Save minimum**. Leave it empty for no minimum. The feed
+When you add an Output, fill in the **In at least N lists** field. To change it later, open **Token and
+minimum** under the Output, enter it under **Minimum lists** and select **Save minimum**. Leave it empty for no minimum. The feed
 URL and Feed Token stay the same. The feed keeps serving its last file until the next Compile, and
 that Compile skips the [shrink check](#when-a-compile-is-blocked) for this Output once.
 
@@ -83,7 +83,7 @@ http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
 ThreatCull stores a hash of each Feed Token, not the token itself, so it shows a token once: when
-you tick **Confirm** and click **Rotate token** on the **Outputs** page, or with
+you tick **Confirm** and click **Rotate token** under **Token and minimum** on the **Outputs** page, or with
 `threatcull outputs rotate-token <name>`. The first command on a new install creates the default
 Outputs. `serve`, which a Docker install starts with, keeps their tokens out of the log, so you
 rotate one before you can read it. Any other first command, such as `init` or `user create`,
