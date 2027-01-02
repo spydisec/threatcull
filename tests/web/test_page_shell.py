@@ -88,7 +88,6 @@ def test_dashboard_prints_no_sign_before_zero(
     finally:
         conn.close()
     page = client.get("/").text
-    assert "+5 added" in page
-    assert "-0 removed" not in page
+    assert ">+5</td>" in page
     assert ">-0</td>" not in page
-    assert ">0 removed<" in page
+    assert ">0</td>" in page

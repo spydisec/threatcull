@@ -14,8 +14,8 @@
 ARG PYTHON_BUILD_IMAGE=dhi-build
 ARG PYTHON_RUNTIME_IMAGE=dhi-runtime
 
-FROM dhi.io/python:3.15-dev@sha256:c0c1dc5b757e6f68a6df60dd0da2d74b2dd295e21621ab075a6f413fa61febcd AS dhi-build
-FROM dhi.io/python:3.15@sha256:af0b72322de119398e4669a555094d7a41ff3e2a362cc7f4a61135ee881e4d3d AS dhi-runtime
+FROM dhi.io/python:3.15-dev@sha256:255ca2822ef35c0d06719b5ea18e6c9d18801eb540a6630886c58eccd5ebb42f AS dhi-build
+FROM dhi.io/python:3.15@sha256:b4f7d664c50bffe12d36d597ad8e8ac4e61c51926236b2cfa3a8a6d8e4bdf789 AS dhi-runtime
 
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 

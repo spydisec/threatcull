@@ -31,6 +31,9 @@ from threatcull.store.sources import sync_catalog
 
 SPEC = OutputSpec("ip-high", "ip", frozenset({"malicious"}), "high", None, "plain")
 
+MAX_ENTRIES_ERROR = (
+    "Max entries must be 1 or more, with at most 18 digits. Leave it empty for no cap."
+)
 _QUERY_TOKEN = re.compile(r"/o/ip-high\?token=([A-Za-z0-9_-]+)")
 
 
@@ -319,8 +322,9 @@ def test_create_error_keeps_what_was_entered(client: TestClient, logged_in: str)
     ("fields", "message"),
     [
         ({"categories": []}, "Tick at least one category."),
-        ({"max_entries": "0"}, "Max entries must be 1 or more. Leave it empty for no cap."),
-        ({"max_entries": "-5"}, "Max entries must be 1 or more. Leave it empty for no cap."),
+        ({"max_entries": "0"}, MAX_ENTRIES_ERROR),
+        ({"max_entries": "-5"}, MAX_ENTRIES_ERROR),
+        ({"max_entries": "9" * 19}, MAX_ENTRIES_ERROR),
         ({"name": ""}, "Enter a name."),
     ],
 )
@@ -386,7 +390,7 @@ def test_create_refuses_a_bad_minimum_and_keeps_the_form(
 
 
 def test_create_form_marks_the_domain_only_formats(client: TestClient, logged_in: str) -> None:
-    page = client.get("/outputs").text
+    page = client.get("/outputs?create=1").text
     assert ">hosts (domain only)</option>" in page
     assert ">plain</option>" in page
 

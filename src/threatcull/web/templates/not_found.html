@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ heading }} · ThreatCull{% endblock %}
+{% from "_ui.html" import logo %}
 {% block content %}
-<section class="card">
+<section class="card{% if not user %} login{% endif %}">
+  {% if not user %}<p class="login-brand">{{ logo() }}ThreatCull</p>{% endif %}
   <h1>{{ heading }}</h1>
   <p>{{ message }}</p>
   <p><a href="/">Go to the dashboard</a></p>

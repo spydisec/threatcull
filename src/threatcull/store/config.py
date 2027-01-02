@@ -35,6 +35,7 @@ from threatcull.store.api_tokens import ApiTokenRecord, export_api_tokens, impor
 from threatcull.store.db import transaction
 from threatcull.store.errors import AlreadyExistsError, NotFoundError, PolicyError
 from threatcull.store.outputs import (
+    MAX_ENTRIES_LIMIT,
     MAX_MIN_LISTS,
     OutputSpec,
     create_output,
@@ -246,7 +247,7 @@ class _OutputIn(_Strict):
     kind: SourceKind
     categories: list[Category] = Field(min_length=1)
     min_tier: Tier
-    max_entries: int | None = Field(default=None, ge=1)
+    max_entries: int | None = Field(default=None, ge=1, le=MAX_ENTRIES_LIMIT)
     min_lists: int | None = Field(default=None, ge=1, le=MAX_MIN_LISTS)
     format: OutputFormat
     feed_token_hash: str | None = None  # only adopted when the import asks for it

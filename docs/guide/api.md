@@ -194,7 +194,7 @@ http://<server-ip>:6969/o/<name>/<feed-token>
 http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
-Get the token by clicking **Rotate token** on **Outputs**, or with the rotate endpoint above.
+Get the token by clicking **Rotate token** under **Token and minimum** on **Outputs**, or with the rotate endpoint above.
 ThreatCull shows it once.
 
 - `GET` returns the file. `HEAD` returns only its headers.
@@ -210,5 +210,5 @@ A device given that URL gets redirected to the login page. AdGuard Home, for exa
 
 ## Health check
 
-`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.10.1"}`. The container's
+`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.11.0"}`. The container's
 health check uses it.

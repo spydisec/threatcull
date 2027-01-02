@@ -17,7 +17,7 @@ lists.
 sources ──> drop duplicates, private ranges, your allowlist ──> score by source agreement ──> feed URLs
 ```
 
-![Dashboard with indicator counts, confidence tiers and domain categories](../images/dashboard-light.webp)
+![Dashboard showing how the enabled lists become published Outputs, with confidence tiers and a trend](../images/dashboard-light.webp)
 
 ## How it works
 

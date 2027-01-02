@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import copy_field %}
+{% from "_ui.html" import copy_field, warning_icon %}
 {# The store's messages start in lower case, for the command line. A message that starts
    with a key from the file, such as "outputs.0.name:", keeps it as written. #}
 {% macro sentence(text) -%}
@@ -18,8 +18,10 @@
 {% if revealed_api_token is defined and revealed_api_token %}
 <section class="card reveal">
   <h2>New API token {{ revealed_api_name }}</h2>
-  <p class="notice notice-warn">This token is shown once and will not be shown again.</p>
-  <p><strong>Copy it now and store it somewhere safe: refreshing this page won't show it again.</strong></p>
+  <div class="notice notice-warn">
+    {{ warning_icon() }}
+    <p><strong>Copy it now and store it somewhere safe: refreshing this page won't show it again.</strong></p>
+  </div>
   {{ copy_field("reveal-api-token", revealed_api_token, "New API token") }}
   <p class="muted">Send it as <code>Authorization: Bearer &lt;token&gt;</code>. It acts as {{ user }}.</p>
 </section>
@@ -42,31 +44,28 @@
       <span>{{ help }}</span>
     </label>
   {% endmacro %}
-  <form class="inline-form" method="post" action="/settings/pipeline">
+  <form method="post" action="/settings/pipeline">
     {{ csrf_input() }}
-    {{ number_field("active_window_days", "Active window, days", "A Source counts toward the indicators on its list while its latest successful Fetch is within this window. An indicator it drops stops counting at the next Fetch.", *int_bounds.active_window_days) }}
-    {{ number_field("retention_days", "Retention, days", "Sightings older than this are deleted. At least the active window.", *int_bounds.retention_days) }}
-    {{ number_field("stale_after_hours", "Stale after, hours", "A Source without a successful Fetch for this long stops counting.", *int_bounds.stale_after_hours) }}
-    {{ number_field("frozen_after_days", "Frozen after, days", "A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count.", *int_bounds.frozen_after_days) }}
-    {{ number_field("tier_high", "High tier, Sources", "Independent Sources that must list an indicator for the high Confidence Tier.", *int_bounds.tier_high) }}
-    {{ number_field("tier_medium", "Medium tier, Sources", "The same for the medium tier. Lower than the high tier.", *int_bounds.tier_medium) }}
-    {{ number_field("max_shrink", "Shrink limit, percent", "The Shrink Guard keeps the previous Outputs when one would shrink by more than this.", *percent_bounds) }}
-    {{ number_field("max_stale_ratio", "Stale limit, percent", "The Shrink Guard keeps the previous Outputs when this share of Sources is Stale.", *percent_bounds) }}
-    <button type="submit">Save pipeline settings</button>
+    <h3 id="pipeline-scoring">Scoring</h3>
+    <div class="settings-fields" role="group" aria-labelledby="pipeline-scoring">
+      {{ number_field("active_window_days", "Active window, days", "A Source counts toward the indicators on its list while its latest successful Fetch is within this window. An indicator it drops stops counting at the next Fetch.", *int_bounds.active_window_days) }}
+      {{ number_field("retention_days", "Retention, days", "Sightings older than this are deleted. At least the active window.", *int_bounds.retention_days) }}
+      {{ number_field("tier_high", "High tier, Sources", "Independent Sources that must list an indicator for the high Confidence Tier.", *int_bounds.tier_high) }}
+      {{ number_field("tier_medium", "Medium tier, Sources", "The same for the medium tier. Lower than the high tier.", *int_bounds.tier_medium) }}
+    </div>
+    <h3 id="pipeline-safety">Safety</h3>
+    <div class="settings-fields" role="group" aria-labelledby="pipeline-safety">
+      {{ number_field("stale_after_hours", "Stale after, hours", "A Source without a successful Fetch for this long stops counting.", *int_bounds.stale_after_hours) }}
+      {{ number_field("frozen_after_days", "Frozen after, days", "A blocklist Source whose list has not changed for this long is marked frozen. Its entries still count.", *int_bounds.frozen_after_days) }}
+      {{ number_field("max_shrink", "Shrink limit, percent", "The Shrink Guard keeps the previous Outputs when one would shrink by more than this.", *percent_bounds) }}
+      {{ number_field("max_stale_ratio", "Stale limit, percent", "The Shrink Guard keeps the previous Outputs when this share of Sources is Stale.", *percent_bounds) }}
+    </div>
+    <div class="row">
+      <button type="submit">Save pipeline settings</button>
+      <span class="muted">A configuration import changes these values too. See
+        <a href="https://threatcull.com/docs/scoring/" target="_blank" rel="noopener noreferrer">Scoring</a> in the guide.</span>
+    </div>
   </form>
-  <p class="hint">A configuration import changes these values too. See
-    <a href="https://threatcull.com/docs/scoring/" target="_blank" rel="noopener noreferrer">Scoring</a> in the guide.</p>
-</section>
-
-<section class="card" id="storage">
-  <h2>Storage</h2>
-  <dl class="settings-list">
-    <dt>Database</dt>
-    <dd><strong>{{ database_bytes | size }}</strong><span class="sub">{% if sighting_count is not none %}{{ "{:,}".format(sighting_count) }} Sightings at the last Compile.{% else %}The next Compile counts the Sightings.{% endif %} It grows with the lines your Sources list; Sightings older than the retention period are deleted at each Compile.</span></dd>
-    <dt>Outputs</dt>
-    <dd><strong>{{ outputs_bytes | size }}</strong><span class="sub">The published feed files.</span></dd>
-  </dl>
-  <p class="muted">Sizing for different hosts: see <a href="https://threatcull.com/docs/sizing/" target="_blank" rel="noopener noreferrer">Sizing</a> in the guide.</p>
 </section>
 
 <section class="card" id="api-tokens">
@@ -76,7 +75,7 @@
     <a href="https://threatcull.com/docs/api/" target="_blank" rel="noopener noreferrer">API</a> in the guide.</p>
   {% if api_tokens %}
   <div class="table-wrap">
-  <table class="table table-stack">
+  <table class="table table-stack stack-side">
     <thead>
       <tr><th>Name</th><th>User</th><th>Created</th><th>Last used</th><th class="col-action"><span class="sr-only">Actions</span></th></tr>
     </thead>
@@ -93,7 +92,7 @@
             {{ csrf_input() }}
             <input type="hidden" name="name" value="{{ token.name }}">
             <label><input type="checkbox" name="confirm" value="true" required aria-label="Confirm revoking API token {{ token.name }}"> Confirm</label>
-            <button type="submit" class="btn-small" aria-label="Revoke API token {{ token.name }}">Revoke</button>
+            <button type="submit" class="btn-secondary btn-small" aria-label="Revoke API token {{ token.name }}">Revoke</button>
           </form>
           {% else %}
           <span class="muted">Only {{ token.username }} can revoke it</span>
@@ -114,7 +113,7 @@
       <input type="text" name="name" required maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}"
         title="1-64 characters of A-Z, a-z, 0-9, '_', '.' or '-'" autocomplete="off">
     </label>
-    <button type="submit">Create token</button>
+    <button type="submit" class="btn-secondary">Create token</button>
   </form>
   <p class="hint">The token is shown once, right after you create it. A revoked token stops working at once.</p>
 </section>
@@ -132,11 +131,14 @@
   <div class="import-result" role="status">
     {% if import_result.new_feed_tokens %}
     <div class="notice notice-warn">
+      {{ warning_icon() }}
+      <div>
       <p><strong>Copy these now: each new Feed Token is shown once, and refreshing this page won't show them again.</strong></p>
       {% for name, token in import_result.new_feed_tokens.items() %}
       <p>New Feed Token for {{ name }}:
         {{ copy_field("new-feed-token-" ~ loop.index, token, "New Feed Token for " ~ name) }}</p>
       {% endfor %}
+      </div>
     </div>
     {% endif %}
     {% for lines, extra in [(import_result.restored, ""), (import_result.applied, ""), (import_result.skipped, " skipped")] if lines %}
@@ -159,11 +161,22 @@
       <input type="checkbox" name="restore_tokens" value="on">
       Restore Feed Tokens from the file
     </label>
-    <button type="submit">Import</button>
+    <button type="submit" class="btn-secondary">Import</button>
   </form>
   <p class="hint">An import adds and updates, never deletes. Values already on your allowlist keep their note.
     The restore box brings back Feed Tokens; tick it only for a file you exported from your own install: with it, the file's
     feed URLs work on this install, and a file from someone else would let them read your feeds.
     API tokens are restored only on the command line: <code>threatcull config import --restore-tokens</code>.</p>
+</section>
+
+<section class="card" id="storage">
+  <h2>Storage</h2>
+  <dl class="settings-list">
+    <dt>Database</dt>
+    <dd><strong>{{ database_bytes | size }}</strong><span class="sub">{% if sighting_count is not none %}{{ "{:,}".format(sighting_count) }} Sightings at the last Compile.{% else %}The next Compile counts the Sightings.{% endif %} It grows with the lines your Sources list; Sightings older than the retention period are deleted at each Compile.</span></dd>
+    <dt>Outputs</dt>
+    <dd><strong>{{ outputs_bytes | size }}</strong><span class="sub">The published feed files.</span></dd>
+  </dl>
+  <p class="muted">Sizing for different hosts: see <a href="https://threatcull.com/docs/sizing/" target="_blank" rel="noopener noreferrer">Sizing</a> in the guide.</p>
 </section>
 {% endblock %}

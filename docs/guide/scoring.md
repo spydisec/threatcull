@@ -54,7 +54,7 @@ Answers join up. If A counts as one with B, and B with C, all three count once, 
 disabled or Stale. That holds even if you kept A and C separate. When an answer would join more than
 two lists, the page names them all first. IP lists and domain lists never join each other.
 
-The **Source overlap** card on the dashboard shows each Source's **Closest match**: the Source that
+The **Sources** table on the dashboard shows each Source's **Closest match**: the Source that
 shares the most of its entries.
 
 ThreatCull can't find every copy. A list that copies only part of another still counts separately,

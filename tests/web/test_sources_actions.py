@@ -255,8 +255,12 @@ def test_custom_allowlist_with_only_the_required_fields(
 
 
 def test_add_link_opens_the_form(client: TestClient, logged_in: str) -> None:
-    assert '<details class="card" id="add-custom">' in client.get("/sources").text
-    assert '<details class="card" id="add-custom" open>' in client.get("/sources?add=1").text
+    page = client.get("/sources").text
+    assert 'action="/sources/custom"' not in page
+    assert 'href="/sources?add=1"' in page
+    opened = client.get("/sources?add=1").text
+    assert 'id="add-custom"' in opened
+    assert 'action="/sources/custom"' in opened
 
 
 def test_custom_source_taken_id_is_refused(
@@ -442,7 +446,10 @@ def test_sources_page_shows_the_feed_and_no_licence(
 ) -> None:
     _seed(tmp_path, OTHER)
     page = client.get("/sources").text
-    assert '<a href="https://example.com/nc.txt" rel="noopener noreferrer">example.com</a>' in page
+    assert (
+        '<a href="https://example.com/nc.txt" rel="noopener noreferrer">example.<wbr>com</a>'
+        in page
+    )
     assert "<th>Feed</th>" in page
     assert "Licence" not in page
     assert "Business use" not in page

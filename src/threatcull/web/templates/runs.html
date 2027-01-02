@@ -14,15 +14,16 @@
   {% include "_status.html" %}
   <div id="run-result">
   {% if last_result and not running %}
+  {% if last_result.counts %}<p>{{ counts(last_result.counts) }}</p>{% endif %}
+  {% set fetched_any = last_result.trigger == "run_now" or last_result.fetched or last_result.failed_sources %}
+  {% if fetched_any or last_result.reasons or last_result.error %}
   <dl class="stats">
-    {% if last_result.trigger == "run_now" or last_result.fetched or last_result.failed_sources %}
+    {% if fetched_any %}
     <dt>Sources fetched</dt>
     <dd>{{ last_result.fetched }}</dd>
     <dt>Failed Sources</dt>
     <dd>{{ last_result.failed_sources|join(", ") if last_result.failed_sources else "none" }}</dd>
     {% endif %}
-    <dt>Counts</dt>
-    <dd>{{ counts(last_result.counts) if last_result.counts else "none" }}</dd>
     {% for reason in last_result.reasons %}
     <dt>{{ "Guard overridden" if last_result.status == "ok" else "Guard" }}</dt>
     <dd>{{ reason }}</dd>
@@ -32,6 +33,7 @@
     <dd class="error">{{ last_result.error }}</dd>
     {% endif %}
   </dl>
+  {% endif %}
   {% endif %}
   </div>
   <div class="row">
@@ -43,7 +45,7 @@
   </div>
 </section>
 
-<details class="card danger" id="force-compile"{% if force_error or (blocked and not running) %} open{% endif %}>
+<details class="card{% if force_error or (blocked and not running) %} danger{% endif %}" id="force-compile"{% if force_error or (blocked and not running) %} open{% endif %}>
   <summary>Force Compile</summary>
   {% if blocked %}
   <p>A Compile blocked by the Shrink Guard keeps the previous Outputs. Force one to publish anyway (no Fetch).</p>
@@ -74,29 +76,43 @@
   <div id="runs-history">
   {% if runs %}
   <div class="table-wrap" tabindex="0" role="region" aria-label="Run history">
-  <table class="table table-stack" id="runs-table">
+  <table class="table table-stack table-fixed table-runs" id="runs-table">
     <thead>
-      <tr>
-        <th>Type</th><th>Source</th><th>Status</th><th>Started</th><th>Finished</th><th>Took</th>
-        <th>Counts</th>
-      </tr>
+      <tr><th>Run</th><th>Status</th><th>Started</th><th>Took</th><th>Result</th></tr>
     </thead>
     <tbody>
       {% for run in runs %}
-      {% set source_name = source_names.get(run.source_id) if run.source_id else none %}
+      {% set fetched = run.fetch_counts %}
       <tr data-state="{{ run.type }} {{ run.status }}">
-        <td><span class="badge">{{ run.type }}</span></td>
-        <td>{% if source_name and source_name != run.source_id %}{{ source_name }}<div class="sub mono">{{ run.source_id }}</div>{% else %}<span class="mono">{{ run.source_id or "" }}</span>{% endif %}</td>
-        <td>{{ pill(run.status) }}{% if run.status == "not_modified" %}<div class="sub">unchanged upstream</div>{% endif %}</td>
-        <td class="nowrap" data-label="Started">{{ run.started_at | when }}</td>
-        <td class="nowrap" data-label="Finished">{{ run.finished_at | when("running") }}</td>
-        <td data-label="Took">
-          {{ run.duration_seconds | duration }}
-          {% if run.timings %}<div class="sub run-timings">{% for stage, seconds in run.timings.items() %}{{ stage }} {{ seconds | duration }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-        </td>
         <td>
-          {{ counts(run.counts_json()) }}
-          {% if run.error %}<div class="sub sub-bad">{{ run.error }}</div>{% endif %}
+          <strong>{{ source_names.get(run.source_id, run.source_id) if run.source_id else "All Outputs" }}</strong>
+          <div class="sub">{{ run.type }}{% if run.source_id %} · <span class="mono">{{ run.source_id }}</span>{% endif %}</div>
+        </td>
+        <td data-label="Status">{{ pill(run.status) }}</td>
+        <td data-label="Started">{{ run.started_at | when }}</td>
+        <td data-label="Took">
+          {% if not run.finished_at %}running
+          {% elif run.timings %}
+          <details class="advanced">
+            <summary>{{ run.duration_seconds | duration }}</summary>
+            <ul class="run-timings">{% for stage, seconds in run.timings.items() %}<li>{{ stage }} {{ seconds | duration }}</li>{% endfor %}</ul>
+          </details>
+          {% else %}{{ run.duration_seconds | duration }}{% endif %}
+        </td>
+        <td data-label="Result">
+          {% if run.status == "not_modified" %}unchanged upstream
+          {% elif run.type == "compile" and run.compile_counts.outputs %}
+          <details class="advanced">
+            {% set published = run.compile_counts.outputs | length %}
+            <summary>{{ published }} Output{{ "" if published == 1 else "s" }}</summary>
+            {{ counts(run.counts_json()) }}
+          </details>
+          {% elif run.type == "compile" %}{{ counts(run.counts_json()) }}
+          {% elif run.counts_json() %}
+          {% if fetched.added or fetched.removed %}{% if fetched.added %}+{{ "{:,}".format(fetched.added) }}{% endif %}{% if fetched.added and fetched.removed %}, {% endif %}{% if fetched.removed %}-{{ "{:,}".format(fetched.removed) }}{% endif %}{% else %}no changes{% endif %}
+          <div class="sub">{{ "{:,}".format(fetched.valid) }} valid, {{ "{:,}".format(fetched.invalid) }} invalid</div>
+          {% endif %}
+          {% if run.error %}<div class="sub {{ 'sub-warn' if run.status == 'blocked' else 'sub-bad' }}">{{ run.error }}</div>{% endif %}
         </td>
       </tr>
       {% endfor %}

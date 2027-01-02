@@ -1,63 +1,78 @@
 {# The whole dashboard. htmx swaps a fresh copy in every minute (/partials/dashboard),
    and as soon as the status line reports a finished run (run-finished). The Chart.js
    island redraws the charts from #chart-data after each swap. #}
-{% from "_ui.html" import pill %}
+{% from "_ui.html" import warning_icon %}
 <div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every 60s, run-finished from:body" hx-swap="outerHTML">
 
-<header class="card dash-head">
-  <div>
-    <p class="dash-title" aria-hidden="true">Dashboard</p>
+<header class="page-head">
+  <div class="page-head-title">
+    <h1>Dashboard</h1>
     <p class="muted">
       {% if last_compile %}Last Compile {{ last_compile.finished_at | when("still running") }}{% else %}No Compile has run yet.{% endif %}
       {% if scheduler_on %}· Next compile at {{ next_compile_at | when("not scheduled") }}{% endif %}
     </p>
     {% if not scheduler_on %}<p class="muted">Scheduler is off: Fetch and Compile run only when started by hand.</p>{% endif %}
   </div>
-  <div class="dash-head-side">
-    <span class="health health-{{ health.tone }}" role="status">{{ health.label }}</span>
-    {% if last_compile %}<span class="sr-only">Last Compile status: <span id="last-compile-status">{{ last_compile.status }}</span></span>{% endif %}
-    <form method="post" action="/runs/now">
-      {{ csrf_input() }}
-      <button type="submit">Run now</button>
-    </form>
-  </div>
+  <span class="pill pill-{{ health.tone }}" role="status">{{ health.label }}</span>
+  {% if last_compile %}<span class="sr-only">Last Compile status: <span id="last-compile-status">{{ last_compile.status }}</span></span>{% endif %}
+  {% if stats %}
+  <form method="post" action="/runs/now">
+    {{ csrf_input() }}
+    <button type="submit" id="dashboard-run-now">Run now</button>
+  </form>
+  {% endif %}
   {% include "_status.html" %}
-  {% if last_compile and last_compile.error %}
-  {% if last_compile.status == "blocked" %}
-  <div class="notice notice-warn guard-note" role="status">
+</header>
+
+{% if home_alerts %}
+<section class="notice notice-bad" role="alert">
+  {{ warning_icon() }}
+  <div>
+    <h2>Your own network appears in upstream feeds</h2>
+    <p>
+      The last Compile kept these values out of every Output. Check why the Sources list
+      them (Lookup explains each one).
+    </p>
+    <ul>
+      {% for value, sources in home_alerts %}
+      <li><a href="/lookup?q={{ value | urlencode }}">{{ value }}</a>, listed by {{ sources }}</li>
+      {% endfor %}
+    </ul>
+    {% if home_hit_count > home_alerts | length %}
+    <p>and {{ home_hit_count - home_alerts | length }} more.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if last_compile and last_compile.error %}
+{% if last_compile.status == "blocked" %}
+<div class="notice notice-warn" role="status">
+  {{ warning_icon() }}
+  <div>
     <p><strong>Outputs not updated:</strong> {{ last_compile.error }}.</p>
     <p>Devices keep the previous lists, so a broken upstream feed can't empty them.
       If the drop is expected, <a href="/runs#force-compile">Force Compile</a> publishes the new lists.</p>
   </div>
-  {% elif last_compile.status == "ok" %}
-  <p class="notice notice-info guard-note" role="status">Published with Force Compile. The Shrink Guard had flagged: {{ last_compile.error }}.</p>
-  {% else %}
-  <p class="error guard-note" role="alert"><strong>The last Compile failed:</strong> {{ last_compile.error }}</p>
-  {% endif %}
-  {% endif %}
-</header>
+</div>
+{% elif last_compile.status == "ok" %}
+<p class="notice notice-info" role="status">Published with Force Compile. The Shrink Guard had flagged: {{ last_compile.error }}.</p>
+{% else %}
+<div class="notice notice-bad" role="alert">{{ warning_icon() }}<p><strong>The last Compile failed:</strong> {{ last_compile.error }}</p></div>
+{% endif %}
+{% endif %}
 
-{% if home_alerts %}
-<section class="alert-banner" role="alert">
-  <h2>Your own network appears in upstream feeds</h2>
-  <p>
-    The last Compile kept these values out of every Output. Check why the Sources list
-    them (Lookup explains each one).
-  </p>
-  <ul>
-    {% for value, sources in home_alerts %}
-    <li><a href="/lookup?q={{ value | urlencode }}">{{ value }}</a>, listed by {{ sources }}</li>
-    {% endfor %}
-  </ul>
-  {% if home_hit_count > home_alerts | length %}
-  <p>and {{ home_hit_count - home_alerts | length }} more.</p>
-  {% endif %}
-</section>
+{% if attention_count %}
+<div class="notice notice-warn" role="status">
+  {{ warning_icon() }}
+  <p>{{ attention_count }} of {{ enabled_blocklist_count }} Sources need{{ "s" if attention_count == 1 }} attention: {{ problems }}.</p>
+  <a href="/sources">Open Sources</a>
+</div>
 {% endif %}
 
 {% if not stats %}
-<section id="cleanup" class="card first-run">
-  <h2 class="caps">Getting started</h2>
+<section class="card">
+  <h2>Getting started</h2>
   {% if scheduler_on and next_compile_at %}
   <p>The first Compile runs at {{ next_compile_at | when }}. The numbers and charts appear once it finishes, or start it now.</p>
   {% else %}
@@ -70,209 +85,136 @@
   <p class="hint">Pick the lists you want on <a href="/sources">Sources</a> first.</p>
 </section>
 {% else %}
-{%- set received = stats.listed + stats.rejected -%}
-{%- set ip = stats.kinds.get("ip", {}) -%}
-<div class="tiles">
-  <div class="tile">
-    <p class="tile-label">Active IPs</p>
-    <p class="tile-value">{{ "{:,}".format(stats.kept("ip")) }}</p>
-    <p class="tile-note"><span class="t-high">{{ "{:,}".format(ip.get("high", 0)) }} high</span> / <span class="t-medium">{{ "{:,}".format(ip.get("medium", 0)) }} medium</span> / <span class="t-low">{{ "{:,}".format(ip.get("low", 0)) }} low</span></p>
-  </div>
-  <div class="tile">
-    <p class="tile-label">Active domains</p>
-    <p class="tile-value">{{ "{:,}".format(stats.kept("domain")) }}</p>
-    <p class="tile-note">{% for name, count in stats.categories.get("domain", {}).items() | sort(attribute="1", reverse=true) %}{{ "{:,}".format(count) }} {{ category_labels.get(name, name) | lower }}{% if not loop.last %} / {% endif %}{% else %}none{% endfor %}</p>
-  </div>
-  <div class="tile{% if failing_count or stale_count or frozen_count %} is-warn{% endif %}">
-    <p class="tile-label">Blocklist Sources</p>
-    <p class="tile-value">{{ enabled_blocklist_count }}</p>
-    <p class="tile-note">{{ failing_count }} failing, {{ stale_count }} Stale, {{ frozen_count }} frozen{% if waiting_count %}, {{ waiting_count }} waiting for first Fetch{% endif %} · <a href="/sources">Sources</a></p>
-  </div>
-  <div class="tile tile-keep">
-    <p class="tile-label">Cleaned up</p>
-    <p class="tile-value">{{ "{:,}".format(stats.duplicates + stats.rejected + stats.allowlisted + stats.home) }}</p>
-    <p class="tile-note">{{ "{:,}".format(stats.duplicates) }} duplicates · {{ "{:,}".format(stats.rejected) }} invalid · {{ "{:,}".format(stats.allowlisted + stats.home) }} allowlisted</p>
-  </div>
-</div>
-
-<script type="application/json" id="chart-data">{{ chart_data | tojson }}</script>
-
-<div class="grid-2">
-  <section class="card">
-    <h2 class="caps">Confidence Tiers</h2>
-    <div class="chart chart-bar"><canvas data-chart="tiers" aria-label="Kept {{ chart_data.tiers.kind }} per Confidence Tier" role="img"></canvas></div>
-    <div class="tier-legend">
-      {% for t in tiers %}
-      <span>{{ t | capitalize }} ({{ chart_data.tiers.kind }}): {{ "{:,}".format(chart_data.tiers["values"][loop.index0]) }} ({{ "{:.1%}".format(chart_data.tiers["values"][loop.index0] / chart_data.tiers.total) if chart_data.tiers.total else "0%" }})</span>
-      {% endfor %}
-      <span>High: {{ tier_high }} or more independent Sources list it · Medium: {{ tier_medium }} or more · Low: fewer.</span>
-    </div>
-  </section>
-  <section class="card">
-    <h2 class="caps">{{ chart_data.categories.title }}</h2>
-    <div class="chart chart-donut"><canvas data-chart="categories" aria-label="{{ chart_data.categories.title }}" role="img"></canvas></div>
-  </section>
-</div>
-
 <section class="card">
-  <h2 class="caps">Latest changes</h2>
-  <div class="grid-2 changes">
-    <div>
-      <h3 class="caps-sub">Sources (newest Fetch)</h3>
-      {%- set ok_changes = source_changes | selectattr("status", "equalto", "ok") | list -%}
-      {%- set added = ok_changes | sum(attribute="added") -%}
-      {%- set removed = ok_changes | sum(attribute="removed") -%}
-      <div class="tags">
-        {% if added or removed %}
-        <span class="tag {{ 'tag-add' if added else 'tag-zero' }}">{{ "+" if added }}{{ "{:,}".format(added) }} added</span>
-        <span class="tag {{ 'tag-rem' if removed else 'tag-zero' }}">{{ "-" if removed }}{{ "{:,}".format(removed) }} removed</span>
-        <span class="tag tag-net">Net {{ "+" if added > removed }}{{ "{:,}".format(added - removed) }}</span>
-        {% else %}<span class="muted">No changes in the newest Fetches.</span>{% endif %}
-      </div>
-      <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>Source</th><th class="num">Added</th><th class="num">Removed</th><th>Fetched</th></tr></thead>
-        <tbody>
-          {% for c in source_changes %}
-          <tr>
-            <td>{{ c.name }}</td>
-            {% if c.status in ("ok", "not_modified") %}
-            <td class="num {{ 'delta-up' if c.added else 'muted' }}">{{ "+" if c.added }}{{ "{:,}".format(c.added) }}</td>
-            <td class="num {{ 'delta-down' if c.removed else 'muted' }}">{{ "-" if c.removed }}{{ "{:,}".format(c.removed) }}</td>
-            {% else %}
-            <td class="num muted">-</td>
-            <td class="num muted">-</td>
-            {% endif %}
-            <td class="nowrap">{{ c.at | when("running") }}
-              {% if c.status == "not_modified" %}<div class="sub">unchanged upstream</div>
-              {% elif c.status not in ("ok", "running") %}<div class="sub sub-bad">{{ c.status }}</div>{% endif %}</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="4" class="muted">No Fetch yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      </div>
-    </div>
-    <div>
-      <h3 class="caps-sub">Outputs (since the previous Compile)</h3>
-      <div class="table-wrap">
-      <table class="table">
-        <thead><tr><th>Output</th><th class="num">Entries</th><th class="num">Change</th></tr></thead>
-        <tbody>
-          {% for o in output_changes %}
-          <tr>
-            <td>{{ o.name }}</td>
-            <td class="num">{{ "{:,}".format(o.count) if o.count is not none else "never" }}</td>
-            <td class="num {% if o.change and o.change > 0 %}delta-up{% elif o.change and o.change < 0 %}delta-down{% else %}muted{% endif %}">
-              {% if o.change is none %}new{% elif o.change > 0 %}+{{ "{:,}".format(o.change) }}{% elif o.change < 0 %}{{ "{:,}".format(o.change) }}{% else %}0{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      </div>
-    </div>
+  <div class="card-head">
+    <h2>From lists to blocks</h2>
+    <span class="muted">{% if last_compile.status != "ok" %}Compile {{ stats_at | when }}. {% endif %}Small flows are drawn wider than scale.</span>
   </div>
+  {% if flow %}<div class="flow-box">{% include "_flow.html" %}</div>{% else %}<p>No Source listed anything in the last Compile.</p>{% endif %}
 </section>
 
-<div class="grid-2">
+<div class="pair">
   <section class="card">
-    <h2 class="caps">24h trend</h2>
-    {% if chart_data.day.labels %}
-    {%- set d = chart_data.day.delta -%}
-    {% if chart_data.day.labels | length > 1 %}<p class="hint">{% if stats.kept("ip") or not stats.kept("domain") %}IPs delta: {% if d.ip is none %}n/a{% else %}{{ "+" if d.ip >= 0 }}{{ "{:,}".format(d.ip) }}{% endif %} | {% endif %}{% if stats.kept("domain") %}Domains delta: {% if d.domain is none %}n/a{% else %}{{ "+" if d.domain >= 0 }}{{ "{:,}".format(d.domain) }}{% endif %} | {% endif %}High delta: {% if d.high is none %}n/a{% else %}{{ "+" if d.high >= 0 }}{{ "{:,}".format(d.high) }}{% endif %}</p>{% endif %}
-    <div class="chart chart-line"><canvas data-chart="day" aria-label="Kept IPs and domains over the last 24 hours" role="img"></canvas></div>
-    {% if chart_data.day.labels | length == 1 %}<p class="hint">The trend fills in as Compiles run, hourly{% if next_compile_at %}; next at {{ next_compile_at | when }}{% endif %}.</p>{% endif %}
-    {% else %}<p class="muted">No Compile in the last 24 hours.</p>{% endif %}
-  </section>
-  <section class="card">
-    <h2 class="caps">30d trend</h2>
-    {% if chart_data.month.labels %}
-    <div class="chart chart-line"><canvas data-chart="month" aria-label="Kept IPs and domains over the last 30 days" role="img"></canvas></div>
-    {% if chart_data.month.labels | length == 1 %}<p class="hint">The trend fills in as Compiles run, one point per day.</p>{% endif %}
-    {% else %}<p class="muted">No Compile in the last 30 days.</p>{% endif %}
-  </section>
-</div>
-
-<div class="grid-2">
-  <section id="cleanup" class="card">
-    <div class="card-head"><h2 class="caps">Cleanup funnel</h2><span class="muted">Compile {{ stats_at | when }}</span></div>
-    <div class="funnel">
-      {% for step in funnel %}
-      <div class="funnel-label">{{ step.label }}<span class="sub">{{ step.note }}</span></div>
-      <svg class="funnel-bar" viewBox="0 0 {{ funnel_width }} 14" preserveAspectRatio="none" aria-hidden="true">
-        <rect class="track" x="0" y="0" width="{{ funnel_width }}" height="14" rx="3"></rect>
-        <rect class="bar-{{ step.tone }}" x="0" y="0" width="{{ step.width }}" height="14" rx="3"></rect>
-      </svg>
-      <div class="funnel-value num">{{ "{:,}".format(step.value) }}</div>
+    <h2>Confidence Tiers</h2>
+    <div class="fill">
+      {% for bar in tier_bars %}
+      <div class="tier">
+        <h3>{{ bar.label }}</h3>
+        <svg class="tier-bar" aria-hidden="true">
+          {% for part in bar.segments if part.value %}<rect class="tier-{{ part.tier }}" x="{{ "%.2f" | format(part.x) }}%" width="{{ "%.2f" | format(part.width) }}%" height="100%"/>{% endfor %}
+        </svg>
+        <p>{% for part in bar.segments %}<span><i class="swatch tier-{{ part.tier }}"></i>{{ part.tier | capitalize }} <b>{{ "{:,}".format(part.value) }}</b></span>{% endfor %}</p>
+      </div>
+      {% else %}
+      <p class="muted">Nothing to block in the last Compile.</p>
       {% endfor %}
+      <p class="hint">High: {{ tier_high }} or more independent Sources list it. Medium: {{ tier_medium }} or more. Low: fewer.</p>
     </div>
   </section>
 
-  <section class="card">
-    <div class="card-head"><h2 class="caps">Source overlap</h2><span class="muted">entries no other Source lists</span></div>
-    <div class="table-wrap">
-    <table class="table">
-      <thead>
-        <tr><th>Source</th><th class="num">Entries</th><th class="num">Only here</th><th>Closest match</th><th class="col-bar"><span class="sr-only">Chart</span></th></tr>
-      </thead>
-      <tbody>
-        {% for row in source_rows %}
-        <tr>
-          <td>{{ row.name }}</td>
-          <td class="num">{{ "{:,}".format(row.entries) }}</td>
-          <td class="num">{{ "{:.0%}".format(row.unique_share) }}</td>
-          <td>{{ row.closest_text }}</td>
-          <td class="col-bar">
-            <svg class="overlap-bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-              <rect class="bar-shared" x="0" y="0" width="{{ row.width }}" height="10" rx="2"></rect>
-              <rect class="bar-keep" x="0" y="0" width="{{ row.unique_width }}" height="10" rx="2"></rect>
-            </svg>
-          </td>
-        </tr>
+  {% set periods = {"day": ("24 hours", "hourly"), "month": ("30 days", "one point per day")} %}
+  <section class="card trend">
+    <div class="card-head">
+      <h2>Trend</h2>
+      {% if trend.first %}
+      <div class="switch" role="group" aria-label="Period">
+        {% for period, (label, _) in periods.items() %}
+        <input type="radio" name="trend-period" id="trend-{{ period }}" value="{{ period }}"{% if period == trend.first %} checked{% endif %}><label for="trend-{{ period }}">{{ label }}</label>
         {% endfor %}
-      </tbody>
-    </table>
+      </div>
+      {% endif %}
     </div>
+    {% if trend.first %}
+    <script type="application/json" id="chart-data">{{ chart_data | tojson }}</script>
+    {% for period, (label, pace) in periods.items() %}
+    <div class="charts fill" data-period="{{ period }}"{% if period != trend.first %} hidden{% endif %}>
+      {% if period in trend.ready %}
+      {% for kind, name in trend.kinds %}
+      {%- set values = chart_data[period][kind] | reject("none") | list -%}
+      {%- set delta = chart_data[period].delta[kind] -%}
+      <div>
+        <p class="chart-head"><b>{{ name }}</b> <span class="muted">{{ "{:,}".format(values[-1]) if values else "-" }}{% if delta is not none %}, {{ "+" if delta >= 0 }}{{ "{:,}".format(delta) }}{% endif %}</span></p>
+        <div class="chart"><canvas data-chart="{{ period }}-{{ kind }}" aria-label="Kept {{ name }} over the last {{ label }}" role="img"></canvas></div>
+      </div>
+      {% else %}
+      <p class="muted">Nothing to block in this period.</p>
+      {% endfor %}
+      {% elif not chart_data[period].labels %}
+      <p class="muted">No Compile in the last {{ label }}.</p>
+      {% else %}
+      <p class="muted">The trend fills in as Compiles run, {{ pace }}.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="fill"><p class="muted">The trend fills in as Compiles run, hourly{% if next_compile_at %}; next at {{ next_compile_at | when }}{% endif %}.</p></div>
+    {% endif %}
   </section>
 </div>
-{% endif %}
 
 <section class="card">
-  <h2 class="caps">Download links</h2>
-  {% if outputs %}
+  <div class="card-head">
+    <h2>Sources</h2>
+    <span class="muted">{% if waiting_count %}{{ waiting_count }} waiting for first Fetch. {% endif %}{% if source_rows | length > table_rows %}Problems first, then largest. {% endif %}<a href="/sources">Manage</a></span>
+  </div>
+  {% if source_rows %}
   <div class="table-wrap">
-  <table class="table table-stack dl-table">
-    <thead>
-      <tr><th>Name</th><th>Min Tier</th><th class="num">Entries</th><th>Last updated</th><th class="col-action"><span class="sr-only">Actions</span></th></tr>
-    </thead>
+  <table class="table">
+    <thead><tr><th>Source</th><th class="num">Entries</th><th class="num" title="Entries no other Source lists">Only here</th><th class="wide-only">Closest match</th><th class="num roomy-only">Added</th><th class="num roomy-only">Removed</th><th class="num">Fetched</th></tr></thead>
     <tbody>
-      {% for kind, label in output_group_options %}
-      {% set group = outputs | selectattr("kind", "equalto", kind) | list %}
-      {% if group %}
-      <tr class="dl-group"><td colspan="5">{{ label }}</td></tr>
-      {% for output in group %}
+      {% for row in source_rows[:table_rows] %}
+      {%- set c = row.change -%}
+      {%- set counted = c and c.status in ("ok", "not_modified") -%}
       <tr>
-        <td class="nowrap">{{ output.name }} <span class="sub-inline">{{ output.format }}</span></td>
-        <td data-label="Min Tier">{{ output.min_tier }}</td>
-        <td class="num" data-label="Entries">{{ "{:,}".format(output.last_count) if output.last_count is not none else "-" }}</td>
-        <td class="nowrap" data-label="Last updated">{{ output.last_published_at | when("-") }}</td>
-        <td class="actions">{% if output.last_published_at %}<a class="button btn-secondary btn-small" href="/outputs/{{ output.name }}/download" download>Download</a>{% endif %}</td>
+        <td>{{ row.name }}</td>
+        <td class="num">{{ "{:,}".format(row.entries) if row.entries is not none else "-" }}</td>
+        <td class="num">{{ "{:.0%}".format(row.unique_share) if row.unique_share is not none else "-" }}</td>
+        <td class="wide-only">{{ row.closest_text }}</td>
+        <td class="num roomy-only">{% if counted %}{{ "+" if c.added }}{{ "{:,}".format(c.added) }}{% else %}-{% endif %}</td>
+        <td class="num roomy-only">{% if counted %}{{ "-" if c.removed }}{{ "{:,}".format(c.removed) }}{% else %}-{% endif %}</td>
+        <td class="num fetched">
+          {%- if row.state == "failed" %}<b class="sub-bad">failed</b>
+          {%- elif row.state in ("Stale", "frozen") %}<b class="sub-warn">{{ row.state }}</b>
+          {%- elif row.state == "never fetched" %}<span class="muted">waiting</span>
+          {%- endif %}
+          {% if c %}{{ c.at | when_short("running") }}{% endif %}</td>
       </tr>
-      {% endfor %}
-      {% endif %}
       {% endfor %}
     </tbody>
   </table>
   </div>
+  {% if source_rows | length > table_rows %}<p><a href="/sources">See all {{ source_rows | length }} Sources</a></p>{% endif %}
+  {% else %}
+  <p>No Source is enabled. Pick the lists you want on <a href="/sources">Sources</a>.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>Outputs</h2><a href="/outputs">Feed URLs and tokens</a></div>
+  {% if output_rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Output</th><th class="wide-only">Min Tier</th><th class="num">Entries</th><th class="num wide-only">Change</th><th class="num wide-only">Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+      {% for output, now in output_rows[:table_rows] %}
+      <tr>
+        <td>{{ output.name }} <span class="sub-inline">{{ output.format }}</span></td>
+        <td class="wide-only">{{ output.min_tier }}{% if output.min_lists %}, {{ output.min_lists }}+ lists{% endif %}</td>
+        <td class="num">{{ "{:,}".format(now.count) if now.count is not none else "-" }}</td>
+        <td class="num wide-only">{% if now.change is none %}{{ "new" if now.count is not none else "-" }}{% else %}{{ "+" if now.change > 0 }}{{ "{:,}".format(now.change) }}{% endif %}</td>
+        <td class="num wide-only">{{ output.last_published_at | when_short }}</td>
+        <td class="num">{% if output.last_published_at %}<a href="/outputs/{{ output.name }}/download" download aria-label="Download {{ output.name }}">Download</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if output_rows | length > table_rows %}<p><a href="/outputs">See all {{ output_rows | length }} Outputs</a></p>{% endif %}
   {% else %}
   <p>No Outputs configured.</p>
   {% endif %}
 </section>
 
-<div class="dash-foot muted">
-  <span>Auto refresh every minute. Last refreshed: <strong>{{ refreshed_at | when }}</strong> · Database {{ storage[0] | size }}, Outputs {{ storage[1] | size }} · <a href="/settings#storage">Storage</a></span>
-  <span><a href="/outputs">Feed URLs and tokens</a> | <a href="/runs">Run history</a></span>
-</div>
+<p class="dash-foot">Auto refresh every minute. Last refreshed: <strong>{{ refreshed_at | when }}</strong> · Database {{ storage[0] | size }}, Outputs {{ storage[1] | size }} · <a href="/settings#storage">Storage</a> · <a href="/runs">Run history</a></p>
 </div>

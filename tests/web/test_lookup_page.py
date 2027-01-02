@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from tests.factories import make_entry
 from threatcull.clock import utcnow
+from threatcull.datadir import outputs_dir
 from threatcull.store.allowlist import add_entry
 from threatcull.store.db import open_database
 from threatcull.store.outputs import OutputSpec, create_output, ensure_default_outputs
@@ -198,7 +199,8 @@ def test_lookup_page_next_compile_promise_allows_for_a_cap(
     finally:
         conn.close()
     page = client.get("/lookup", params={"q": "45.9.23.3"}).text
-    assert "gets this Indicator at the next Compile, unless a cap leaves it out." in page
+    assert "It qualifies for ip-new (cap 10, not published yet), but a cap" in page
+    assert "adds it to" not in page
 
 
 def test_lookup_page_with_only_unpublished_outputs_says_not_published_yet(
@@ -210,6 +212,8 @@ def test_lookup_page_with_only_unpublished_outputs_says_not_published_yet(
         conn.commit()
     finally:
         conn.close()
+    for file in outputs_dir(tmp_path).iterdir():
+        file.unlink()
     page = client.get("/lookup", params={"q": "45.9.23.3"}).text
     assert "Published in" not in page
     assert "Qualifies, not published yet" in page
@@ -249,15 +253,68 @@ def test_lookup_page_allowlist_entry_without_a_note_has_no_trailing_colon(
     assert "allowlisted by 45.9.22.8<" in page
 
 
-def test_lookup_page_cap_note_shows_only_for_a_capped_output(
+def test_lookup_page_has_no_cap_note_when_the_capped_output_holds_it(
     client: TestClient, logged_in: str, seeded_roles: None
 ) -> None:
-    capped = client.get("/lookup", params={"q": "45.9.20.1"}).text
-    assert "ip-medium (cap 25000)" in capped
-    assert "An Output with a cap" in capped
-    uncapped = client.get("/lookup", params={"q": "45.9.23.3"}).text
-    assert "ip-low" in uncapped
-    assert "An Output with a cap" not in uncapped
+    page = client.get("/lookup", params={"q": "45.9.20.1"}).text
+    assert "ip-medium (cap 25000)" in page
+    assert "a cap keeps the highest scores" not in page
+
+
+def test_lookup_page_does_not_count_an_output_whose_cap_left_it_out(
+    client: TestClient, logged_in: str, seeded_roles: None, tmp_path: Path
+) -> None:
+    conn = open_database(tmp_path)
+    try:
+        create_output(conn, OutputSpec("ip-one", "ip", frozenset({"malicious"}), "low", 1, "plain"))
+    finally:
+        conn.close()
+    assert PipelineRunner(tmp_path).run().status == "ok"
+    kept = client.get("/lookup", params={"q": "45.9.20.1"}).text  # the highest score
+    assert "ip-one (cap 1)" in kept
+    assert "but a cap" not in kept
+    left_out = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    assert "Published in 1 Output<" in left_out
+    assert "It qualifies for ip-one (cap 1), but a cap" in left_out
+
+
+def test_lookup_page_after_a_blocked_compile_says_what_devices_get(
+    client: TestClient, logged_in: str, tmp_path: Path
+) -> None:
+    feed = tmp_path / "feed.txt"
+    feed.write_text("".join(f"45.9.20.{i}\n" for i in range(1, 101)))
+    conn = open_database(tmp_path)
+    try:
+        sync_catalog(conn, [make_entry(id="a", url=feed.as_uri(), default_enabled=True)])
+        create_output(
+            conn, OutputSpec("ip-all", "ip", frozenset({"malicious"}), "low", None, "plain")
+        )
+    finally:
+        conn.close()
+    runner = PipelineRunner(tmp_path)
+    assert runner.run().status == "ok"
+    feed.write_text("45.9.20.1\n45.9.99.1\n")
+    assert runner.run().status == "blocked"
+    guard = "The Shrink Guard blocked the last Compile"
+    gone = client.get("/lookup", params={"q": "45.9.20.50"}).text
+    assert "Published in 1 Output<" in gone
+    assert "publishes removes it from ip-all." in gone
+    assert guard in gone
+    new = client.get("/lookup", params={"q": "45.9.99.1"}).text
+    assert "Published in 1 Output<" not in new
+    assert "Qualifies, not published yet" in new
+    assert "publishes adds it to ip-all." in new
+    assert guard in new
+    assert guard not in client.get("/lookup", params={"q": "45.9.20.1"}).text
+
+
+def test_lookup_page_shows_a_newly_allowlisted_value_is_still_published(
+    client: TestClient, logged_in: str, seeded_roles: None, tmp_path: Path
+) -> None:
+    client.post("/allowlist", data={"csrf": logged_in, "value": "45.9.23.3"})
+    page = client.get("/lookup", params={"q": "45.9.23.3"}).text
+    assert ">Allowlisted</span>" in page
+    assert "publishes removes it from ip-low." in page
 
 
 def test_lookup_page_treats_whitespace_as_no_value(client: TestClient, logged_in: str) -> None:
