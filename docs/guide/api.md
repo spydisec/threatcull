@@ -210,5 +210,5 @@ URL.
 
 ## Health check
 
-`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.11.1"}`. The container's
+`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.12.0"}`. The container's
 health check uses it.

@@ -8,12 +8,18 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.12.0] - 2027-01-02
+
+Lists that fit your firewall, and a check on where a list can lead ThreatCull. The upgrade needs no
+action from you, and your feed URLs stay the same.
+
 ### Added
 
 - **Change an Output's cap on the Outputs page.** Open **Token and limits**, the new name of **Token and
   minimum**, and enter it under **Max entries**. The feed URL stays the same.
 - **A `plain-no-comments` format** for IP and domain Outputs: one entry per line and no comment lines,
-  for firewalls that refuse them.
+  for firewalls that refuse them. ThreatCull 2.11 can't read an Output in this format, so restore a
+  backup from before the upgrade if you go back.
 - The guide says how to [use an Output with a firewall](docs/guide/outputs.md#use-it-with-a-firewall).
 
 ### Changed
@@ -1012,7 +1018,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.11.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/spydisec/threatcull/compare/v2.11.1...v2.12.0
 [2.11.1]: https://github.com/spydisec/threatcull/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/spydisec/threatcull/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/spydisec/threatcull/compare/v2.10.0...v2.10.1
