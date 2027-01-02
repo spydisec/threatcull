@@ -205,8 +205,8 @@ ThreatCull shows it once.
   `404 not found`. Check `last_published_at` in `GET /api/v1/outputs` to tell them apart.
 
 `/outputs/<name>/download` is the **Download** button in the web UI and needs a logged-in session.
-A device given that URL gets redirected to the login page. AdGuard Home, for example, then reports
-"data is HTML, not plain text". Give devices the feed URL.
+Without one it answers `401` and a line of text that says to use the feed URL. Give devices the feed
+URL.
 
 ## Health check
 

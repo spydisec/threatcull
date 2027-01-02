@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.test_compiling import _setup
@@ -32,11 +33,17 @@ def test_download_serves_the_published_file_as_an_attachment(
     assert "45.9.20.1" in response.text
 
 
-def test_download_needs_a_login(client: TestClient, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["ips", "nope"])
+def test_a_device_with_the_download_link_is_told_to_use_the_feed_url(
+    client: TestClient, tmp_path: Path, name: str
+) -> None:
     _publish(tmp_path)
-    response = client.get("/outputs/ips/download", follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"].startswith("/login")
+    response = client.get(f"/outputs/{name}/download", follow_redirects=False)
+    assert response.status_code == 401
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert response.headers["cache-control"] == "no-store"
+    assert "use the Output's feed URL" in response.text
+    assert "45.9.20.1" not in response.text
 
 
 def test_download_of_an_unknown_or_unpublished_output_is_404(
