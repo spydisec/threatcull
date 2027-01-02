@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format types test security audit prose catalog-docs ui ui-check check
+.PHONY: help setup lint format types test test-browser security audit prose catalog-docs ui ui-check check
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -31,6 +31,10 @@ types: ## mypy --strict (src, scripts, tests)
 test: ## Tests with coverage (offline, in parallel)
 	uv run pytest -n auto --cov --cov-report=term-missing
 
+test-browser: ## The web UI in a real browser (THREATCULL_BROWSER=chromium, firefox or webkit)
+	uv run playwright install $${THREATCULL_BROWSER:-chromium}
+	uv run pytest -m browser -n auto tests/browser
+
 audit: ## Vulnerability audit of runtime dependencies
 	@tmp=$$(mktemp); \
 	uv export --frozen --no-dev --no-emit-project --format requirements-txt -o $$tmp >/dev/null && \
@@ -46,4 +50,4 @@ ui: ## Rebuild the TypeScript islands bundle (needs Node)
 ui-check: ui ## Fail if the committed islands bundle is out of date
 	@git diff --quiet -- src/threatcull/web/static/islands.js || { echo "islands.js is out of date: run make ui and stage it"; exit 1; }
 
-check: lint prose types ui-check test security ## Everything CI runs
+check: lint prose types ui-check test test-browser security ## Everything CI runs

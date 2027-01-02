@@ -25,6 +25,7 @@ threatcull = "threatcull.cli:main"
 [dependency-groups]
 dev = [
     "mypy>=1.13",
+    "playwright>=1.56",
     "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",
@@ -66,9 +67,12 @@ module = ["apscheduler.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-markers -m 'not network'"
+addopts = "-ra --strict-markers -m 'not network and not browser'"
 testpaths = ["tests"]
-markers = ["network: reaches real upstream URLs (run explicitly with -m network)"]
+markers = [
+    "browser: drives a real browser (run explicitly with -m browser)",
+    "network: reaches real upstream URLs (run explicitly with -m network)",
+]
 filterwarnings = [
     # Our pinned fastapi/starlette still supports httpx for TestClient; httpx2 is
     # not on the Plan 2 approved dependency list. Narrowly targeted: exact
