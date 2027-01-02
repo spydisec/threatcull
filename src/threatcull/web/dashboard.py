@@ -18,7 +18,7 @@ from typing import Any
 
 from threatcull.clock import local, ts
 from threatcull.datadir import storage_bytes
-from threatcull.health import source_state, stale_source_ids
+from threatcull.health import source_state
 from threatcull.store.outputs import OutputSpec, list_outputs
 from threatcull.store.runs import (
     CompileStats,
@@ -315,12 +315,7 @@ def build_dashboard(
     sources = list_sources(conn)
     names = {source.id: source.name for source in sources}
     blocklists = [s for s in sources if s.enabled and s.role == "blocklist"]
-    stale_ids = set(stale_source_ids(blocklists, now=now, settings=settings))
-    fetched = {s.id: source_state(s, now=now, settings=settings) for s in blocklists}
-    states = {
-        source_id: "Stale" if state == "ok" and source_id in stale_ids else state
-        for source_id, state in fetched.items()
-    }
+    states = {s.id: source_state(s, now=now, settings=settings) for s in blocklists}
     counted = Counter(states.values())  # each Source once, so the parts add up
     problem_counts = (counted["failed"], counted["Stale"], counted["frozen"])
     scheduler = services.scheduler

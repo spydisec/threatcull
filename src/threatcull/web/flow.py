@@ -22,7 +22,7 @@ _LINE = 17
 _FULL = 92  # node height for everything that came in
 _SMALLEST = 10
 _POWER = 0.35  # compresses the scale, so a small flow next to a large one stays visible
-_SMALLEST_PERCENT = 4
+_SMALLEST_PERCENT = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +91,7 @@ def _inputs(stats: CompileStats, source_kinds: Mapping[str, str]) -> list[_Part]
     entries = {"domain": 0, "ip": 0}
     lists = {"domain": 0, "ip": 0}
     for source_id, share in stats.sources.items():
-        kind = source_kinds.get(source_id)
+        kind = stats.source_kinds.get(source_id) or source_kinds.get(source_id)
         if kind is None:  # deleted since this Compile: nobody knows what it listed
             return [_Part(stats.listed, f"from {_plural(len(stats.sources), 'list')}", "all")]
         entries[kind] += share.entries
@@ -152,7 +152,10 @@ def _stack(heights: Sequence[float]) -> float:
 
 
 def flow(stats: CompileStats, source_kinds: Mapping[str, str]) -> Flow | None:
-    """The picture for ``stats``, or None when the Sources listed nothing valid."""
+    """The picture for ``stats``, or None when the Sources listed nothing valid.
+
+    ``source_kinds`` holds today's kinds, for a Run that did not record its own.
+    """
     total = stats.listed
     if not total:
         return None
@@ -177,7 +180,7 @@ def flow(stats: CompileStats, source_kinds: Mapping[str, str]) -> Flow | None:
                 if left
                 else _ribbon((_MID_X + BAR, joined, slot), (x, y, size))
             )
-            percent = max(_SMALLEST_PERCENT, 100 * _share(part.value, total))
+            percent = max(_SMALLEST_PERCENT, 100 * part.value / total)
             placed.append(
                 FlowNode(part.value, part.label, part.tone, part.notes, x, y, size, path, percent)
             )

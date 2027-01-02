@@ -65,6 +65,11 @@ def test_fetch_state_ignores_the_enabled_flag(overrides: dict[str, Any], expecte
         ({"last_success_at": RECENT, "last_changed_at": RECENT}, "ok"),
         ({"last_success_at": RECENT, "last_changed_at": LONG_AGO}, "frozen"),
         ({"last_error": "HTTP 500", "last_changed_at": LONG_AGO}, "failed"),
+        ({"last_success_at": LONG_AGO}, "Stale"),
+        # A Frozen Source's entries count; a Stale one's do not, so Stale comes first.
+        ({"last_success_at": LONG_AGO, "last_changed_at": LONG_AGO}, "Stale"),
+        ({"last_success_at": LONG_AGO, "last_error": "HTTP 500"}, "failed"),
+        ({"role": "allowlist", "last_success_at": LONG_AGO}, "ok"),
         ({"enabled": False, "last_error": "HTTP 500"}, "disabled"),
         ({"enabled": False, "last_success_at": RECENT, "last_changed_at": LONG_AGO}, "disabled"),
         # Allowlists are never Frozen.

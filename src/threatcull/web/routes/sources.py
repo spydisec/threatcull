@@ -47,7 +47,7 @@ from threatcull.web.templating import render, render_fragment
 
 router = APIRouter()
 
-_PROBLEMS_FIRST = {"failed": 0, "frozen": 1}
+_PROBLEMS_FIRST = {"failed": 0, "Stale": 1, "frozen": 2}
 
 
 @router.get("/sources")
