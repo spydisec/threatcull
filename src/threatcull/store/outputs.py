@@ -30,7 +30,8 @@ OUTPUT_INDICATOR_KINDS: dict[str, tuple[IndicatorKind, ...]] = {
 # Public so callers that must validate a name before it becomes an OutputSpec
 # (e.g. the web layer's /o/{name} route, before it ever touches the
 # database) can reuse this exact pattern instead of duplicating it.
-NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+NAME_LENGTH = 63
+NAME_PATTERN = re.compile(rf"^[a-z0-9][a-z0-9-]{{0,{NAME_LENGTH - 1}}}$")
 _IP_CATEGORIES = frozenset({"malicious", "c2", "scanner"})
 MAX_MIN_LISTS = 100
 MAX_ENTRIES_LIMIT = 10**18 - 1  # 18 digits: SQLite stores whole numbers up to 19
@@ -57,13 +58,22 @@ class OutputSpec:
 
     def __post_init__(self) -> None:
         if not NAME_PATTERN.fullmatch(self.name):
-            raise ValueError(f"Output name {self.name!r} must be lowercase letters, digits, dashes")
+            if len(self.name) > NAME_LENGTH:  # too long to repeat in the message
+                raise ValueError(
+                    f"Output name has {len(self.name)} characters, the limit is {NAME_LENGTH}"
+                )
+            raise ValueError(
+                f"Output name {self.name!r} must be lowercase letters, digits and dashes, "
+                "and start with a letter or digit"
+            )
         if self.kind == "ip" and FORMATS[self.format].domain_only:
             raise ValueError(f"Output format {self.format} only suits domain Outputs")
         if not self.categories:
             raise ValueError("an Output needs at least one category")
         if self.max_entries is not None and self.max_entries < 1:
             raise ValueError("Output max_entries must be positive")
+        if self.max_entries is not None and self.max_entries > MAX_ENTRIES_LIMIT:
+            raise ValueError("Output max_entries must have at most 18 digits")
         if self.min_lists is not None and not 1 <= self.min_lists <= MAX_MIN_LISTS:
             raise ValueError(f"Output min_lists must be 1 to {MAX_MIN_LISTS}")
 
@@ -229,6 +239,22 @@ def set_min_lists(conn: sqlite3.Connection, name: str, min_lists: int | None) ->
     conn.execute(
         "UPDATE outputs SET min_lists = ?, last_groups = NULL WHERE name = ?",
         (changed.min_lists, name),
+    )
+
+
+def set_max_entries(conn: sqlite3.Connection, name: str, max_entries: int | None) -> None:
+    """Change the named Output's cap; None removes it.
+
+    Like ``set_min_lists``, it applies from the next Compile, which skips the shrink check
+    for this Output once when the value changed.
+    """
+    current = get_output(conn, name)
+    if max_entries == current.max_entries:
+        return
+    changed = replace(current, max_entries=max_entries)  # OutputSpec checks the range
+    conn.execute(
+        "UPDATE outputs SET max_entries = ?, last_groups = NULL WHERE name = ?",
+        (changed.max_entries, name),
     )
 
 

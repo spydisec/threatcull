@@ -194,7 +194,7 @@ http://<server-ip>:6969/o/<name>/<feed-token>
 http://<server-ip>:6969/o/<name>?token=<feed-token>
 ```
 
-Get the token by clicking **Rotate token** under **Token and minimum** on **Outputs**, or with the rotate endpoint above.
+Get the token by clicking **Rotate token** under **Token and limits** on **Outputs**, or with the rotate endpoint above.
 ThreatCull shows it once.
 
 - `GET` returns the file. `HEAD` returns only its headers.
@@ -205,10 +205,10 @@ ThreatCull shows it once.
   `404 not found`. Check `last_published_at` in `GET /api/v1/outputs` to tell them apart.
 
 `/outputs/<name>/download` is the **Download** button in the web UI and needs a logged-in session.
-A device given that URL gets redirected to the login page. AdGuard Home, for example, then reports
-"data is HTML, not plain text". Give devices the feed URL.
+Without one it answers `401` and a line of text that says to use the feed URL. Give devices the feed
+URL.
 
 ## Health check
 
-`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.11.1"}`. The container's
+`GET /healthz` needs no token and returns `{"status": "ok", "version": "2.12.0"}`. The container's
 health check uses it.

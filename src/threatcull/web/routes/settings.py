@@ -108,7 +108,7 @@ def create_api_token_page(
         message = (
             f"{exc}." + DUPLICATE_NAME_HINT if isinstance(exc, AlreadyExistsError) else str(exc)
         )
-        context = _settings_context(request, conn, api_token_error=message)
+        context = _settings_context(request, conn, api_token_error=message, api_token_name=name)
         return render(request, "settings.html", context, status_code=400)
     # Logs the token's name, never its value: semgrep's credential-leak rule matches on
     # the word "token" in the message.
@@ -196,11 +196,11 @@ _MAX_WHOLE = 999_999_999
 
 
 class PipelineFieldError(ValueError):
-    """A Pipeline value the form refuses, with the field it belongs to."""
+    """A Pipeline value the form refuses, with the fields it is about."""
 
-    def __init__(self, message: str, field: str | None = None) -> None:
+    def __init__(self, message: str, *fields: str) -> None:
         super().__init__(message)
-        self.field = field
+        self.fields = fields
 
 
 def _whole_number(value: str) -> int | None:
@@ -267,19 +267,24 @@ def _plain_settings_error(message: str) -> PipelineFieldError:
         label = PIPELINE_LABELS.get(name, name)
         units = PIPELINE_UNITS.get(name, "")
         return PipelineFieldError(f"{label} must be {low} to {high}{units}.", name)
-    return PipelineFieldError(_plain_settings_message(message))
-
-
-def _plain_settings_message(message: str) -> str:
-    """The form's words for a ``Settings`` error that names no single field."""
     if message.startswith("setting tiers"):
-        return "The Medium tier must be lower than the High tier."
+        return PipelineFieldError(
+            "The Medium tier must be lower than the High tier.", "tier_medium", "tier_high"
+        )
     if message.startswith("setting retention_days"):
-        return "Retention must be at least as long as the Active window."
+        return PipelineFieldError(
+            "Retention must be at least as long as the Active window.",
+            "retention_days",
+            "active_window_days",
+        )
     if message.startswith("setting ratios"):
         low, high = PERCENT_BOUNDS
-        return f"The Shrink limit and the Stale limit must be {low} to {high} percent."
-    return message
+        return PipelineFieldError(
+            f"The Shrink limit and the Stale limit must be {low} to {high} percent.",
+            "max_shrink",
+            "max_stale_ratio",
+        )
+    return PipelineFieldError(message)
 
 
 def _changed_values(entered: Mapping[str, str], shown: Mapping[str, str]) -> dict[str, Any]:
@@ -328,7 +333,7 @@ def save_pipeline_settings(
             request,
             conn,
             pipeline_error=str(exc),
-            pipeline_error_field=getattr(exc, "field", None),
+            pipeline_error_fields=getattr(exc, "fields", ()),
             pipeline_form=entered,
             pipeline_orig=shown,
         )

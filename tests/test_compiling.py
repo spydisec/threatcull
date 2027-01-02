@@ -124,7 +124,15 @@ def test_parent_of_an_allowlisted_domain_is_in_no_output(
     )
     domains = {Indicator(v, "domain") for v in ("example.com", "other.example.com")}
     apply_listing(conn, "d", domains, now=now, etag=None, last_modified=None)
-    formats: tuple[OutputFormat, ...] = ("plain", "hosts", "adguard", "rpz", "csv", "json")
+    formats: tuple[OutputFormat, ...] = (
+        "plain",
+        "plain-no-comments",
+        "hosts",
+        "adguard",
+        "rpz",
+        "csv",
+        "json",
+    )
     for fmt in formats:
         create_output(
             conn, OutputSpec(f"dom-{fmt}", "domain", frozenset({"malicious"}), "low", None, fmt)

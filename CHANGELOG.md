@@ -8,6 +8,41 @@ and published as `ghcr.io/spydisec/threatcull` for linux/amd64 and linux/arm64.
 
 ## [Unreleased]
 
+## [2.12.0] - 2027-01-02
+
+Lists that fit your firewall, and a check on where a list can lead ThreatCull. The upgrade needs no
+action from you, and your feed URLs stay the same.
+
+### Added
+
+- **Change an Output's cap on the Outputs page.** Open **Token and limits**, the new name of **Token and
+  minimum**, and enter it under **Max entries**. The feed URL stays the same.
+- **A `plain-no-comments` format** for IP and domain Outputs: one entry per line and no comment lines,
+  for firewalls that refuse them. ThreatCull 2.11 can't read an Output in this format, so restore a
+  backup from before the upgrade if you go back.
+- The guide says how to [use an Output with a firewall](docs/guide/outputs.md#use-it-with-a-firewall).
+
+### Changed
+
+- The **Enable** and **Disable** buttons on the Sources page have the size of the other row buttons.
+- A Run in progress and **my network** entries show in blue. Amber now means something needs a look.
+
+### Fixed
+
+- A device given an Output's **Download** link gets a message that says to use the feed URL, where it got
+  the login page.
+- An opened entry in the Runs history stays open when a Run finishes.
+- **Add and enable** opens **Advanced** when a field in there has a mistake, so you see what to fix.
+- A Pipeline settings error about two fields marks both.
+- Too long an Output name gets a short message with the limit, and a refused API token name stays
+  in its field.
+
+### Security
+
+- **A Catalog list can't reach private addresses,** and a public site can't redirect ThreatCull to one.
+  Lists you add yourself may still name a server on your own network. See
+  [Addresses a list can reach](docs/guide/security.md#addresses-a-list-can-reach).
+
 ## [2.11.1] - 2027-01-02
 
 Follow-ups to the new web UI. The upgrade needs no action from you.
@@ -983,7 +1018,8 @@ First release.
 - 🐳 **Container image** for linux/amd64 and linux/arm64 that runs as a non-root user with a health
   check.
 
-[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.11.1...HEAD
+[Unreleased]: https://github.com/spydisec/threatcull/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/spydisec/threatcull/compare/v2.11.1...v2.12.0
 [2.11.1]: https://github.com/spydisec/threatcull/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/spydisec/threatcull/compare/v2.10.1...v2.11.0
 [2.10.1]: https://github.com/spydisec/threatcull/compare/v2.10.0...v2.10.1

@@ -168,7 +168,7 @@ details.danger > summary { color: var(--bad); }
 .table-runs .kvs { margin-top: 0.25rem; }
 .table-outputs th:first-child { width: 52%; }
 .output-controls { margin-top: 0.25rem; }
-.control-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.75rem; max-width: 34rem; margin-top: 0.5rem; }
+.control-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.75rem; max-width: 51rem; margin-top: 0.5rem; }
 .control-pair .hint { margin: 0; }
 .control-pair form { gap: 0.5rem 0.75rem; margin-top: 0.625rem; }
 .feed-url { overflow-wrap: anywhere; }
@@ -182,6 +182,7 @@ details.danger > summary { color: var(--bad); }
 .badge, .pill { display: inline-block; padding: 0.0625rem 0.4375rem; color: var(--muted); font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap; background: var(--surface-2); border-radius: 4px; }
 .badge { margin-right: 0.25rem; }
 .pill-ok { color: var(--ok); background: var(--ok-bg); }
+.pill-info { color: var(--accent-hover); background: var(--selected); }
 .pill-warn { color: var(--warn); background: var(--warn-bg); }
 .pill-bad { color: var(--bad); background: var(--bad-bg); }
 .kvs { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
@@ -278,6 +279,7 @@ td.actions form + form { margin-left: 0.5rem; }
 .actions form { display: inline-flex; align-items: center; gap: 0.375rem; margin: 0; }
 .actions label { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; }
 .actions .error { max-width: 16rem; margin: 0 0 0.375rem; white-space: normal; }
+.max-entries input[type="number"] { width: 7.5rem; min-height: 1.875rem; padding: 0.1875rem 0.375rem; }
 .min-lists input[type="number"] { width: 4.5rem; min-height: 1.875rem; padding: 0.1875rem 0.375rem; }
 
 /* Copy field */
@@ -399,13 +401,6 @@ progress::-moz-progress-bar { background: var(--accent); }
 .switch input:checked + label { color: var(--fg); font-weight: 600; background: var(--selected); }
 .switch input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* htmx request indicator (we disable htmx's own injected <style> via
-   includeIndicatorStyles: false in the htmx-config meta tag, since an
-   inline <style> would be blocked by our CSP). Mirrors htmx's defaults. */
-.htmx-indicator { opacity: 0; transition: opacity 200ms ease-in; }
-.htmx-request .htmx-indicator { opacity: 1; }
-.htmx-request.htmx-indicator { opacity: 1; }
-
 /* ---- Narrower screens ---- */
 @media (max-width: 75rem) {
   .pair { grid-template-columns: minmax(0, 1fr); }
@@ -454,7 +449,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   main { padding: 1rem 1rem 2rem; }
   .card { padding: 0.875rem 1rem; }
   button, .button, .btn-small, .logout button, input[type="text"], input[type="password"], input[type="number"], input[type="search"], input[type="file"], select { min-height: 2.75rem; }
-  .min-lists input[type="number"] { min-height: 2.75rem; }
+  .min-lists input[type="number"], .max-entries input[type="number"] { min-height: 2.75rem; }
   input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; }
   .table-tools input[type="search"] { flex-basis: 100%; }
   .page-head-title { flex-basis: 100%; }
